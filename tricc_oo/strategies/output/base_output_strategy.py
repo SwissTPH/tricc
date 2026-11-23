@@ -12,6 +12,9 @@ class BaseOutPutStrategy(abc.ABC):
     processes = ["main"]
     project = None
     output_path = None
+    #: Names this export defines itself, so a ``${name}`` in display text that matches no
+    #: node still shows a value (fix/20261123-injection-blocks-processing.md).
+    provided_text_references = frozenset()
     # list of supported processes for the strategy,
     # the order of the list will be apply
 

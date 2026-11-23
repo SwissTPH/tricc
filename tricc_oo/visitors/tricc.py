@@ -475,6 +475,7 @@ def load_calculate(
             replace_reference=False,
             warn=warn,
             codesystems=kwargs.get("codesystems", None),
+            display_targets=kwargs.get("display_targets", None),
         ):
             if kwargs.get("warn", True):
                 logger.debug("Processing relevance for node {0}".format(node.get_name()))
@@ -550,6 +551,7 @@ def load_calculate(
                 replace_reference=True,
                 warn=warn,
                 codesystems=kwargs.get("codesystems", None),
+                display_targets=kwargs.get("display_targets", None),
             )
             if isinstance(node, (TriccNodeMainStart, TriccNodeActivityStart)):
                 process_reference(
@@ -560,6 +562,7 @@ def load_calculate(
                     replace_reference=True,
                     warn=warn,
                     codesystems=kwargs.get("codesystems", None),
+                    display_targets=kwargs.get("display_targets", None),
                 )
 
             return True
@@ -979,7 +982,14 @@ def extract_with_regex(data):
 
 
 def process_reference(
-    node, processed_nodes, calculates, used_calculates=None, replace_reference=False, warn=False, codesystems=None
+    node,
+    processed_nodes,
+    calculates,
+    used_calculates=None,
+    replace_reference=False,
+    warn=False,
+    codesystems=None,
+    display_targets=None,
 ):
     # process a remote reference coded as a cql
     if getattr(node, "remote_reference", None):
@@ -1012,7 +1022,8 @@ def process_reference(
             # will now enter the `elif getattr(node, 'expression_reference', None):`
             # block, which will correctly handle the newly parsed expression.
             return process_reference(
-                node, processed_nodes, calculates, used_calculates, replace_reference, warn, codesystems
+                node, processed_nodes, calculates, used_calculates, replace_reference, warn, codesystems,
+                display_targets,
             )
 
     elif getattr(node, "expression_reference", None):
@@ -1178,7 +1189,8 @@ def process_reference(
         elif modified_expression and replace_reference:
             node.applicability = modified_expression
 
-    # Display-model only: resolve ${REF} injection ops already parsed at input load
+    # Display-model only: resolve ${REF} injection ops already parsed at input load.
+    # Display references are soft (fix/20261123-injection-blocks-processing.md).
     if isinstance(node, TriccNodeDisplayModel):
 
         for field in TEXT_INJECTION_FIELDS:
@@ -1201,6 +1213,8 @@ def process_reference(
                             replace_reference=replace_reference,
                             warn=warn,
                             codesystems=codesystems,
+                            display_text=True,
+                            display_targets=display_targets,
                         )
                         if modified is False:
                             return False
@@ -1223,6 +1237,8 @@ def process_reference(
                     replace_reference=replace_reference,
                     warn=warn,
                     codesystems=codesystems,
+                    display_text=True,
+                    display_targets=display_targets,
                 )
                 if modified_expression is False:
                     return False
@@ -1348,6 +1364,75 @@ def resolve_slot_scoped_children(
     return candidate if changed else None
 
 
+#: Value-bearing node kinds a ``${name}`` in display text can show.
+DISPLAY_REFERENCE_TARGETS = (
+    TriccNodeInputModel,
+    TriccNodeDisplayCalculateBase,
+    TriccNodeRhombus,
+    TriccNodePopulate,
+)
+
+#: (node id, name) pairs already reported by ``log_kept_display_reference``.
+_KEPT_DISPLAY_REFERENCES = set()
+
+
+def is_display_reference_target(node) -> bool:
+    """Whether ``${name}`` in display text may show this node's value.
+
+    Questions, calculates (diagnoses, counts, rhombuses...) and populates carry a value;
+    notes, flow anchors, gotos and select options do not.
+    """
+    return isinstance(node, DISPLAY_REFERENCE_TARGETS) and not isinstance(node, TriccNodeSelectOption)
+
+
+def collect_display_reference_targets(pages) -> set:
+    """Names of the linked value-bearing nodes of every page (and its instances).
+
+    ``process_operation_reference`` defers a display text while one of these names is
+    not processed yet, and keeps any other name as text. Nodes without a previous node
+    are never walked, so they are left out: waiting on them would stall the build.
+
+    Args:
+        pages: ``project.pages`` (activity id -> ``TriccNodeActivity``), after linking.
+
+    Returns:
+        The set of node names.
+    """
+    names = set()
+    activities = list((pages or {}).values())
+    seen = set()
+    while activities:
+        activity = activities.pop()
+        if activity is None or id(activity) in seen:
+            continue
+        seen.add(id(activity))
+        for n in (getattr(activity, "nodes", None) or {}).values():
+            if is_display_reference_target(n) and getattr(n, "name", None) and getattr(n, "prev_nodes", None):
+                names.add(n.name)
+        activities.extend((getattr(activity, "instances", None) or {}).values())
+    return names
+
+
+def log_kept_display_reference(name: str, node) -> None:
+    """Report, once per node and name, a ``${name}`` kept as text in display text."""
+    key = (getattr(node, "id", None), name)
+    if key in _KEPT_DISPLAY_REFERENCES:
+        return
+    _KEPT_DISPLAY_REFERENCES.add(key)
+    from tricc_oo.visitors.text_injection import export_provided_text_references
+
+    providers = export_provided_text_references().get(name)
+    if providers:
+        logger.info(
+            f"${{{name}}} in {node.get_name()}: no question or calculate has that name; "
+            f"left to the export ({', '.join(providers)} provide it)"
+        )
+    else:
+        logger.warning(
+            f"${{{name}}} in {node.get_name()}: no question or calculate has that name; kept as text"
+        )
+
+
 def process_operation_reference(
     operation,
     node,
@@ -1358,6 +1443,8 @@ def process_operation_reference(
     warn=False,
     codesystems=None,
     inherit_display_versions=False,
+    display_text=False,
+    display_targets=None,
 ):
     """
     Process references inside an operation expression.
@@ -1366,6 +1453,15 @@ def process_operation_reference(
         inherit_display_versions: When True (expression / expression_reference only),
             multi-version TriccNodeDisplayModel refs become GET_INHERITED_VALUE of all
             versions. Must stay False for relevance and other non-value fields.
+        display_text: The operation is a display text (``${name}`` in a label, hint,
+            help or message). Its references are soft: only questions, calculates and
+            populates are targets (``is_display_reference_target``); a name with no
+            such node is kept as a ``TriccReference`` (shown as ``${name}``, or the
+            field the export provides) instead of deferring or stopping.
+        display_targets: Names of every linked value-bearing node in the project
+            (``collect_display_reference_targets``). With ``display_text``, a name in
+            it that is not processed yet defers the node; ``None`` (output passes,
+            direct calls) means nothing is pending outside the node's activity.
 
     Returns:
         - modified_operation (or None if no replacement occurred)
@@ -1443,6 +1539,7 @@ def process_operation_reference(
             and n != node
             and not isinstance(n, TriccNodeSelectOption)
             and (ref_repeat is None or get_repeat(n) == ref_repeat)
+            and (not display_text or is_display_reference_target(n))
         ]
         processed_candidates = [n for n in candidates_in_activity if n in processed_nodes]
 
@@ -1458,10 +1555,23 @@ def process_operation_reference(
                     str(getattr(n, "id", "")),
                 ),
             )[-1]
+        elif display_text:
+            targets = [
+                n for n in get_versions(clean_ref, processed_nodes, ref_repeat) if is_display_reference_target(n)
+            ]
+            target_node = get_last_version(
+                name=clean_ref, processed_nodes=processed_nodes, _list=targets, repeat=ref_repeat
+            ) if targets else None
         else:
             target_node = get_last_version(
                 name=clean_ref, processed_nodes=processed_nodes, repeat=ref_repeat
             )
+
+        if display_text and target_node is None:
+            if display_targets is not None and clean_ref in display_targets:
+                return False  # a question / calculate of that name is still to come
+            log_kept_display_reference(ref_str, node)
+            continue
 
         if target_node is None or isinstance(target_node, TriccNodeSelectOption):
             unresolved_names.append(ref_str)  # keep original form with [label] if present
@@ -3544,6 +3654,7 @@ def clear_expression_walk_caches():
     """Drop memoized get_node_expression / join results for a new conversion walk."""
     _GNE_CACHE.clear()
     clear_operation_join_cache()
+    _KEPT_DISPLAY_REFERENCES.clear()
 
 
 def _gne_cache_key(in_node, get_overall_exp, is_prev, negate, process, pass_skipped):

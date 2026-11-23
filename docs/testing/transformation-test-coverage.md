@@ -78,7 +78,7 @@ This is the most important area for regression testing.
 | `as_concept_reference` | `converters/cql_to_operation.py` | Normalizes a concept-code argument to `TriccReference` whatever the quoting | `test_get_repeated_value.py` |
 | `is_factor_edge_label` / `process_factor_edge` / `get_factor_terms` | `xml_to_tricc.py`, `visitors/tricc.py` | Rhombus/select factor edges → `TriccNodeFactor` | `test_rhombus_factor_edge.py` |
 | `get_last_version`                 | `visitors/tricc.py`       | Most recent prior version | Same as version_filter |
-| Display text injection             | `visitors/text_injection.py` | `${ref}` → `TriccMessage` on DisplayModel fields | `test_text_injection.py`, `test_note_display_formatting.py`, `note_text_injection.yaml`, `note_display_formatting.yaml` |
+| Display text injection             | `visitors/text_injection.py` | `${ref}` → `TriccMessage` on DisplayModel fields | `test_text_injection.py`, `test_note_display_formatting.py`, `test_display_reference_soft.py`, `note_text_injection.yaml`, `note_display_formatting.yaml`, `display_ref_*.yaml` |
 | Goto snippet injection             | `visitors/tricc.py`, drawio/yaml | `goto` `asGroup: false` (deprecated `instance=-1`) inlines activity | `test_goto_snippet.py` |
 
 **Recommended test approach**:
@@ -137,6 +137,7 @@ These are usually exercised indirectly by the higher-level methods above.
 - `inheritance_relevance_merge.yaml` — relevance + expression merging across versions + rhombus using the inherited name
 - `concept_repeat_activity_inherit.yaml` — activity-level `repeat` propagation
 - `note_text_injection.yaml` — `${ref}` display text injection
+- `display_ref_export_field.yaml` / `display_ref_note_only.yaml` / `display_ref_calculate_order.yaml` — soft `${ref}`: export-provided `version`, note-only name kept as text, calculate still awaited
 - `goto_snippet_injection.yaml` / `goto_snippet_double_inject.yaml` / `goto_instance_nested.yaml` — goto snippet vs nested instance
 - `populate_patient.yaml` / `populate_encounter.yaml` / `populate_history.yaml` — populate contexts
 - `repeat_value_reference.yaml` — `GetRepeatedValue(concept, slot)` delta across two slots
@@ -153,6 +154,7 @@ These are usually exercised indirectly by the higher-level methods above.
 - `tests/test_skip_display_not_path.py` — skip hides the later **widget**, not graph path / successors; same-slot vs `repeat=2`; `repeat=-1`
 - `tests/test_display_reference_inheritance.py` — multi-version DisplayModel → `GET_INHERITED_VALUE`
 - `tests/test_text_injection.py` — display `${ref}` parse / ODK serialize
+- `tests/test_display_reference_soft.py` — `${ref}` in display text never blocks processing
 - `tests/test_goto_snippet.py` — goto `asGroup: false` / `instance=-1` snippet injection
 - `tests/test_questionnaire_flat_sections.py`, `tests/test_questionnaire_pages.py`, `tests/test_xlsform_pages.py` — one-level FHIR sections, form pages, `asGroup` (`feature/20261120-questionnaire-pages.md`)
 - `tests/test_populate_context.py` — populate context behaviour

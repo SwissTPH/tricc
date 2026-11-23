@@ -35,6 +35,8 @@ logger = logging.getLogger("default")
 @register_output_strategy("OpenMRSStrategy")
 class OpenMRSStrategy(BaseOutPutStrategy):
     processes = ["main"]
+    #: the hidden ``version`` question of ``inject_version``
+    provided_text_references = frozenset({"version"})
     project = None
     output_path = None
 

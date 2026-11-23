@@ -106,6 +106,8 @@ class XLSFormStrategy(BaseOutPutStrategy):
     df_calculate = pd.DataFrame(columns=SURVEY_MAP.keys())
     df_choice = pd.DataFrame(columns=CHOICE_MAP.keys())
     calculates = {}
+    #: the hidden ``version`` row of ``inject_version``
+    provided_text_references = frozenset({"version"})
     # add save nodes and merge nodes
 
     def clean_coalesce(self, expression):

@@ -51,6 +51,14 @@ def _cht_condition_reference_names(node):
 
 @register_output_strategy("XLSFormCHTStrategy")
 class XLSFormCHTStrategy(XLSFormCDSSStrategy):
+    #: ``version`` plus the unambiguous rows of the CHT ``inputs`` wrapper and its
+    #: calculates (``user/name`` vs ``name``, ``source_id`` twice, are left out)
+    provided_text_references = XLSFormCDSSStrategy.provided_text_references | frozenset({
+        "contact_id", "facility_id", "external_id", "data_load",
+        "created_by", "created_by_person_uuid", "created_by_place_uuid", "created_by_place_uuid_user",
+        "patient_uuid", "patient_sex", "patient_name",
+    })
+
     def generate_export(self, node, **kwargs):
         # CDSS-only coalesce/$this handling must not run for CHT exports.
         return XLSFormStrategy.generate_export(self, node, **kwargs)

@@ -22,6 +22,13 @@ This page documents TRICC modeling elements and their meaning based on:
   re-exported as Markdown with `${export_name}` for ODK/CHT and as static Markdown plus
   a serialize-time concatenate FHIRPath for FHIR. Not applied to calculates or rhombus.
   See `feature/display-text-injection.md` and `feature/20260909-display-message-ast.md`.
+  A `${name}` in text never blocks the build: it shows a question, calculate (diagnosis,
+  count, rhombus…) or populate of that name, waiting for it to be computed; notes are not
+  targets. A name with no such linked node stays as `${name}` with a warning, unless the
+  export provides it: `version` (XLSForm, CHT, OpenMRS hidden field; FHIR / OpenSRP build
+  version), and in CHT the `inputs` rows (`patient_name`, `patient_sex`, `patient_uuid`,
+  `contact_id`, `facility_id`, `external_id`, `created_by…`, `data_load`).
+  See `fix/20261123-injection-blocks-processing.md`.
 - `select_one`: single-choice question.
 - `select_multiple`: multiple-choice question.
 - `select_yesno`: yes/no convenience selection. In FHIR output this typically becomes a native `boolean` item type (preferred over `choice` for simple yes/no questions). OpenSRP export also attaches `questionnaire-choiceOrientation` = `horizontal` on visible boolean/yes-no items so Yes/No render side by side; hidden booleans (calculates, diagnoses, waits) do not.
@@ -467,7 +474,9 @@ Full specification: `feature/20260821-get-repeated-value-operation.md` (explicit
 content as a string. Declare a calculate (e.g. `content_version`, expression
 `GetContentVersion()`) and show it with `${content_version}`. XLSForm renders `version()`;
 FHIR renders `Helper.GetContentVersion()` in CQL and the version literal in FHIRPath. There is
-no implicit `version` reference outside XLSForm. See `fix/20261116-content-version-reference.md`.
+no implicit `version` reference in expressions; in display text, `${version}` with no node of
+that name shows the build version in every export (`fix/20261123-injection-blocks-processing.md`).
+See `fix/20261116-content-version-reference.md`.
 
 **Not yet usable in expressions:** `GetRepeated` (returns a resource, not a value),
 `GetNumberOfRepeat`, and the history accessors `GetHistoryValue` /

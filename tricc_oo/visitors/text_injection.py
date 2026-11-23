@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Callable, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Union
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
@@ -245,6 +245,28 @@ def apply_display_text_injections(node: TriccNodeBaseModel, clean_fn=None) -> No
         ):
             continue
         setattr(node, field, load_display_text(raw, clean_fn=clean_fn))
+
+
+def export_provided_text_references() -> Dict[str, List[str]]:
+    """Names the output strategies provide themselves, with the strategies providing each.
+
+    A ``${name}`` in display text that matches no question or calculate is kept as a
+    reference (fix/20261123-injection-blocks-processing.md); an export whose
+    ``provided_text_references`` lists the name fills it (XLSForm: its hidden ``version``
+    field; FHIR: the build version). Only strategies already imported are listed.
+
+    Returns:
+        name -> sorted registered strategy names.
+    """
+    from tricc_oo.strategies.registry import OUTPUT_STRATEGIES
+
+    providers: Dict[str, set] = {}
+    for key, cls in OUTPUT_STRATEGIES.items():
+        if key != getattr(cls, "__name__", key) and cls.__name__ in OUTPUT_STRATEGIES:
+            key = cls.__name__
+        for name in getattr(cls, "provided_text_references", None) or ():
+            providers.setdefault(name, set()).add(key)
+    return {name: sorted(keys) for name, keys in providers.items()}
 
 
 def _default_injection_name(value: Any) -> str:

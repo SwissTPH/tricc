@@ -148,6 +148,7 @@ from tricc_oo.visitors.tricc import (
     get_node_expressions,
     get_prev_instance_skip_expression,
     get_process,
+    is_display_reference_target,
     is_ready_to_process,
     serialize_display_relevance,
     is_display_skip_widget,
@@ -345,6 +346,8 @@ class FHIRStrategy(BaseOutPutStrategy):
     processes = ["main"]
     project = None
     output_path = None
+    #: ``version`` shows the build version (``GetContentVersion()``)
+    provided_text_references = frozenset({"version"})
 
     def __init__(
         self,
@@ -939,7 +942,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             return None, None
         if isinstance(value, TriccMessage):
             static = serialize_injection_for_js_text(value, self._injection_export_name).strip()
-            dynamic = message_to_concatenate_operation(value)
+            dynamic = message_to_concatenate_operation(self._fill_provided_text_references(value))
             return (static or None), dynamic
         if isinstance(value, TriccOperation):
             if value.operator != TriccOperator.CONCATENATE:
@@ -994,6 +997,36 @@ class FHIRStrategy(BaseOutPutStrategy):
         if isinstance(label, dict):
             label = next((v for v in label.values() if v), None)
         return label if isinstance(label, str) else None
+
+    #: operation filling each ``provided_text_references`` name in dynamic display text
+    _PROVIDED_TEXT_OPERATORS = {"version": TriccOperator.CONTENT_VERSION}
+
+    def _fill_provided_text_references(self, message):
+        """Fill the ``${name}`` processing kept because no question or calculate has the name
+        and this export provides it: ``version`` is the build version, as
+        ``GetContentVersion()`` (fix/20261123-injection-blocks-processing.md).
+
+        Args:
+            message: A display-text ``TriccMessage``.
+
+        Returns:
+            A copy with those references replaced by their operation, or ``message`` itself.
+        """
+        names = []
+        for ref in message.get_references():
+            if not isinstance(ref, TriccReference) or ref.value not in self._PROVIDED_TEXT_OPERATORS:
+                continue
+            node = self._resolve_reference_node(ref)
+            if node is None or not is_display_reference_target(node):
+                names.append(ref.value)
+        if not names:
+            return message
+        filled = message.copy(keep_node=True)
+        for name in names:
+            filled.replace_node(
+                TriccReference(name), TriccOperation(operator=self._PROVIDED_TEXT_OPERATORS[name], reference=[])
+            )
+        return filled
 
     @staticmethod
     def _injection_export_name(value) -> str:

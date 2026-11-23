@@ -11,6 +11,7 @@ from tricc_oo.converters.xml_to_tricc import (
     wrap_snippet_in_group,
 )
 from tricc_oo.visitors.tricc import (
+    collect_display_reference_targets,
     load_calculate,
     set_prev_next_node,
     replace_node,
@@ -75,6 +76,7 @@ class DrawioStrategy(BaseInputStrategy):
             calculates=calculates,
             recursive=False,
             codesystems=project.code_systems,
+            display_targets=collect_display_reference_targets(project.pages),
             process=[start_page.root.process],
         )
 
