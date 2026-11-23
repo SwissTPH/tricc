@@ -713,6 +713,9 @@ class DHIS2Strategy(BaseOutPutStrategy):
         logger.info(f"Exported complete DHIS2 metadata to {metadata_file}")
 
     def get_tricc_operation_operand(self, r):
+        # a CQL ``null`` argument parses to None; program rule expressions have no null: ''
+        if r is None:
+            return "''"
         if isinstance(r, TriccOperation):
             return self.get_tricc_operation_expression(r)
         elif isinstance(r, TriccReference):

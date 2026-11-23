@@ -364,7 +364,9 @@ def get_version_inheritance(node, all_prev_versions, processed_nodes):
             if node.prev_nodes:
                 # Set prev_next_node only with the immediate last version
                 for pv in all_prev_versions:
-                    set_prev_next_node(pv, node)
+                    # link in the page of the new version: with the default (pv.activity) an
+                    # earlier page got this node, e.g. the end of a later process as its own end
+                    set_prev_next_node(pv, node, activity=node.activity)
             else:
                 expression = node.expression or node.expression_reference or getattr(node, "relevance", None)
                 # NEW calculate inheritance approach:
@@ -944,6 +946,21 @@ def add_calculate(calculates, calc_node):
         calculates[calc_node.name][calc_node.id] = calc_node
 
 
+def _last_version_with_options(name, processed_nodes, repeat=None):
+    """The most advanced processed version of ``name`` that has options, or None.
+
+    An option label (``"q"[label]``) names an option of the question; a version without
+    options, such as the populate node that prefills the question, cannot translate it.
+    """
+    versions = [n for n in get_versions(name, processed_nodes, repeat) if hasattr(n, "options")]
+    if not versions:
+        return None
+    return sorted(
+        versions,
+        key=lambda n: (getattr(n, "path_len", 0) or 0, getattr(n, "version", 0) or 0, str(getattr(n, "id", ""))),
+    )[-1]
+
+
 def get_option_code_from_label(node, option_label):
     from tricc_oo.visitors.text_injection import serialize_injection_for_js_text
 
@@ -1473,7 +1490,13 @@ def process_operation_reference(
 
         # Option syntax handling
         if option_label:
-            option_code = get_option_code_from_label(target_node, option_label)
+            option_node = target_node if hasattr(target_node, "options") else _last_version_with_options(
+                clean_ref, processed_nodes, ref_repeat
+            )
+            if option_node is None:
+                # e.g. only a prefilled value (populate) so far: wait for a version of the question
+                return False
+            option_code = get_option_code_from_label(option_node, option_label)
             if option_code:
                 # Replace the full "q[opt]" → option code
                 if modified_op is None:
@@ -2703,8 +2726,9 @@ def set_prev_next_node(source_node, target_node, replaced_node=None, edge_only=F
     target_id, target_node = get_node_from_id(activity, target_node, edge_only)
     # if it is end node, attached it to the activity/page
     if not edge_only:
-        set_prev_node(source_node, target_node, replaced_node, edge_only)
-        set_next_node(source_node, target_node, replaced_node, edge_only)
+        # pass an explicit activity on to the node lists too (same as before when none is given)
+        set_prev_node(source_node, target_node, replaced_node, edge_only, activity=activity)
+        set_next_node(source_node, target_node, replaced_node, edge_only, activity=activity)
 
     if activity and not any([(e.source == source_id) and (e.target == target_id) for e in activity.edges]):
         if issubclass(source_node.__class__, TriccNodeSelect):
@@ -2823,7 +2847,8 @@ def replace_node(old, new, page=None):
     for next_node in list_nodes:
         set_prev_next_node(new, next_node, old)
     old.next_nodes = set()
-    if old in page.nodes:
+    # page.nodes is keyed by id: a node never equals its id, so test the key
+    if old.id in page.nodes:
         del page.nodes[old.id]
     page.nodes[new.id] = new
 

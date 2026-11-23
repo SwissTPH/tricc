@@ -80,6 +80,7 @@ This is the most important area for regression testing.
 | `get_last_version`                 | `visitors/tricc.py`       | Most recent prior version | Same as version_filter |
 | Display text injection             | `visitors/text_injection.py` | `${ref}` → `TriccMessage` on DisplayModel fields | `test_text_injection.py`, `test_note_display_formatting.py`, `note_text_injection.yaml`, `note_display_formatting.yaml` |
 | Goto snippet injection             | `visitors/tricc.py`, drawio/yaml | `goto` `asGroup: false` (deprecated `instance=-1`) inlines activity | `test_goto_snippet.py` |
+| YAML / draw.io parity (link nodes, wait / bridge, start pages, dangling calculates, end versions, `null` operands, save targets) | `strategies/input/yaml.py`, `visitors/tricc.py` | A YAML page builds the graph of the same draw.io page | `test_yaml_reader_parity.py`, `yaml_parity_*.yaml`, `projects/yaml_parity_save` |
 
 **Recommended test approach**:
 Create YAML fixtures that deliberately create name collisions across activities (e.g. two different "is_adult" calculates or two "final_diagnosis" nodes). This is extremely hard to do reliably with draw.io.

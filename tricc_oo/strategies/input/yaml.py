@@ -23,7 +23,8 @@ import yaml
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, model_validator
 
 from tricc_oo.strategies.input.base_input_strategy import BaseInputStrategy
-from tricc_oo.strategies.input.param_build import ParamBuild
+from tricc_oo.strategies.input.param_build import ParamBuild, calculate_code_system_key
+from tricc_oo.models.ocl import get_data_type
 from tricc_oo.models.params import (
     E_ABSTRACT_SELECTED,
     E_PARAM_CONFLICT,
@@ -43,9 +44,10 @@ from tricc_oo.models.params import (
     substitute,
 )
 from tricc_oo.converters.utils import generate_id
-from tricc_oo.converters.datadictionnary import concept_text, find_concept, is_template_concept
+from tricc_oo.converters.datadictionnary import add_concept, concept_text, find_concept, is_template_concept
 from tricc_oo.converters.xml_to_tricc import (
     _get_name,
+    get_concept_type,
     assign_rhombus_path,
     parse_expression,
     load_expressions,
@@ -57,12 +59,15 @@ from tricc_oo.converters.xml_to_tricc import (
     propagate_activity_repeat,
     shield_required,
 )
-from tricc_oo.visitors.tricc import get_select_yes_no_options, set_prev_next_node
+from tricc_oo.visitors.tricc import get_select_yes_no_options
 from tricc_oo.visitors.utils import PROCESSES
 from tricc_oo.strategies.registry import register_input_strategy
 
 # Core models
 from tricc_oo.models.tricc import (
+    TriccNodeLinkIn,
+    TriccNodeLinkOut,
+    TriccNodeCalculateBase,
     TriccIntervention,
     TriccNodeActivity,
     TriccSegment,
@@ -86,6 +91,8 @@ from tricc_oo.models.base import TriccGroup, TriccNodeType
 
 # Nodes defined in calculate.py
 from tricc_oo.models.calculate import (
+    TriccNodeWait,
+    TriccNodeBridge,
     TriccNodeCalculate,
     TriccNodeRhombus,
     TriccNodeActivityStart,
@@ -214,7 +221,7 @@ CALL_TYPES = ("block", "goto")
 TYPE_ALIASES = {"snippet_start": "block_start", "snippet": "block"}
 
 # Nodes whose label is not display text (it is the parse context of their expression).
-NO_CONCEPT_TEXT_TYPES = {"calculate", "rhombus"}
+NO_CONCEPT_TEXT_TYPES = {"calculate", "rhombus", "wait", "bridge", "link_in", "link_out"}
 TEXT_FIELD_USES = {"label": "display", "hint": "hint", "help": "help"}
 
 
@@ -373,6 +380,30 @@ NODE_TYPE_MAP: Dict[str, Dict[str, Any]] = {
         "attrs": ["label", "name", "expression", "reference", "relevance"],
         "tricc_type": TriccNodeType.rhombus,
     },
+    # As draw.io: a wait is a gate on its ``reference`` (a rhombus-like node), a bridge
+    # joins several branches into one.
+    "wait": {
+        "model": TriccNodeWait,
+        "attrs": ["label", "name", "expression", "reference", "relevance"],
+        "tricc_type": TriccNodeType.wait,
+    },
+    "bridge": {
+        "model": TriccNodeBridge,
+        "attrs": ["label", "name"],
+        "tricc_type": TriccNodeType.bridge,
+    },
+    # As draw.io: a link out continues at the link in whose ``name`` is its ``reference``
+    # (DrawioStrategy.walkthrough_link_out_node).
+    "link_in": {
+        "model": TriccNodeLinkIn,
+        "attrs": ["label", "name"],
+        "tricc_type": TriccNodeType.link_in,
+    },
+    "link_out": {
+        "model": TriccNodeLinkOut,
+        "attrs": ["label", "name", "reference"],
+        "tricc_type": TriccNodeType.link_out,
+    },
     "populate": {
         "model": TriccNodePopulate,
         "attrs": [
@@ -429,6 +460,10 @@ YAML_TYPE_TO_TRICC_TYPE = {
     "not_available": TriccNodeType.not_available,
     "calculate": TriccNodeType.calculate,
     "rhombus": TriccNodeType.rhombus,
+    "wait": TriccNodeType.wait,
+    "link_in": TriccNodeType.link_in,
+    "link_out": TriccNodeType.link_out,
+    "bridge": TriccNodeType.bridge,
     "populate": TriccNodeType.populate,
     "proposed_diagnosis": TriccNodeType.proposed_diagnosis,
     "diagnosis": TriccNodeType.diagnosis,
@@ -720,9 +755,25 @@ class YamlStrategy(BaseInputStrategy):
         # Project CodeSystems (tricc.yaml ``terminology``) are exported like drawio's;
         # without terminology the yaml input builds none, so nothing is written.
         self.write_terminology(project, media_path)
+        self._default_start_page(project)
         # Re-use the sophisticated linking / inheritance / calculate logic
         # already present in the base class and DrawioStrategy.
         return self.link_project(project)
+
+    @staticmethod
+    def _default_start_page(project: TriccIntervention) -> None:
+        """Use the first page as the main start page when no page has a ``start`` root.
+
+        Only ``start`` pages are start pages (``_assign_start_page``), as for draw.io. A
+        fixture made of activity pages only (``activity_start`` roots) has none; its first
+        non-block page is then the main start page, so it still builds.
+        """
+        if project.start_pages:
+            return
+        first = next((page for page in project.pages.values() if page.id not in project.blocks), None)
+        if first is not None:
+            logger.info(f"no start page: {first.id} is the main start page")
+            project.start_pages["main"] = first
 
     # ------------------------------------------------------------------
     # Activity construction
@@ -828,11 +879,15 @@ class YamlStrategy(BaseInputStrategy):
         for node in nodes.values():
             self._apply_expressions(node)
 
-        # 5. Link prev/next using the same helper as drawio path
-        self._wire_prev_next(nodes, edges)
+        # 5. No prev / next links here: the linking walk (DrawioStrategy.linking_nodes) makes
+        # them from the edges, as for draw.io pages, once each goto is expanded. Linked before,
+        # an expanded goto handed its next node (e.g. the caller's activity_end) to the called
+        # activity (replace_node), and the two waited on each other.
 
         # 6. Handle dangling calculates (important for many test cases)
         self._collect_dangling_calculates(activity)
+        self._assign_not_available_parents(activity)
+        self._register_save_concepts(activity, project)
 
         propagate_activity_repeat(activity)
 
@@ -1070,7 +1125,13 @@ class YamlStrategy(BaseInputStrategy):
         return texts
 
     def _apply_expressions(self, node: Any) -> None:
-        """Run the project's expression loader on the newly created node."""
+        """Run the project's expression loader on the newly created node.
+
+        A link out is skipped, as in draw.io (``xml_to_tricc.get_nodes``): its ``reference``
+        is the name of a link in, not an expression.
+        """
+        if isinstance(node, TriccNodeLinkOut):
+            return
         try:
             load_expressions(node)
         except TriccRhombusError:
@@ -1101,30 +1162,78 @@ class YamlStrategy(BaseInputStrategy):
             except Exception:
                 pass
 
-    def _wire_prev_next(self, nodes: Dict[str, Any], edges: List[TriccEdge]) -> None:
-        """Establish prev_nodes / next_nodes relationships."""
-        for edge in edges:
-            src = nodes.get(edge.source)
-            tgt = nodes.get(edge.target)
-            if src and tgt:
-                set_prev_next_node(src, tgt)
-
     def _collect_dangling_calculates(self, activity: TriccNodeActivity) -> None:
-        """Mirror the logic from xml_to_tricc.manage_dangling_calculate."""
+        """List the activity's unlinked calculate-like nodes as start points of its walk.
+
+        As ``xml_to_tricc.manage_dangling_calculate``: every ``TriccNodeCalculateBase``
+        (calculate, populate, proposed diagnosis, rhombus, ...) with no edge into it. The
+        root is excluded: draw.io keeps it out of ``activity.nodes``, YAML does not.
+        """
         dangling = []
         for node in activity.nodes.values():
             has_incoming = any(
                 e.target == node.id or e.target == node for e in activity.edges
             )
-            if not has_incoming and isinstance(node, TriccNodeCalculate):
+            if not has_incoming and isinstance(node, TriccNodeCalculateBase) and node is not activity.root:
                 dangling.append(node)
         if dangling:
             activity.calculates.extend(dangling)
+
+    @staticmethod
+    def _register_save_concepts(activity: TriccNodeActivity, project: TriccIntervention) -> None:
+        """Add each ``save`` target the project CodeSystems lack to the calculate dictionary.
+
+        A ``save`` makes a calculate of that name when the question is walked. A reference to
+        a name that is not walked yet waits only if a CodeSystem lists it; otherwise it is "not
+        found" and the build stops (``process_reference``), so a calculate walked before the
+        question failed. Draw.io lists every ``save`` target (``get_activity_details``); a
+        project's own terminology lists its node names, not these generated ones. Only done
+        when the project has CodeSystems: without any, an unknown name already waits.
+        """
+        if not project.code_systems:
+            return
+        for node in activity.nodes.values():
+            save = getattr(node, "save", None)
+            if not save or find_concept(project.code_systems, save) is not None:
+                continue
+            system = calculate_code_system_key(project.code_systems, getattr(project, "calculate_code_system", None))
+            add_concept(
+                project.code_systems,
+                system,
+                save,
+                getattr(node, "label", None) or save,
+                {"dataType": get_data_type(node.tricc_type), "conceptType": get_concept_type(node)},
+                project.terminology_concepts,
+            )
+            logger.debug(f"save concept {save} (node {node.id}) added to {system}")
+
+    @staticmethod
+    def _assign_not_available_parents(activity: TriccNodeActivity) -> None:
+        """Give each not-available node the question it belongs to, as draw.io does.
+
+        As ``xml_to_tricc.get_activity_details``: the parent is the source of the first edge
+        into the node. The walk uses it to show the node only while that question is empty
+        (relevance, required, constraint). Without an edge into it the node keeps no parent and
+        the walk warns about it.
+        """
+        for node in activity.nodes.values():
+            if not isinstance(node, TriccNodeSelectNotAvailable) or node.parent:
+                continue
+            sources = [e.source for e in activity.edges if e.target == node.id and e.source in activity.nodes]
+            if sources:
+                node.parent = activity.nodes[sources[0]]
+            else:
+                logger.warning(f"not available node {node.get_name()} has no edge into it, so no parent")
 
     def _assign_start_page(self, activity: TriccNodeActivity, project: TriccIntervention) -> None:
         """Replicate the start page assignment logic from xml_to_tricc."""
         root = activity.root
         if root is None or isinstance(root, TriccNodeBlockStart):
+            return
+        # As draw.io (xml_to_tricc.assign_activity_process): only a ``start`` page is a start
+        # page. An activity page is reached by the gotos that call it; made a start page, the
+        # first one loaded became the main page and hid the real start pages.
+        if not isinstance(root, TriccNodeMainStart):
             return
 
         # process lives on the root node (start / activity_start), not on the activity itself

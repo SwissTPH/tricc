@@ -149,6 +149,9 @@ window.onload = updateForm;
         logger.info(f"Exported OpenMRS form to {newpath}")
 
     def get_tricc_operation_operand(self, r):
+        # a CQL ``null`` argument parses to None
+        if r is None:
+            return "null"
         if isinstance(r, TriccOperation):
             return self.get_tricc_operation_expression(r)
         elif isinstance(r, TriccReference):

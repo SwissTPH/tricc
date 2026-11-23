@@ -2796,6 +2796,9 @@ class FHIRStrategy(BaseOutPutStrategy):
 
 
     def get_tricc_operation_operand(self, r):
+        # a CQL ``null`` argument parses to None
+        if r is None:
+            return "null"
         if isinstance(r, TriccOperation):
             return self.get_tricc_operation_expression(r)
         elif isinstance(r, TriccReference):
@@ -3153,6 +3156,9 @@ class FHIRStrategy(BaseOutPutStrategy):
                 )
 
     def get_tricc_operation_operand_fhirpath(self, r):
+        # a CQL ``null`` argument parses to None: the empty collection in FHIRPath
+        if r is None:
+            return "{}"
         if isinstance(r, TriccOperation):
             return self.get_tricc_operation_expression_fhirpath(r)
         elif isinstance(r, TriccReference):

@@ -804,6 +804,10 @@ class XLSFormStrategy(BaseOutPutStrategy):
         # function transform an object to XLSFORM value
         # @param r reference to be translated
         # Field refs become ${name} and $this becomes '.' (not a quoted/static name).
+        # A CQL ``null`` argument parses to None, e.g. DrugDosage('diazepam', "age_in_months",
+        # null): no value, the empty string.
+        if r is None:
+            return "''"
         if isinstance(r, TriccOperation):
             return self.get_tricc_operation_expression(r)
         elif isinstance(r, TriccReference):
