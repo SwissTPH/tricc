@@ -1,0 +1,78 @@
+# YamlStrategy parity (fix/20261123-yaml-reader-parity.md, point 1): link_in / link_out.
+#
+# "Shared question" is reached only through the link in `to_shared`, from two link outs that
+# name it in `reference` (as DrawioStrategy.walkthrough_link_out_node matches them). If the
+# reader skips link_in / link_out, the shared question never exists and the form stops at the
+# two notes.
+
+id: link_main
+title: Link in / link out
+name: link_main
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: link_main
+    label: Start
+
+  - id: q_branch
+    type: select_yesno
+    name: q_branch
+    label: Take the first branch?
+    required: true
+
+  - id: note_a
+    type: note
+    name: note_a
+    label: First branch
+
+  - id: note_b
+    type: note
+    name: note_b
+    label: Second branch
+
+  - id: out_a
+    type: link_out
+    name: lk_a
+    label: link out
+    reference: to_shared
+
+  - id: out_b
+    type: link_out
+    name: lk_b
+    label: link out
+    reference: to_shared
+
+  - id: in_shared
+    type: link_in
+    name: to_shared
+    label: link in
+
+  - id: q_shared
+    type: integer
+    name: q_shared
+    label: Shared question
+    required: true
+
+  - id: end
+    type: end
+    label: End
+
+edges:
+  - source: start
+    target: q_branch
+  - source: q_branch
+    target: note_a
+    value: "yes"
+  - source: q_branch
+    target: note_b
+    value: "no"
+  - source: note_a
+    target: out_a
+  - source: note_b
+    target: out_b
+  - source: in_shared
+    target: q_shared
+  - source: q_shared
+    target: end

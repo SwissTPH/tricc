@@ -1,0 +1,101 @@
+# YamlStrategy parity (fix/20261123-yaml-reader-parity.md, point 2): a goto followed by the
+# calling page's end.
+#
+# The start page calls `caller`, then ends. With prev / next linked at load, expanding the goto
+# (replace_node) moved the goto's link to the end onto the called instance, which then held the
+# start page's end among its own nodes (in the Global build the two then waited on each other).
+# DrawioStrategy links a page once its gotos are expanded, in the calling page. `caller` also
+# calls `callee`: the expanded goto must leave the page's nodes.
+
+id: goto_end_main
+title: Goto then end
+name: goto_end_main
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: goto_end_main
+    label: Start
+
+  - id: goto_caller
+    type: goto
+    name: goto_caller
+    label: Run the caller
+    link: caller
+
+  - id: q_after
+    type: integer
+    name: q_after
+    label: Question after the caller
+    required: true
+
+  - id: end
+    type: end
+    label: End
+
+edges:
+  - source: start
+    target: q_after
+  - source: q_after
+    target: goto_caller
+  - source: goto_caller
+    target: end
+
+---
+id: caller
+title: Caller
+name: caller
+
+nodes:
+  - id: caller_start
+    type: activity_start
+    label: Caller
+
+  - id: q_caller
+    type: integer
+    name: q_caller
+    label: Caller question
+    required: true
+
+  - id: goto_callee
+    type: goto
+    name: goto_callee
+    label: Run the callee
+    link: callee
+
+  - id: caller_end
+    type: activity_end
+
+edges:
+  - source: caller_start
+    target: q_caller
+  - source: q_caller
+    target: goto_callee
+  - source: goto_callee
+    target: caller_end
+
+---
+id: callee
+title: Callee
+name: callee
+
+nodes:
+  - id: callee_start
+    type: activity_start
+    label: Callee
+
+  - id: q_callee
+    type: integer
+    name: q_callee
+    label: Callee question
+    required: true
+
+  - id: callee_end
+    type: activity_end
+
+edges:
+  - source: callee_start
+    target: q_callee
+  - source: q_callee
+    target: callee_end

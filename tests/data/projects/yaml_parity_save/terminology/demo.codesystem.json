@@ -1,0 +1,13 @@
+{
+  "resourceType": "CodeSystem",
+  "id": "demo",
+  "name": "demo",
+  "url": "http://example.org/fhir/CodeSystem/demo",
+  "status": "draft",
+  "content": "complete",
+  "concept": [
+    {"code": "q_first", "display": "First question"},
+    {"code": "q_flag", "display": "Flag?"},
+    {"code": "uses_saved", "display": "Reads the saved flag"}
+  ]
+}

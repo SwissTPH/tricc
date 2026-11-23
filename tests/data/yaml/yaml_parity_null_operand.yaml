@@ -1,0 +1,55 @@
+# YamlStrategy parity (fix/20261123-yaml-reader-parity.md, point 6): a CQL `null` argument.
+#
+# `null` parses to a None operand. The output strategies had no case for it and raised
+# NotImplementedError ("This type of node <class 'NoneType'> ..."). DrugDosage exports on
+# CHT only; Coalesce exports everywhere.
+
+id: null_operand
+title: Null operand
+name: null_operand
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: null_operand
+    label: Start
+
+  - id: age
+    type: integer
+    name: age_in_months
+    label: Age in months
+    required: true
+
+  - id: dose
+    type: calculate
+    name: diazepam_dose
+    label: Diazepam dose
+    calculate: DrugDosage('diazepam', "age_in_months", null)
+
+  - id: age_or_null
+    type: calculate
+    name: age_or_null
+    label: Age or no value
+    calculate: Coalesce("age_in_months", null)
+
+  - id: note_dose
+    type: note
+    name: note_dose
+    label: Give ${diazepam_dose} ml diazepam
+
+  - id: end
+    type: end
+    label: End
+
+edges:
+  - source: start
+    target: age
+  - source: age
+    target: dose
+  - source: dose
+    target: age_or_null
+  - source: age_or_null
+    target: note_dose
+  - source: note_dose
+    target: end

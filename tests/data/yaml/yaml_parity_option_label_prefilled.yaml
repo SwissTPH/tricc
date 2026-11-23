@@ -1,0 +1,117 @@
+# YamlStrategy parity (fix/20261123-yaml-reader-parity.md, point 10): an option label read while
+# only the prefilled value of the question is processed.
+#
+# `symptoms` is prefilled (a populate node of the same name); then the `checks` page reads
+# "[Difficulty breathing]" of it, and the `ask` page (walked alongside) asks the question. The
+# label was looked up on the populate node, which has no options: "node Populate|symptoms ...
+# has no options" was logged as CRITICAL each time the decision was tried.
+
+id: option_label
+title: Option label
+name: option_label
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: option_label
+    label: Start
+
+  - id: prefill
+    type: populate
+    name: symptoms
+    label: Symptoms
+    context: encounter
+
+  - id: goto_checks
+    type: goto
+    name: goto_checks
+    link: checks
+
+  - id: goto_ask
+    type: goto
+    name: goto_ask
+    link: ask
+
+  - id: end
+    type: end
+    label: End
+
+edges:
+  - source: start
+    target: prefill
+  - source: prefill
+    target: goto_checks
+  - source: prefill
+    target: goto_ask
+  - source: goto_checks
+    target: end
+  - source: goto_ask
+    target: end
+
+---
+id: checks
+title: Checks
+name: checks
+
+nodes:
+  - id: checks_start
+    type: activity_start
+    label: Checks
+
+  - id: has_breathing
+    type: rhombus
+    name: r_
+    label: "[Difficulty breathing]"
+    reference: '"symptoms"'
+
+  - id: note_breathing
+    type: note
+    name: note_breathing
+    label: Count the breaths
+
+  - id: checks_end
+    type: activity_end
+
+edges:
+  - source: checks_start
+    target: has_breathing
+  - source: has_breathing
+    target: note_breathing
+    value: "yes"
+  - source: has_breathing
+    target: checks_end
+    value: "no"
+  - source: note_breathing
+    target: checks_end
+
+---
+id: ask
+title: Ask
+name: ask
+
+nodes:
+  - id: ask_start
+    type: activity_start
+    label: Ask
+
+  - id: q_symptoms
+    type: select_multiple
+    name: symptoms
+    label: Symptoms
+    options:
+      - id: opt_breathing
+        name: sym_breathing
+        label: Difficulty breathing
+      - id: opt_cough
+        name: sym_cough
+        label: Cough
+
+  - id: ask_end
+    type: activity_end
+
+edges:
+  - source: ask_start
+    target: q_symptoms
+  - source: q_symptoms
+    target: ask_end

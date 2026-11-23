@@ -1,0 +1,77 @@
+# YamlStrategy parity (fix/20261123-yaml-reader-parity.md, point 7): the ends of two process
+# pages are versions of one node, linked in the later page.
+#
+# Each page stops the form on a "yes" (a plain `end`, exported as `tricc_end_`) and otherwise
+# goes on (`activity_end`), as the follow-up and tests pages of the Global ALMANACH.
+# get_version_inheritance links the earlier end to the later one; it did so in the earlier
+# page, which got the later page's end among its own nodes and then waited for the later
+# process: "Stashed node list was unchanged". Draw.io drawings used `process: pause` for the
+# end before the tests, which is not versioned, so they never hit it.
+
+id: registration
+title: Registration
+name: registration
+process: registration
+
+nodes:
+  - id: registration_start
+    type: start
+    form_id: end_versions
+    label: Registration
+
+  - id: registration_stop
+    type: select_yesno
+    name: follow_up_visit
+    label: Follow-up visit only?
+    required: true
+
+  - id: registration_end
+    type: end
+    label: End
+
+  - id: registration_next
+    type: activity_end
+
+edges:
+  - source: registration_start
+    target: registration_stop
+  - source: registration_stop
+    target: registration_end
+    value: "yes"
+  - source: registration_stop
+    target: registration_next
+    value: "no"
+
+---
+id: testing
+title: Tests
+name: testing
+process: diagnostic-testing
+
+nodes:
+  - id: testing_start
+    type: start
+    label: Tests
+
+  - id: testing_stop
+    type: select_yesno
+    name: test_ordered
+    label: Order a test?
+    required: true
+
+  - id: testing_end
+    type: end
+    label: End
+
+  - id: testing_next
+    type: activity_end
+
+edges:
+  - source: testing_start
+    target: testing_stop
+  - source: testing_stop
+    target: testing_end
+    value: "yes"
+  - source: testing_stop
+    target: testing_next
+    value: "no"

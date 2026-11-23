@@ -1,0 +1,20 @@
+# YamlStrategy parity (fix/20261123-yaml-reader-parity.md, point 9): a `save` target read
+# before its question is walked.
+#
+# `first` has an unlinked calculate reading `saved_flag`, the `save` of a question on `second`.
+# The calculate is walked first; the name is not processed yet and no CodeSystem listed it,
+# so the build stopped with "Reference not found in codesystems: saved_flag".
+title: Save target
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+terminology:
+  - terminology/*.codesystem.json
+interventions:
+  - id: save_target
+    name: save_target
+    title: Save target
+    activity:
+      - activities/main.activity.yaml
+      - activities/first.activity.yaml
+      - activities/second.activity.yaml

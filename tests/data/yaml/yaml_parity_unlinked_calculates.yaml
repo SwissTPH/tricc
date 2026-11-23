@@ -1,0 +1,51 @@
+# YamlStrategy parity (fix/20261123-yaml-reader-parity.md, point 4): unlinked calculate-like
+# nodes are start points of the walk.
+#
+# The proposed diagnosis and the populate node have no edge into them. As draw.io
+# (xml_to_tricc.manage_dangling_calculate), every calculate-like node without one is walked;
+# the reader only kept plain calculates, so these two were never exported.
+
+id: unlinked
+title: Unlinked calculates
+name: unlinked
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: unlinked
+    label: Start
+
+  - id: q_fever
+    type: select_yesno
+    name: q_fever
+    label: Fever?
+    required: true
+
+  - id: end
+    type: end
+    label: End
+
+  - id: dx_fever
+    type: proposed_diagnosis
+    name: dx_fever
+    label: Fever
+
+  - id: pop_weight
+    type: populate
+    name: weight_before
+    label: Weight measured before
+    context: encounter
+
+  - id: calc_plain
+    type: calculate
+    name: calc_plain
+    label: Plain calculate
+    calculate: '"q_fever" is true'
+
+edges:
+  - source: start
+    target: q_fever
+  - source: q_fever
+    target: end
+    value: follow
