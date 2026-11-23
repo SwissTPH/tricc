@@ -1,0 +1,40 @@
+# ${remark} names only a note (an unlinked one, as in the drawings): notes carry
+# no value, so the reference is kept as text with a warning.
+# See fix/20261123-injection-blocks-processing.md.
+
+id: display_ref_note_only
+title: Display reference to a note
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: display_ref_note_only
+    label: "Start"
+
+  - id: note_show
+    type: note
+    name: note_show
+    label: "See ${remark}"
+
+  - id: q_age
+    type: integer
+    name: age
+    label: "Age"
+
+  - id: note_remark
+    type: note
+    name: remark
+    label: "A remark nobody links to"
+
+  - id: end
+    type: end
+    label: "End"
+
+edges:
+  - source: start
+    target: note_show
+  - source: note_show
+    target: q_age
+  - source: q_age
+    target: end

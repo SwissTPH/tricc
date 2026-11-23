@@ -1,0 +1,45 @@
+# ${double_age} names a calculate the walk reaches after the note: the note
+# must wait for it, then show it.
+# See fix/20261123-injection-blocks-processing.md.
+
+id: display_ref_calculate_order
+title: Display reference to a later calculate
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: display_ref_calculate_order
+    label: "Start"
+
+  - id: q_age
+    type: integer
+    name: age
+    label: "Age"
+
+  - id: note_double
+    type: note
+    name: note_double
+    label: "Twice the age is ${double_age}"
+
+  - id: calc_double
+    type: calculate
+    name: double_age
+    label: "Double age"
+    calculate: "age * 2"
+
+  - id: end
+    type: end
+    label: "End"
+
+edges:
+  - source: start
+    target: q_age
+  - source: q_age
+    target: note_double
+  - source: q_age
+    target: calc_double
+  - source: note_double
+    target: end
+  - source: calc_double
+    target: end

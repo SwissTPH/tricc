@@ -1,0 +1,35 @@
+# A note's text injects ${version}: no node is named `version`, the export
+# provides it (XLSForm hidden `version` field, FHIR build version).
+# See fix/20261123-injection-blocks-processing.md.
+
+id: display_ref_export_field
+title: Display reference to an export field
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: display_ref_export_field
+    label: "Start"
+
+  - id: q_age
+    type: integer
+    name: age
+    label: "Age"
+
+  - id: note_disclaimer
+    type: note
+    name: note_disclaimer
+    label: "Content release ${version}"
+
+  - id: end
+    type: end
+    label: "End"
+
+edges:
+  - source: start
+    target: note_disclaimer
+  - source: note_disclaimer
+    target: q_age
+  - source: q_age
+    target: end
