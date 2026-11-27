@@ -850,7 +850,7 @@ def test_question_units_read_ucum_codes():
     nodes = [
         Q("a", unit_code="g", unit_system="http://unitsofmeasure.org"),
         Q("b", unit="kg"),
-        Q("c", unit="C"),  # not UCUM: read as a plain number
+        Q("c", unit="degC"),  # not UCUM (Cel is): read as a plain number
         Q("d", unit_code="lb", unit_system="http://example.org"),
     ]
     assert question_units(nodes) == {"a": "g", "b": "kg"}

@@ -191,9 +191,9 @@ question in `g` (`unit_code`, UCUM system or none) to a `kg` column is read as
 `${weight_g}*0.001`, a literal `2 'a'` is folded as `24` months; a unit of another kind is
 `E_DMN_UNIT`. A plain number is read in the column unit. A quantity output gives a number in
 its unit; a quantity literal compared with it is converted (`DMN('t', …) >= 1500 'uL'` reads
-`>= 1.5` for a `mL` output). Units are checked with a small UCUM converter
-(`tricc_oo/models/ucum.py`) that covers the clinical units (mass, length, volume, time,
-temperature, pressure, amount, `%`) and gives the editor's results on the shared vectors.
+`>= 1.5` for a `mL` output). Units are checked and converted with the `ucumvert` UCUM
+library (wrapped by `tricc_oo/models/ucum.py`), which accepts any UCUM unit and gives the
+editor's results on the shared vectors.
 
 **Errors** (shared with the editor): `E_DMN_CELL`, `E_DMN_TYPE`, `E_DMN_SHAPE`,
 `E_DMN_OVERLAP` (`unique` rows that can both match), `E_DMN_LIST_VALUE`, `E_DMN_LIST_OVERLAP`

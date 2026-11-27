@@ -49,9 +49,10 @@ show or compare.
   quantity column is numeric for the cell parser. `E_DMN_UNIT` (at load): a quantity column
   without a unit or with a unit that is not UCUM, a unit on another column type.
 - **Units** (`tricc_oo/models/ucum.py`): `validate_unit`, `convert`, `same_kind`, `affine`
-  (`target = source * factor + offset`), conversions rounded to 12 significant digits. A small
-  pure-Python UCUM parser (prefixes, `.` `/`, exponents, parentheses, `10*n`, annotations) over
-  the clinical atoms; it must give the editor's results on the shared vectors
+  (`target = source * factor + offset`), conversions rounded to 12 significant digits. A thin
+  wrapper over the **`ucumvert`** library (0.3.3, pinned exactly; it parses the full UCUM
+  grammar with Lark and converts with a Pint registry of the UCUM atoms); it must give the
+  editor's results on the shared vectors
   `tests/data/decision_tables/units.json` (copied unchanged from
   `packages/core/src/decision-table/__vectors__/`).
 - **Evaluation** (tests, parity): an input may be a `Quantity(value, unit)` (or the vectors'
@@ -100,9 +101,11 @@ None.
 
 ## Implementation notes (2026-11-27)
 
-- The Python converter covers the atoms in `ucum._ATOMS`; a valid UCUM unit outside them is
-  refused as "not a UCUM unit" by tricc_oo while the editor accepts it. Extend `_ATOMS` (and
-  the vectors) when a project needs one.
+- UCUM library: `ucumvert` 0.3.3 (exact pin in `pyproject.toml` and `requirements.txt`; it
+  brings `pint` and `lark`). It validates and converts full UCUM, as `@lhncbc/ucum-lhc` does
+  in the editor, and agrees with it on every shared vector. `ucumvert` 0.3 needs Python 3.11,
+  so `requires-python` is now `>=3.11` (Python 3.10 reached end of life in October 2026). The
+  registry is built on first use (about 0.3 s).
 - XLSForm has no `quantity` question type (`TriccNodeQuantity` is skipped with a warning by
   `XLSFormStrategy`), so ODK and CHT forms only get conversions from literals; FHIR reads a
   quantity answer as `(….value).toDecimal()`, which is empty for a FHIR `Quantity` — a
@@ -115,4 +118,6 @@ None.
 - 2026-11-26: no CQL-style units in cells; the unit is on the column (@delcroip)
 - 2026-11-26: one UCUM implementation shared with concept units and later the CQL parser;
   `tricc_oo` uses a Python equivalent tested on the same vectors (@delcroip)
+- 2026-11-27: `tricc_oo` uses a maintained UCUM library (`ucumvert`), not its own converter
+  (@delcroip)
 - 2026-11-27: approved with frontend RFC #70 (@delcroip)
