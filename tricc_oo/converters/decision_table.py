@@ -42,18 +42,21 @@ from tricc_oo.converters.call_binding import (
     is_named_arguments,
     split_named,
 )
-from tricc_oo.models.base import TriccOperation, TriccOperator, TriccReference, TriccStatic
+from tricc_oo.models.base import TriccOperation, TriccOperator, TriccQuantity, TriccReference, TriccStatic
 from tricc_oo.models.decision_table import (
     TABLE_FUNCTIONS,
     CellTest,
     DecisionTable,
     DecisionTableError,
     FunctionAlias,
+    Quantity,
+    TableColumn,
     cell_matches,
     compile_table,
+    convert_input,
     effective_aliases,
-    normalize_input,
 )
+from tricc_oo.models.ucum import UCUM_SYSTEM, UnitError, affine, convert, validate_unit
 
 logger = logging.getLogger("default")
 
@@ -279,6 +282,7 @@ def expand_decision_tables(
     used: Optional[Set[str]] = None,
     keep_calls: bool = False,
     binder: Optional[Binder] = None,
+    units: Optional[Dict[str, str]] = None,
 ) -> Any:
     """``expr`` with every table call replaced by its expansion (calls in arguments too).
 
@@ -291,6 +295,8 @@ def expand_decision_tables(
             expansion, table, policy, output, one argument per input), for a strategy that
             evaluates the tables itself.
         binder: Binds the left-out inputs; default :func:`bind_left_out_to_fallback`.
+        units: The UCUM unit of each quantity question by name (``question_units``): an
+            argument in another unit than its quantity column is converted.
 
     Raises:
         DecisionTableError: A call cannot be expanded (unknown table, arguments, …).
@@ -298,27 +304,70 @@ def expand_decision_tables(
     known = effective_aliases(aliases)
     if not contains_table_call(expr, aliases):
         return expr
-    return _expand(expr, tables, known, used if used is not None else set(), keep_calls, binder)
+    return _expand(expr, tables, known, used if used is not None else set(), keep_calls, binder, units or {})
 
 
-def _expand(expr: Any, tables, aliases, used, keep_calls=False, binder=None) -> Any:
+def _expand(expr: Any, tables, aliases, used, keep_calls=False, binder=None, units=None) -> Any:
     if isinstance(expr, list):
-        return [_expand(e, tables, aliases, used, keep_calls, binder) for e in expr]
+        return [_expand(e, tables, aliases, used, keep_calls, binder, units) for e in expr]
     if not isinstance(expr, TriccOperation):
         return expr
-    reference = [_expand(r, tables, aliases, used, keep_calls, binder) for r in expr.reference or []]
+    source = _quantities_to_result_unit(expr.reference or [], tables, aliases)
+    reference = [_expand(r, tables, aliases, used, keep_calls, binder, units) for r in source]
     if expr.operator in _ZSCORE_OPERATORS:
         return _expand_zscore(expr.operator, reference, tables, aliases, used, keep_calls, binder)
     name = _call_name(expr, aliases)
     if name is None:
         _check_tuple_position(expr, reference)
-        if any(a is not b for a, b in zip(reference, expr.reference or [])):
+        if any(a is not b for a, b in zip(reference, expr.reference or [])) or source is not expr.reference:
             copy = expr.copy()
             copy.reference = reference
             copy._invalidate_identity_cache()
             return copy
         return expr
-    return expand_call(name, reference[1:], tables, aliases, used, keep_calls, binder)
+    return expand_call(name, reference[1:], tables, aliases, used, keep_calls, binder, units)
+
+
+def _call_output_unit(op: Any, tables, aliases) -> Optional[str]:
+    """The unit of a table call whose result is a quantity column; ``None`` otherwise."""
+    if not isinstance(op, TriccOperation):
+        return None
+    name = _call_name(op, aliases)
+    if name is None:
+        return None
+    try:
+        _, table_arg, _ = _bind(name, split_named(list(op.reference[1:]))[0], aliases)
+    except DecisionTableError:
+        return None
+    if not (isinstance(table_arg, TriccStatic) and isinstance(table_arg.value, str)):
+        return None
+    table_id, _, output = table_arg.value.partition(".")
+    table = resolve_table(table_id, tables)
+    at = table.output_index(output or None) if table else None
+    if at is None:
+        return None
+    column = table.outputs[at]
+    return column.unit if column.type == "quantity" else None
+
+
+def _quantities_to_result_unit(operands: List[Any], tables, aliases) -> List[Any]:
+    """A quantity literal beside a quantity table result (``DMN('t', …) > 1 'mL'``) as a number
+    in the result unit, since the expanded result is a number in that unit."""
+    if not any(isinstance(o, TriccQuantity) for o in operands):
+        return operands
+    targets = {u for u in (_call_output_unit(o, tables, aliases) for o in operands) if u}
+    if len(targets) != 1:
+        return operands
+    target = targets.pop()
+    out = []
+    for o in operands:
+        if isinstance(o, TriccQuantity):
+            try:
+                o = TriccStatic(value=convert(o.value, o.unit, target))
+            except UnitError as exc:
+                raise DecisionTableError("E_DMN_UNIT", f"{o} is compared with a result in {target}: {exc}") from exc
+        out.append(o)
+    return out
 
 
 def _check_tuple_position(expr: TriccOperation, reference: List[Any]) -> None:
@@ -443,10 +492,16 @@ def bind_table_call(
     return TableCall(name=name, table=table, out_at=out_at, policy=policy, values=values)
 
 
-def expand_bound_call(call: TableCall, keep_calls: bool = False) -> Any:
-    """The expansion of a call whose every input is bound (a value or ``NULL``)."""
+def expand_bound_call(call: TableCall, keep_calls: bool = False, units: Optional[Dict[str, str]] = None) -> Any:
+    """The expansion of a call whose every input is bound (a value or ``NULL``).
+
+    An argument to a quantity column is read in the column unit (``units``: the unit of each
+    quantity question by name).
+    """
     table = call.table
     values = [_NULL if v is NULL or v is MISSING else v for v in call.values]
+    where = f"{call.name}('{table.id}', …)"
+    values = [_in_column_unit(v, c, units or {}, where) for v, c in zip(values, table.inputs)]
     expansion = _expansion(table, values, call.out_at, call.policy)
     if not keep_calls and len(table.rules) > INLINE_WARNING_ROWS:
         logger.warning(
@@ -455,7 +510,7 @@ def expand_bound_call(call: TableCall, keep_calls: bool = False) -> Any:
         )
     if not keep_calls or isinstance(expansion, TriccStatic):
         return expansion
-    call_args = [TriccStatic(value="") if v is _NULL else v for v in values]
+    call_args = [_call_arg(v, c) for v, c in zip(values, table.inputs)]
     head = [
         TriccStatic(value=table.id),
         TriccStatic(value=call.policy),
@@ -472,6 +527,7 @@ def expand_call(
     used: Set[str],
     keep_calls: bool = False,
     binder: Optional[Binder] = None,
+    units: Optional[Dict[str, str]] = None,
 ) -> Any:
     """The expansion of one call ``name(args…)`` (arguments already expanded).
 
@@ -479,25 +535,83 @@ def expand_call(
     """
     call = bind_table_call(name, args, tables, aliases, used)
     call.values = (binder or bind_left_out_to_fallback)(call, call.params, list(call.values))
-    return expand_bound_call(call, keep_calls)
+    return expand_bound_call(call, keep_calls, units)
+
+
+def _in_column_unit(value: Any, column: TableColumn, units: Dict[str, str], call: str) -> Any:
+    """An argument to a quantity column in the column unit.
+
+    A quantity literal is kept (folded at expansion with conversion); a reference to a quantity
+    question in another unit is wrapped in ``value * factor (+ offset)``; a plain number is read
+    in the column unit. A unit of another kind is ``E_DMN_UNIT``.
+    """
+    if column.type != "quantity" or not column.unit:
+        return value
+    if isinstance(value, TriccQuantity):
+        _, problem = convert_input(Quantity(value.value, value.unit), column)
+        if problem:
+            raise DecisionTableError("E_DMN_UNIT", f"{call}: {problem}")
+        return value
+    source = units.get(value.value) if isinstance(value, TriccReference) else None
+    if not source or source == column.unit:
+        return value
+    try:
+        factor, offset = affine(source, column.unit)
+    except UnitError as exc:
+        raise DecisionTableError(
+            "E_DMN_UNIT", f"{call}: {column.name!r} is in {column.unit}, and {value.value!r} is in {source}: {exc}"
+        ) from exc
+    converted: Any = value
+    if factor != 1:
+        converted = TriccOperation(TriccOperator.MULTIPLIED, [converted, TriccStatic(value=factor)])
+    if offset:
+        converted = TriccOperation(TriccOperator.PLUS, [converted, TriccStatic(value=offset)])
+    return converted
 
 
 def _static(value: Any) -> Tuple[bool, Any]:
     """``(True, python value)`` when the argument is a literal or null."""
     if value is _NULL:
         return True, None
+    if isinstance(value, TriccQuantity):
+        return True, Quantity(value.value, value.unit)
     if isinstance(value, TriccStatic) and isinstance(value.value, (str, int, float, bool)):
         return True, value.value
     return False, None
+
+
+def _call_arg(value: Any, column: TableColumn) -> Any:
+    """A ``DMN_CALL`` argument: the library reads numbers in the column unit."""
+    if value is _NULL:
+        return TriccStatic(value="")
+    if isinstance(value, TriccQuantity):
+        return TriccStatic(value=convert_input(Quantity(value.value, value.unit), column)[0])
+    return value
 
 
 def _and(items: List[Any]) -> Any:
     return items[0] if len(items) == 1 else TriccOperation(TriccOperator.AND, items)
 
 
+def conversion_source(value: Any) -> Any:
+    """The question a unit conversion reads (``ref * factor (+ offset)``), else ``value``.
+
+    "Not entered" is tested on it: the converted value of an empty answer is not empty.
+    """
+    inner = value
+    if isinstance(inner, TriccOperation) and inner.operator == TriccOperator.PLUS and len(inner.reference) == 2:
+        if isinstance(inner.reference[1], TriccStatic):
+            inner = inner.reference[0]
+    if isinstance(inner, TriccOperation) and inner.operator == TriccOperator.MULTIPLIED and len(inner.reference) == 2:
+        if isinstance(inner.reference[1], TriccStatic):
+            inner = inner.reference[0]
+    return inner if inner is not value and not isinstance(inner, (TriccStatic, TriccOperation)) else value
+
+
 def _test_operation(test: CellTest, value: Any) -> Any:
     if test.kind == "null":
-        return TriccOperation(TriccOperator.ISNOTNULL if test.negated else TriccOperator.ISNULL, [value])
+        source = conversion_source(value)
+        return TriccOperation(TriccOperator.ISNOTNULL if test.negated else TriccOperator.ISNULL, [source])
     if test.kind == "list":
         return TriccOperation(TriccOperator.OR, [_test_operation(t, value) for t in test.items])
     if test.kind == "range":
@@ -525,7 +639,7 @@ def _expansion(table: DecisionTable, values: List[Any], out_at: int, policy: str
     for i, column in enumerate(table.inputs):
         static, literal = _static(values[i])
         if static:
-            operands.append((True, normalize_input(literal, column)))
+            operands.append((True, convert_input(literal, column)[0]))
         elif column.type == "integer":
             operands.append((False, TriccOperation(TriccOperator.FLOOR, [values[i]])))
         else:
@@ -574,11 +688,13 @@ def check_table_calls(
     tables: Dict[str, DecisionTable],
     aliases: Optional[Dict[str, FunctionAlias]] = None,
     used: Optional[Set[str]] = None,
+    units: Optional[Dict[str, str]] = None,
 ) -> None:
     """Check every table call of an expression; the calls are left as they are (§2.2, load).
 
     Raises:
-        DecisionTableError: Unknown table or output, table not a literal, ``E_CALL_*``.
+        DecisionTableError: Unknown table or output, table not a literal, ``E_CALL_*``,
+            ``E_DMN_UNIT`` (an argument whose unit cannot be read in its quantity column).
     """
     known = effective_aliases(aliases)
     stack = [expr]
@@ -599,8 +715,17 @@ def check_table_calls(
         name = _call_name(item, known)
         if name is None:
             _check_tuple_position(item, reference)
+            _quantities_to_result_unit(reference, tables, known)
             continue
-        bind_table_call(name, reference[1:], tables, known, used)
+        _check_units(bind_table_call(name, reference[1:], tables, known, used), units)
+
+
+def _check_units(call: TableCall, units: Optional[Dict[str, str]]) -> None:
+    """``E_DMN_UNIT`` for a passed argument whose unit cannot be read in its quantity column."""
+    where = f"{call.name}('{call.table.id}', …)"
+    for value, column in zip(call.values, call.table.inputs):
+        if value is not MISSING and value is not NULL:
+            _in_column_unit(value, column, units or {}, where)
 
 
 def check_node_tables(
@@ -608,6 +733,7 @@ def check_node_tables(
     tables: Dict[str, DecisionTable],
     aliases: Optional[Dict[str, FunctionAlias]] = None,
     used: Optional[Set[str]] = None,
+    units: Optional[Dict[str, str]] = None,
 ) -> None:
     """Check the table calls of a node's expressions (they stay calls until instantiation).
 
@@ -619,7 +745,7 @@ def check_node_tables(
         if not isinstance(expr, TriccOperation):
             continue
         try:
-            check_table_calls(expr, tables, aliases, used)
+            check_table_calls(expr, tables, aliases, used, units)
         except DecisionTableError as exc:
             raise DecisionTableError(exc.code, f"{_node_label(node)} {attribute}: {exc.message}") from exc
 
@@ -664,9 +790,10 @@ def check_project_tables(project: Any) -> Set[str]:
     aliases = getattr(project, "aliases", None) or {}
     used: Set[str] = set()
     nodes = list(iter_activity_nodes(list(project.pages.values()) + list(project.library_calculates or [])))
+    units = question_units(nodes)
     for node in nodes:
         before = set(tables)
-        check_node_tables(node, tables, aliases, used)
+        check_node_tables(node, tables, aliases, used, units)
         for table_id in sorted(set(tables) - before):  # a built-in table, added by its first call
             logger.warning(builtin_table_warning(node, table_id))
     _warn_builtin_sex_codes(nodes, set(tables) - set(declared))
@@ -685,3 +812,20 @@ def check_project_tables(project: Any) -> Set[str]:
                 f"table {listed[unknown[0]]!r} lists retrieval {', '.join(unknown)}, not in the retrieval dictionary.",
             )
     return used
+
+
+def question_units(nodes: Iterable[Any]) -> Dict[str, str]:
+    """The UCUM unit of each quantity question by name: ``unit_code`` when its system is UCUM
+    (or not set), else ``unit`` when it is a UCUM code."""
+    out: Dict[str, str] = {}
+    for node in nodes:
+        if str(getattr(node, "tricc_type", "")) != "quantity" or not getattr(node, "name", None):
+            continue
+        system = getattr(node, "unit_system", None)
+        code = getattr(node, "unit_code", None)
+        unit = getattr(node, "unit", None)
+        if code and system in (None, "", UCUM_SYSTEM) and validate_unit(code) is None:
+            out[node.name] = code
+        elif unit and not system and validate_unit(unit) is None:
+            out[node.name] = unit
+    return out

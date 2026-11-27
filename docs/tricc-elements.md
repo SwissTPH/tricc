@@ -184,12 +184,23 @@ each field read once, and the build writes `extension-libs/dmn-<project>.js` (ev
 the project, the project being the `tricc.yaml` title) next to the forms. Upload it with
 `cht-conf upload-extension-libs`. It replaces `drugs.js`.
 
+**Quantities** (`feature/20261127-decision-table-quantities.md`). A column can be
+`type: quantity` with a UCUM `unit` (`kg`, `mo`, `mL`); its cells are numbers in that unit.
+An argument in another unit of the same kind is converted before the tests: a quantity
+question in `g` (`unit_code`, UCUM system or none) to a `kg` column is read as
+`${weight_g}*0.001`, a literal `2 'a'` is folded as `24` months; a unit of another kind is
+`E_DMN_UNIT`. A plain number is read in the column unit. A quantity output gives a number in
+its unit; a quantity literal compared with it is converted (`DMN('t', …) >= 1500 'uL'` reads
+`>= 1.5` for a `mL` output). Units are checked with a small UCUM converter
+(`tricc_oo/models/ucum.py`) that covers the clinical units (mass, length, volume, time,
+temperature, pressure, amount, `%`) and gives the editor's results on the shared vectors.
+
 **Errors** (shared with the editor): `E_DMN_CELL`, `E_DMN_TYPE`, `E_DMN_SHAPE`,
 `E_DMN_OVERLAP` (`unique` rows that can both match), `E_DMN_LIST_VALUE`, `E_DMN_LIST_OVERLAP`
 (ODK list mode: two values of one list cell that can both match, under `rule_order`),
 `E_DMN_TABLE_UNKNOWN`, `E_DMN_TABLE_NOT_STATIC`, `E_CALL_ARITY`, `E_CALL_ARG_UNKNOWN`,
 `E_CALL_ARG_TWICE` (shared with the calculate functions; were `E_DMN_ARITY`, `E_DMN_ARG_UNKNOWN`,
-`E_DMN_ARG_TWICE`), `E_ALIAS_UNKNOWN_INPUT`, `E_PARAM_RETRIEVAL_UNKNOWN`. A table no expression
+`E_DMN_ARG_TWICE`), `E_ALIAS_UNKNOWN_INPUT`, `E_PARAM_RETRIEVAL_UNKNOWN`, `E_DMN_UNIT`. A table no expression
 calls is a warning. `E_DMN_TABLE_UNKNOWN` says how to add the table (for `DrugDosage`, the
 `drugs_js_to_tables` command); `tricc.yaml` is read from the first `-i` folder, there is no
 command-line option for tables.

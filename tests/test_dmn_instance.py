@@ -136,7 +136,10 @@ def test_every_cell_form_reads_like_the_evaluator(case):
         assert lookup(table, [value]) == _expected(table, [value]), value
 
 
-@pytest.mark.parametrize("case", TABLES["cases"], ids=lambda c: str(c["inputs"]))
+DIAZEPAM_CASES = [c for c in TABLES["cases"] if c["table"] == "diazepam"]
+
+
+@pytest.mark.parametrize("case", DIAZEPAM_CASES, ids=lambda c: str(c["inputs"]))
 def test_the_table_vectors(case):
     assert lookup(DIAZEPAM, case["inputs"]) == (case["first"] or "")
     assert lookup(DIAZEPAM, case["inputs"], "rule_order") == " ".join(case["list"])
@@ -382,7 +385,7 @@ def _calculate(xform, name, values):
 def test_the_xform_computes_dose_and_zscore(tmp_path):
     xform = _xform(_build(_project(tmp_path, 0), tmp_path / "out", "XLSFormStrategy"), tmp_path / "f.xml")
     assert {i.get("id") for i in xform.findall(".//model/instance[@id]")} >= {"dmn_diazepam", "dmn_wfa"}
-    for case in TABLES["cases"]:
+    for case in DIAZEPAM_CASES:
         weight, age = ("" if v is None else v for v in case["inputs"])
         assert _calculate(xform, "dose", {"weight": weight, "age_in_months": age}) == (case["first"] or "")
     row = _lms("male", 30)

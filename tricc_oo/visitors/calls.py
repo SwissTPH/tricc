@@ -45,6 +45,7 @@ from tricc_oo.converters.decision_table import (
     contains_table_call,
     expand_decision_tables,
     iter_activity_nodes,
+    question_units,
 )
 from tricc_oo.models.base import (
     TriccNodeBaseModel,
@@ -192,6 +193,16 @@ class CallState:
         self.call_keys: Dict[str, Set[str]] = {}
         self.start_page: Any = None
         self._checked: Set[str] = set()
+        self._units: Optional[Dict[str, str]] = None
+
+    @property
+    def units(self) -> Dict[str, str]:
+        """The UCUM unit of each quantity question of the project by name (``question_units``)."""
+        if self._units is None:
+            pages = list((getattr(self.project, "pages", None) or {}).values())
+            library = list(getattr(self.project, "library_calculates", None) or [])
+            self._units = question_units(iter_activity_nodes(pages + library))
+        return self._units
 
     # ------------------------------------------------------------ load (checks only)
 
@@ -204,7 +215,7 @@ class CallState:
         if node.id in self._checked:
             return
         self._checked.add(node.id)
-        check_node_tables(node, self.tables, self.aliases)
+        check_node_tables(node, self.tables, self.aliases, units=self.units)
         self.check_node_functions(node)
 
     def function_of(self, op: Any) -> Any:
@@ -397,7 +408,7 @@ class CallState:
                 return [self.sub_calculate(node, call, p.name, v, processed_nodes) for p, v in zip(params, values)]
 
             expanded = expand_decision_tables(
-                expanded, self.tables, self.aliases, keep_calls=self.keep_calls, binder=table_binder
+                expanded, self.tables, self.aliases, keep_calls=self.keep_calls, binder=table_binder, units=self.units
             )
             setattr(node, attribute, expanded)
         if keys:

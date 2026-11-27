@@ -1,0 +1,14 @@
+# Quantity columns (feature/20261127-decision-table-quantities.md): arguments converted to the
+# column unit before the tests, a quantity result compared with a quantity literal.
+title: Decision table quantities
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+decision_tables:
+  - tables/*.yaml
+interventions:
+  - id: dosing
+    name: dosing
+    title: Dosing
+    activity:
+      - activities/dosing.activity.yaml

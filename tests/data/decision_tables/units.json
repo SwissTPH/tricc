@@ -1,0 +1,222 @@
+{
+  "description": "UCUM units: validation and conversion. Shared with tricc_oo: keep both copies identical. Codes are case-sensitive. result is the converted value rounded to 12 significant digits; suggest is one of the suggestions given for an invalid unit.",
+  "valid": [
+    "kg",
+    "g",
+    "mg",
+    "ug",
+    "mo",
+    "a",
+    "wk",
+    "d",
+    "h",
+    "min",
+    "Cel",
+    "[degF]",
+    "mL",
+    "ml",
+    "L",
+    "cm",
+    "mm[Hg]",
+    "/min",
+    "%",
+    "g/dL",
+    "mg/kg",
+    "10*3/uL",
+    "{tablet}"
+  ],
+  "invalid": [
+    {
+      "unit": "Kg",
+      "suggest": "kg"
+    },
+    {
+      "unit": "KG",
+      "suggest": "kg"
+    },
+    {
+      "unit": "milliliter",
+      "suggest": "mL"
+    },
+    {
+      "unit": "kilogram",
+      "suggest": "kg"
+    },
+    {
+      "unit": "month",
+      "suggest": "mo"
+    },
+    {
+      "unit": "mmHg",
+      "suggest": "mm[Hg]"
+    },
+    {
+      "unit": "years"
+    },
+    {
+      "unit": ""
+    }
+  ],
+  "conversions": [
+    {
+      "value": 11500,
+      "from": "g",
+      "to": "kg",
+      "result": 11.5
+    },
+    {
+      "value": 11.5,
+      "from": "kg",
+      "to": "kg",
+      "result": 11.5
+    },
+    {
+      "value": 1,
+      "from": "a",
+      "to": "mo",
+      "result": 12
+    },
+    {
+      "value": 2,
+      "from": "a",
+      "to": "mo",
+      "result": 24
+    },
+    {
+      "value": 3,
+      "from": "a",
+      "to": "mo",
+      "result": 36
+    },
+    {
+      "value": 365,
+      "from": "d",
+      "to": "mo",
+      "result": 11.9917864476
+    },
+    {
+      "value": 730,
+      "from": "d",
+      "to": "mo",
+      "result": 23.9835728953
+    },
+    {
+      "value": 30,
+      "from": "d",
+      "to": "mo",
+      "result": 0.985626283368
+    },
+    {
+      "value": 6,
+      "from": "wk",
+      "to": "mo",
+      "result": 1.37987679671
+    },
+    {
+      "value": 18,
+      "from": "mo",
+      "to": "a",
+      "result": 1.5
+    },
+    {
+      "value": 1,
+      "from": "mo",
+      "to": "d",
+      "result": 30.4375
+    },
+    {
+      "value": 2,
+      "from": "kg",
+      "to": "g",
+      "result": 2000
+    },
+    {
+      "value": 500,
+      "from": "mg",
+      "to": "g",
+      "result": 0.5
+    },
+    {
+      "value": 2500,
+      "from": "mL",
+      "to": "L",
+      "result": 2.5
+    },
+    {
+      "value": 1.2,
+      "from": "mL",
+      "to": "ml",
+      "result": 1.2
+    },
+    {
+      "value": 3,
+      "from": "L",
+      "to": "mL",
+      "result": 3000
+    },
+    {
+      "value": 0.5,
+      "from": "g",
+      "to": "mg",
+      "result": 500
+    },
+    {
+      "value": 37,
+      "from": "Cel",
+      "to": "[degF]",
+      "result": 98.6
+    },
+    {
+      "value": 98.6,
+      "from": "[degF]",
+      "to": "Cel",
+      "result": 37
+    },
+    {
+      "value": 24,
+      "from": "h",
+      "to": "d",
+      "result": 1
+    },
+    {
+      "value": 90,
+      "from": "min",
+      "to": "h",
+      "result": 1.5
+    },
+    {
+      "value": 1000,
+      "from": "ug",
+      "to": "mg",
+      "result": 1
+    },
+    {
+      "value": 1,
+      "from": "kg",
+      "to": "[lb_av]",
+      "result": 2.20462262185
+    }
+  ],
+  "incommensurable": [
+    {
+      "from": "Cel",
+      "to": "kg"
+    },
+    {
+      "from": "mg",
+      "to": "mL"
+    },
+    {
+      "from": "kg",
+      "to": "mo"
+    },
+    {
+      "from": "a",
+      "to": "kg"
+    },
+    {
+      "from": "{tablet}",
+      "to": "mg"
+    }
+  ]
+}

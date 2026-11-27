@@ -818,6 +818,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
         CHT overrides this with its library.
         """
         from tricc_oo.serializers.dmn_instance import lookup_expression, valid_row_count
+        from tricc_oo.converters.decision_table import conversion_source
 
         table_id, policy, output = (r.value for r in operation.reference[1:4])
         table = (getattr(self.project, "decision_tables", None) or {}).get(table_id)
@@ -828,6 +829,9 @@ class XLSFormStrategy(BaseOutPutStrategy):
         arguments = []
         for column, arg in zip(table.inputs, operation.reference[4:]):
             raw = self.table_call_operand(arg)
+            source = conversion_source(arg)
+            if source is not arg:  # a unit conversion: empty when its question is
+                raw = f"if({self.table_call_operand(source)}='','',{raw})"
             number = f"int({raw})" if column.type == "integer" else f"number({raw})"
 
             def boolean_test(value, arg=arg):
