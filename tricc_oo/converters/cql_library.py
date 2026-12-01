@@ -463,6 +463,8 @@ def parse_cql_library(text: str, source: str = "<library>") -> List[Tuple[str, s
         if _is_function(ctx):
             continue  # parse_cql_library_functions
         name = _identifier(ctx.identifier())
+        if name.startswith("#"):
+            continue  # a retrieval: parse_cql_library_retrievals
         if not _NAME_OK.match(name):
             raise ValueError(
                 f"{source}: define {name!r} must be a plain identifier (letters, digits, _ or .) "
@@ -473,6 +475,43 @@ def parse_cql_library(text: str, source: str = "<library>") -> List[Tuple[str, s
         seen.add(name)
         defines.append((name, library.source_text(ctx.expression())))
     return defines
+
+
+def parse_cql_library_retrievals(text: str, source: str = "<library>") -> Dict[str, Any]:
+    """Every retrieval of a library (``define "#code"`` with ``@retrieval.*`` tags), by code.
+
+    feature/20261201-logic-library-retrievals.md: the tags say what the retrieval reads (the
+    source of truth); the body is the CQL the FHIR output writes for it, or, for a ``custom``
+    retrieval, its CQL expression (``@retrieval.cql`` keeps it as written when it has
+    ``{{placeholders}}``)::
+
+        /*
+         * @retrieval.context: history
+         * @retrieval.function: Latest
+         * @retrieval.reads: weight
+         * @retrieval.period: P30D
+         */
+        define "#prev_weight":
+          ValueAsDecimal(GetHistoryObservationValueSince('weight', Now() - 30 days, 1, null))
+
+    Raises:
+        TriccRetrievalError: A retrieval that is not valid, or defined twice in the library.
+    """
+    from tricc_oo.converters.retrieval import TriccRetrievalError, read_retrieval_tags
+
+    library = _ParsedLibrary(text, source)
+    retrievals: Dict[str, Any] = {}
+    for ctx in library.statements():
+        if _is_function(ctx):
+            continue
+        name = _identifier(ctx.identifier())
+        if not name.startswith("#"):
+            continue
+        if name in retrievals:
+            raise TriccRetrievalError(f"E_RETRIEVAL_TWICE: {source}: retrieval {name} appears twice")
+        tags = library.leading_tags(ctx, name)
+        retrievals[name] = read_retrieval_tags(name, tags, library.source_text(ctx.expression()), source)
+    return retrievals
 
 
 def build_library_calculates(text: str, source: str = "<library>") -> List[TriccNodeCalculate]:

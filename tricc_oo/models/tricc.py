@@ -581,6 +581,9 @@ class TriccIntervention(BaseModel):
     # pages are loaded (tricc_oo.converters.retrieval.attach_used_retrievals)
     retrievals: Dict[str, Any] = {}
     retrieval_nodes: List[Any] = []
+    # retrievals the tricc.yaml ``libraries`` define (``define "#code"`` with @retrieval.* tags),
+    # by code; read with the retrieval dictionary (feature/20261201-logic-library-retrievals.md)
+    library_retrievals: Dict[str, Any] = {}
     # legacy form_id values already reported by intervention_name()
     ignored_form_ids: Set[str] = set()
     # Calculates from the tricc.yaml ``libraries`` (CQL defines); attached to the main

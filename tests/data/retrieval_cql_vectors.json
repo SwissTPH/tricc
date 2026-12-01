@@ -1,0 +1,244 @@
+{
+  "description": "Retrieval define bodies as tricc_oo.converters.fhir.populate_helper.retrieval_cql_expression writes them (tricc feature/20261201-logic-library-retrievals.md). The same file is in tricc-frontend packages/core/src/terminology/__vectors__/ and tricc tests/data/retrieval_cql_vectors.json.",
+  "cases": [
+    {
+      "code": "#age_years",
+      "retrieval": {
+        "context": "patient",
+        "function": "AgeInYears"
+      },
+      "read": null,
+      "cql": "AgeInYears"
+    },
+    {
+      "code": "#age_weeks",
+      "retrieval": {
+        "context": "patient",
+        "function": "AgeInWeeks"
+      },
+      "read": null,
+      "cql": "CalculateAgeInWeeks(PatientBirthDate)"
+    },
+    {
+      "code": "#sex",
+      "retrieval": {
+        "context": "patient",
+        "reads": "sex"
+      },
+      "read": {
+        "dataType": "coded"
+      },
+      "cql": "PatientGender"
+    },
+    {
+      "code": "#patient_weight",
+      "retrieval": {
+        "context": "patient",
+        "reads": "weight"
+      },
+      "read": {
+        "dataType": "decimal"
+      },
+      "cql": "GetPatientValue('weight')"
+    },
+    {
+      "code": "#district",
+      "retrieval": {
+        "context": "facility",
+        "reads": "district"
+      },
+      "read": {
+        "dataType": "string"
+      },
+      "cql": "GetFacilityValue('district')"
+    },
+    {
+      "code": "#weight_now",
+      "retrieval": {
+        "context": "encounter",
+        "function": "Latest",
+        "reads": "weight"
+      },
+      "read": {
+        "dataType": "decimal"
+      },
+      "cql": "ValueAsDecimal(GetEncounterObservationValue('weight', null, null))"
+    },
+    {
+      "code": "#weight_default",
+      "retrieval": {
+        "context": "encounter",
+        "reads": "weight"
+      },
+      "read": {
+        "dataType": "decimal"
+      },
+      "cql": "ValueAsDecimal(GetEncounterObservationValue('weight', null, null))"
+    },
+    {
+      "code": "#weight_seen",
+      "retrieval": {
+        "context": "encounter",
+        "function": "Exists",
+        "reads": "weight"
+      },
+      "read": {
+        "dataType": "decimal"
+      },
+      "cql": "exists(GetObservations('weight'))"
+    },
+    {
+      "code": "#weight_count",
+      "retrieval": {
+        "context": "encounter",
+        "function": "Count",
+        "reads": "weight"
+      },
+      "read": {
+        "dataType": "decimal"
+      },
+      "cql": "Count(GetObservations('weight'))"
+    },
+    {
+      "code": "#malaria_now",
+      "retrieval": {
+        "context": "encounter",
+        "function": "Latest",
+        "reads": "malaria"
+      },
+      "read": {
+        "dataType": "boolean",
+        "conceptType": "diagnosis"
+      },
+      "cql": "GetEncounterConditionValue('malaria')"
+    },
+    {
+      "code": "#prev_weight",
+      "retrieval": {
+        "context": "history",
+        "function": "Latest",
+        "reads": "weight",
+        "period": "P30D"
+      },
+      "read": {
+        "dataType": "decimal"
+      },
+      "cql": "ValueAsDecimal(GetHistoryObservationValueSince('weight', Now() - 30 days, 1, null))"
+    },
+    {
+      "code": "#prev_weight_any",
+      "retrieval": {
+        "context": "history",
+        "reads": "weight"
+      },
+      "read": {
+        "dataType": "decimal"
+      },
+      "cql": "ValueAsDecimal(GetHistoryObservationValueSince('weight', null, 1, null))"
+    },
+    {
+      "code": "#hiv_status",
+      "retrieval": {
+        "context": "history",
+        "function": "Latest",
+        "reads": "hiv",
+        "period": "P1Y6M"
+      },
+      "read": {
+        "dataType": "coded"
+      },
+      "cql": "ValueAsString(GetHistoryObservationValueSince('hiv', Now() - 1 year - 6 months, 1, null))"
+    },
+    {
+      "code": "#weights_6m",
+      "retrieval": {
+        "context": "history",
+        "function": "Count",
+        "reads": "weight",
+        "period": "P6M"
+      },
+      "read": {
+        "dataType": "decimal"
+      },
+      "cql": "Count([Observation] O where ObservationHasCode(O, 'weight') and O.status in {'final', 'amended', 'corrected'} and (Now() - 6 months is null or (O.effective as FHIR.dateTime).value >= Now() - 6 months))"
+    },
+    {
+      "code": "#fever_seen",
+      "retrieval": {
+        "context": "history",
+        "function": "Exists",
+        "reads": "fever",
+        "period": "P2W"
+      },
+      "read": {
+        "dataType": "boolean"
+      },
+      "cql": "GetHistoryObservationSince('fever', Now() - 2 weeks, 1, null) is not null"
+    },
+    {
+      "code": "#malaria_count",
+      "retrieval": {
+        "context": "history",
+        "function": "Count",
+        "reads": "malaria"
+      },
+      "read": {
+        "dataType": "boolean",
+        "conceptType": "diagnosis"
+      },
+      "cql": "Count([Condition] C where ConditionHasCode(C, 'malaria') and ConditionVerificationCode(C) != 'refuted' and ConditionVerificationCode(C) != 'entered-in-error')"
+    },
+    {
+      "code": "#malaria_prev",
+      "retrieval": {
+        "context": "history",
+        "function": "Latest",
+        "reads": "malaria",
+        "period": "P3M"
+      },
+      "read": {
+        "dataType": "boolean",
+        "conceptType": "proposed_diagnosis"
+      },
+      "cql": "GetHistoryConditionValue('malaria')"
+    },
+    {
+      "code": "#weight_hours",
+      "retrieval": {
+        "context": "history",
+        "function": "Latest",
+        "reads": "weight",
+        "period": "PT12H"
+      },
+      "read": {
+        "dataType": "integer"
+      },
+      "cql": "ValueAsInteger(GetHistoryObservationValueSince('weight', null, 1, null))"
+    },
+    {
+      "code": "#visit_date",
+      "retrieval": {
+        "context": "history",
+        "function": "Latest",
+        "reads": "visit"
+      },
+      "read": {
+        "dataType": "date"
+      },
+      "cql": "ValueAsDate(GetHistoryObservationValueSince('visit', null, 1, null))"
+    },
+    {
+      "code": "#last_weight",
+      "retrieval": {
+        "context": "custom",
+        "reads": "weight",
+        "period": "P30D",
+        "cql": "Helper.ValueAsDecimal(Helper.GetObservationValue({{code}}, {{period}}))"
+      },
+      "read": {
+        "dataType": "decimal"
+      },
+      "cql": "Helper.ValueAsDecimal(Helper.GetObservationValue(\"weight\", 30 days))"
+    }
+  ]
+}

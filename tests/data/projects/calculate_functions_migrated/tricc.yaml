@@ -1,0 +1,21 @@
+# calculate_functions with its retrieval dictionary moved into cql/logic.cql by tricc-frontend
+# (feature/20261201-logic-library-retrievals.md): builds to the same output.
+title: Calculate functions
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+terminology:
+  - terminology/*.codesystem.json
+libraries:
+  - libraries/*.cql
+  - cql/logic.cql
+decision_tables:
+  - tables/*.yaml
+interventions:
+  - id: functions
+    name: functions
+    title: Functions
+    activity:
+      - activities/visit.activity.yaml
+      - activities/triage.activity.yaml
+      - activities/registration.activity.yaml

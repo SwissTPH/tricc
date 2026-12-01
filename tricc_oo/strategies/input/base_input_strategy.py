@@ -205,7 +205,9 @@ class BaseInputStrategy:
     def load_libraries(project, sources) -> None:
         """Parse tricc.yaml ``libraries`` (``[(path, cql text)]``) into calculates.
 
-        Function declarations go to ``project.function_signatures``, linked with the functions
+        ``define "#code"`` entries are retrievals and go to ``project.library_retrievals``
+        (feature/20261201-logic-library-retrievals.md). Function declarations go to
+        ``project.function_signatures``, linked with the functions
         of the calculate dictionary (load the terminology first;
         feature/20261125-calculate-functions.md §1).
         """
@@ -213,10 +215,13 @@ class BaseInputStrategy:
             build_library_calculates,
             link_functions,
             parse_cql_library_functions,
+            parse_cql_library_retrievals,
             read_dictionary_functions,
         )
+        from tricc_oo.converters.retrieval import E_RETRIEVAL_TWICE, TriccRetrievalError
 
         seen = {}
+        retrieved = {}
         declared = {}
         library_functions = {}
         for path, text in sources:
@@ -225,6 +230,14 @@ class BaseInputStrategy:
                     raise ValueError(f"{path}: function {name!r} is already declared in {declared[name]}")
                 declared[name] = path
                 library_functions[name] = signature
+            # ``define "#code"``: retrievals (feature/20261201-logic-library-retrievals.md)
+            for code, retrieval in parse_cql_library_retrievals(text, path).items():
+                if code in retrieved:
+                    raise TriccRetrievalError(
+                        f"{E_RETRIEVAL_TWICE}: {path}: retrieval {code} is already defined in {retrieved[code]}"
+                    )
+                retrieved[code] = path
+                project.library_retrievals[code] = retrieval
             for calc in build_library_calculates(text, path):
                 if calc.name in seen:
                     raise ValueError(f"{path}: define {calc.name!r} is already defined in {seen[calc.name]}")
