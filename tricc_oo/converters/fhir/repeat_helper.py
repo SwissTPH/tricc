@@ -24,14 +24,6 @@ def build_questionnaire_repeat_extension(repeat: int) -> dict:
     }
 
 
-def build_observation_repeat_extension(repeat: int) -> dict:
-    """Extension persisted on extracted Observation resources."""
-    return {
-        "url": TRICC_OBSERVATION_REPEAT_EXT,
-        "valueInteger": int(repeat),
-    }
-
-
 def should_emit_repeat_metadata(node) -> bool:
     """Return True when repeat should be emitted on FHIR artifacts (repeat != 1)."""
     return get_repeat(node) != 1

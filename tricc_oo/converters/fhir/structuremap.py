@@ -242,11 +242,6 @@ def merge_extraction_rules(rules: List[ExtractionRule]) -> List[ExtractionRule]:
     return out
 
 
-def dedupe_extraction_rules(rules: List[ExtractionRule]) -> List[ExtractionRule]:
-    """Alias for ``merge_extraction_rules`` (unique group per concept/repeat)."""
-    return merge_extraction_rules(rules)
-
-
 def _concept_system_url(codesystems, code: str, default_url: str) -> str:
     if not codesystems or not code:
         return default_url

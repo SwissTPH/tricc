@@ -190,7 +190,7 @@ _ANSWER_LINK_ID_IN_EXPRESSION = re.compile(r"""linkId\s*=\s*['"]([^'"]+)['"]\s*\
 _NUMERIC_LITERAL = re.compile(r"^-?\d+(\.\d+)?$")
 # An answer path not already followed by the `.where($this.exists())` wrapper.
 _NOT_WRAPPED_YET = r"(?!\.where\(\$this\.exists\(\)\))"
-# `native` calls with no FHIRPath or CQL rendering here (xpath_to_cql writes `Zscore`,
+# `native` calls with no FHIRPath or CQL rendering here (the expression is written `Zscore`,
 # FUNCTION_MAP knows `ZScore`): passed through, they became the text 'Zscore'.
 _NATIVE_UNSUPPORTED_FUNCTIONS = frozenset({"zscore", "izscore"})
 
@@ -937,10 +937,6 @@ class FHIRStrategy(BaseOutPutStrategy):
         finally:
             self._leave_serialisation_context()
         item["_required"] = build_required_expression(fhirpath_expr)
-
-    def _questionnaire_item_text(self, value) -> Optional[str]:
-        """Render help/hint/label-like text for a Questionnaire item, or None if blank."""
-        return self._display_text_and_operation(value)[0]
 
     def _display_text_and_operation(self, value) -> Tuple[Optional[str], Optional[object]]:
         """Split a display-text field into static text and its dynamic tree.
@@ -3949,13 +3945,6 @@ class FHIRStrategy(BaseOutPutStrategy):
         if match.group("op") == "!=":
             return f"{membership}.not()"
         return membership
-
-    def _choice_codes_expr(self, answer_expr: str) -> str:
-        """Collection of choice codes from an ``…answer`` FHIRPath."""
-        answers = self._choice_answer_collection(answer_expr)
-        if answers.endswith(".answer"):
-            return f"{answers}.value.code"
-        return f"{answer_expr}.value.code" if answer_expr else answer_expr
 
     def _native_return_type(self, expr) -> Optional[str]:
         """FHIR type a ``native`` call returns (a project ``external`` declaration), else None."""

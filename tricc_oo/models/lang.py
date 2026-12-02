@@ -60,12 +60,5 @@ class SingletonLangClass(object):
 
             return map
 
-    def join_trads(trads_1, trads_2, separator=" "):
-        dict_3 = {**trads_1, **trads_1}
-        for key, value in dict_3.items():
-            if key in trads_1 and key in trads_2:
-                dict_3[key] = value + separator + trads_1[key]
-        return dict_3
-
     def to_po_file(self, path):
         self.po_file.save(fpath=path)

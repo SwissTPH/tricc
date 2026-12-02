@@ -676,29 +676,6 @@ def build_initial_expression(cql_expr: str, library_name: Optional[str] = None) 
     }
 
 
-def build_initial_expression_cql(cql_expr: str) -> dict:
-    """Build an SDC initialExpression extension dict using an inline CQL expression.
-
-    Use this for rhombus (sequence/logic) nodes where the expression must be
-    expressed as inline CQL (``text/cql``) rather than a named CQL identifier
-    reference (``text/cql-identifier``).  Only ``initialExpression`` supports
-    ``text/cql``; ``calculatedExpression`` must use ``text/cql-identifier``.
-
-    Args:
-        cql_expr: Inline CQL expression string.
-
-    Returns:
-        FHIR extension dict with ``text/cql`` language.
-    """
-    return {
-        "url": SDC_EXT_INITIAL_EXPR,
-        "valueExpression": {
-            "language": "text/cql",
-            "expression": cql_expr,
-        },
-    }
-
-
 def build_calculated_expression_fhirpath(fhirpath_expr: str) -> dict:
     """Build an SDC calculatedExpression extension dict (FHIRPath-based).
 

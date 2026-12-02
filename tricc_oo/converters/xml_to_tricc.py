@@ -1033,23 +1033,6 @@ def get_select_options(diagram, select_node, nodes):
     # TBR START
 
 
-def get_max_version(dict):
-    max_version = None
-    for id, sim_node in dict.items():
-        if max_version is None or max_version.version < sim_node.version:
-            max_version = sim_node
-    return max_version
-
-
-def get_max_named_version(calculates, name):
-    max = 0
-    if name in calculates:
-        for node in calculates[name].values():
-            if node.version > max:
-                max = node.version
-    return max
-
-
 def inject_bridge_path(node, nodes):
     calc_name = "p" + node.id
     calc_id = generate_id(calc_name)

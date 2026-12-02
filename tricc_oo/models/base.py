@@ -1086,34 +1086,6 @@ def string_join(left: Union[str, TriccOperation], right: Union[str, TriccOperati
     return TriccOperation(operator=TriccOperator.CONCATENATE, reference=operands)
 
 
-# function that make a 2 part and
-# @param left part
-# @param right part
-def simple_and_join(left, right):
-    pass
-    # no term is considered as True
-    left_issue = left is None or left == ""
-    right_issue = right is None or right == ""
-    left_neg = not_clean(left)
-    right_neg = not_clean(right)
-    if left_issue and right_issue:
-        logger.critical("and with both terms empty")
-    elif left_neg == right or right_neg == left:
-        return TriccStatic(False)
-    elif left_issue:
-        logger.debug("and with empty left term")
-        return right
-    elif left == "1" or left == 1 or left == TriccStatic(True) or left is True:
-        return right
-    elif right_issue:
-        logger.debug("and with empty right term")
-        return left
-    elif right == "1" or right == 1 or right == TriccStatic(True) or right is True:
-        return left
-    else:
-        return TriccOperation(TriccOperator.AND, [left, right])
-
-
 def or_join(list_or, elm_and=None):
     cleaned_list = clean_or_list(set(list_or), elm_and)
     if len(cleaned_list) == 1:

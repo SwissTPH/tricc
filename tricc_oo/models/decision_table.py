@@ -25,7 +25,7 @@ import logging
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Literal, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, Union
 
 import yaml
 
@@ -84,12 +84,6 @@ class DecisionTable:
     rules: List[List[str]] = field(default_factory=list)
     hit_policy: HitPolicy = "first"
     title: Optional[str] = None
-
-    def input_index(self, name: str) -> Optional[int]:
-        for i, column in enumerate(self.inputs):
-            if column.name == name:
-                return i
-        return None
 
     def output_index(self, name: Optional[str]) -> Optional[int]:
         if not name:
@@ -723,8 +717,3 @@ def evaluate_table(
         return matches, [compiled.rows[r].outputs for r in matches]
     return matches, (compiled.rows[matches[0]].outputs if matches else [])
 
-
-def unused_tables(tables: Dict[str, DecisionTable], used: Iterable[str]) -> List[str]:
-    """Ids of the tables no call uses."""
-    used_set = set(used)
-    return [t for t in tables if t not in used_set]

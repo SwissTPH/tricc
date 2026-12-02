@@ -627,10 +627,6 @@ class TriccIntervention(BaseModel):
         if segment not in self.segments[proc]:
             self.segments[proc].append(segment)
 
-    # TODO manage trad properly
-    def get_keyword_trad(keyword):
-        return keyword
-
     def _legacy_form_ids(self) -> List[str]:
         """Distinct ``form_id`` of the loaded roots, main start first."""
         activities = []

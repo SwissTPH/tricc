@@ -26,16 +26,6 @@ class TriccNodeDisplayCalculateBase(TriccNodeCalculateBase):
     applicability: Optional[Union[Expression, TriccOperation, TriccReference]] = None
     concept_type: Optional[str] = None
 
-    # no need to copy save
-    def to_fake(self):
-        data = vars(self)
-        del data["hint"]
-        del data["help"]
-        del data["save"]
-        fake = TriccNodeFakeCalculateBase(**data)
-        self.replace_node(fake)
-        return fake
-
     def __str__(self):
         return self.get_name()
 

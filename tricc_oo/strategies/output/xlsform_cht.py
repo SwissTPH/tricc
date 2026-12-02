@@ -60,7 +60,6 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
 
     def process_export(self, start_pages, **kwargs):
         self.activity_export(start_pages[self.processes[0]], **kwargs)
-        # self.add_tab_breaks_choice()
         cht_input_df = self.get_cht_input(start_pages, **kwargs)
         self.df_survey = self.df_survey[~self.df_survey["name"].isin(cht_input_df["name"])]
         self.df_survey.reset_index(drop=True, inplace=True)

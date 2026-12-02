@@ -7,7 +7,6 @@ from fhir.resources.codesystem import (
 from fhir.resources.coding import Coding
 from tricc_oo.visitors.text_injection import serialize_injection_for_js_text, text_from_doc
 
-from fhir.resources.valueset import ValueSet
 import json
 import logging
 import uuid
@@ -285,20 +284,6 @@ def init_codesystem(code, name):
         description=f"Code system for {name}",
         content="complete",
         concept=[],
-    )
-
-
-def init_valueset(code, name):
-    return ValueSet(
-        id=code,
-        url=f"http://example.com/fhir/ValueSet/{code}",
-        version="1.0.0",
-        name=name,
-        title=name,
-        status="draft",
-        description=f"Valueset for {name}",
-        content="complete",
-        conatains=[],
     )
 
 
