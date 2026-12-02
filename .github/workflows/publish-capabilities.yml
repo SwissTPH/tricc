@@ -1,0 +1,71 @@
+name: publish-capabilities
+
+# Publish the capability statements (capabilities/<strategy>/) to npmjs under @tricc, parents
+# before children (`extends`). A version already on npm is skipped, so bump the package's
+# version and CHANGELOG.md to publish a change. npm trusted publishing (OIDC, no token): each
+# package trusts this repo and this file (`npm trust github <pkg> --repo SwissTPH/tricc
+# --file publish-capabilities.yml`); provenance is added by npm.
+on:
+  push:
+    branches:
+      - develop
+    paths:
+      - "capabilities/**"
+      - ".github/workflows/publish-capabilities.yml"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only show what would be published"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-capabilities
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Check the statements against the writers
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e . pytest
+          python -m pytest tests/test_output_capabilities.py -q
+
+      # npm >= 11.5.1 for trusted publishing.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Publish
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: |
+          set -euo pipefail
+          for id in xlsform xlsform-cdss xlsform-cht xlsform-cht-hf fhir opensrp html openmrs dhis2 spice; do
+            dir="capabilities/$id"
+            name=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            if [ "$(npm view "$name@$version" version 2>/dev/null)" = "$version" ]; then
+              echo "$name@$version is already published"
+              continue
+            fi
+            echo "Publishing $name@$version"
+            (cd "$dir" && npm publish --access public $DRY_RUN)
+          done
