@@ -37,13 +37,18 @@ nodes:
     label: End
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: q_a
-  - source: q_a
+  - id: e2
+    source: q_a
     target: q_b
-  - source: q_b
+  - id: e3
+    source: q_b
     target: calc_len
-  - source: calc_len
+  - id: e4
+    source: calc_len
     target: q_gate
-  - source: q_gate
+  - id: e5
+    source: q_gate
     target: end

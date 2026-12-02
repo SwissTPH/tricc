@@ -35,9 +35,11 @@ nodes:
     name: end_triage
 
 edges:
-  - source: t_start
+  - id: e1
+    source: t_start
     target: t_fever
-  - source: t_fever
+  - id: e2
+    source: t_fever
     target: t_end
 
 ---
@@ -80,11 +82,15 @@ nodes:
     name: end_assess
 
 edges:
-  - source: a_start
+  - id: e1
+    source: a_start
     target: a_pop_fever
-  - source: a_pop_fever
+  - id: e2
+    source: a_pop_fever
     target: a_high
-  - source: a_high
+  - id: e3
+    source: a_high
     target: a_note
-  - source: a_note
+  - id: e4
+    source: a_note
     target: a_end

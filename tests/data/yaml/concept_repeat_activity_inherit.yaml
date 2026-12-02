@@ -28,9 +28,12 @@ nodes:
     label: "End"
 
 edges:
-  - source: start_act
+  - id: e1
+    source: start_act
     target: weight_node
-  - source: weight_node
+  - id: e2
+    source: weight_node
     target: height_node
-  - source: height_node
+  - id: e3
+    source: height_node
     target: end_act

@@ -22,7 +22,9 @@ nodes:
     name: end_hist
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: pop_bp
-  - source: pop_bp
+  - id: e2
+    source: pop_bp
     target: end

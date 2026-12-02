@@ -52,22 +52,29 @@ nodes:
     name: end_parent
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: choice
-  - source: choice
+  - id: e2
+    source: choice
     target: rhombus_choice
     value: follow
-  - source: rhombus_choice
+  - id: e3
+    source: rhombus_choice
     target: goto_a
     value: "yes"
-  - source: rhombus_choice
+  - id: e4
+    source: rhombus_choice
     target: goto_b
     value: "no"
-  - source: goto_a
+  - id: e5
+    source: goto_a
     target: goto_c
-  - source: goto_b
+  - id: e6
+    source: goto_b
     target: goto_c
-  - source: goto_c
+  - id: e7
+    source: goto_c
     target: end
 
 ---
@@ -90,9 +97,11 @@ nodes:
     type: activity_end
 
 edges:
-  - source: pm_start
+  - id: e1
+    source: pm_start
     target: pm_age
-  - source: pm_age
+  - id: e2
+    source: pm_age
     target: pm_end
 
 ---
@@ -116,7 +125,9 @@ nodes:
     type: activity_end
 
 edges:
-  - source: pa_start
+  - id: e1
+    source: pa_start
     target: pa_weight
-  - source: pa_weight
+  - id: e2
+    source: pa_weight
     target: pa_end

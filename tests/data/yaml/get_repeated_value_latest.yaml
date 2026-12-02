@@ -35,11 +35,15 @@ nodes:
     name: end_grv
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: q_weight
-  - source: q_weight
+  - id: e2
+    source: q_weight
     target: calc_last_weight
-  - source: calc_last_weight
+  - id: e3
+    source: calc_last_weight
     target: note_confirm
-  - source: note_confirm
+  - id: e4
+    source: note_confirm
     target: end

@@ -36,13 +36,17 @@ nodes:
     label: End
 
 edges:
-  - source: s1
+  - id: e1
+    source: s1
     target: ivio1
-  - source: ivio1
+  - id: e2
+    source: ivio1
     target: age1
-  - source: age1
+  - id: e3
+    source: age1
     target: go_second
-  - source: go_second
+  - id: e4
+    source: go_second
     target: e1
 
 ---
@@ -79,13 +83,17 @@ nodes:
     label: End
 
 edges:
-  - source: s2
+  - id: e1
+    source: s2
     target: ivio2
-  - source: ivio2
+  - id: e2
+    source: ivio2
     target: age2
-  - source: age2
+  - id: e3
+    source: age2
     target: note_after
-  - source: note_after
+  - id: e4
+    source: note_after
     target: e2
 
 ---
@@ -118,11 +126,14 @@ nodes:
     label: End
 
 edges:
-  - source: s3
+  - id: e1
+    source: s3
     target: w1
-  - source: w1
+  - id: e2
+    source: w1
     target: w2
-  - source: w2
+  - id: e3
+    source: w2
     target: e3
 
 ---
@@ -155,9 +166,12 @@ nodes:
     label: End
 
 edges:
-  - source: s4
+  - id: e1
+    source: s4
     target: loc1
-  - source: loc1
+  - id: e2
+    source: loc1
     target: loc2
-  - source: loc2
+  - id: e3
+    source: loc2
     target: e4

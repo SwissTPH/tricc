@@ -22,9 +22,11 @@ nodes:
     label: End
 
 edges:
-  - source: s1
+  - id: e1
+    source: s1
     target: calc_risk
-  - source: calc_risk
+  - id: e2
+    source: calc_risk
     target: e1
 
 
@@ -61,15 +63,20 @@ nodes:
     label: End
 
 edges:
-  - source: s2
+  - id: e1
+    source: s2
     target: calc_risk_v2
-  - source: calc_risk_v2
+  - id: e2
+    source: calc_risk_v2
     target: rhombus_high_risk
-  - source: rhombus_high_risk
+  - id: e3
+    source: rhombus_high_risk
     target: note_high
     value: "yes"
-  - source: rhombus_high_risk
+  - id: e4
+    source: rhombus_high_risk
     target: e2
     value: "no"
-  - source: note_high
+  - id: e5
+    source: note_high
     target: e2

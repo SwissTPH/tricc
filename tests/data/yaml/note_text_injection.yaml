@@ -25,9 +25,12 @@ nodes:
     label: "End"
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: age
-  - source: age
+  - id: e2
+    source: age
     target: note_age
-  - source: note_age
+  - id: e3
+    source: note_age
     target: end

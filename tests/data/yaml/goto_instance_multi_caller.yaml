@@ -58,22 +58,29 @@ nodes:
     name: end_parent
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: choice
-  - source: choice
+  - id: e2
+    source: choice
     target: rhombus_choice
     value: follow
-  - source: rhombus_choice
+  - id: e3
+    source: rhombus_choice
     target: goto_b1
     value: "yes"
-  - source: goto_b1
+  - id: e4
+    source: goto_b1
     target: end
-  - source: rhombus_choice
+  - id: e5
+    source: rhombus_choice
     target: goto_b2
     value: "no"
-  - source: goto_b2
+  - id: e6
+    source: goto_b2
     target: after_b2
-  - source: after_b2
+  - id: e7
+    source: after_b2
     target: end
 
 ---
@@ -99,7 +106,9 @@ nodes:
     name: mod_end
 
 edges:
-  - source: mod_start
+  - id: e1
+    source: mod_start
     target: mod_age
-  - source: mod_age
+  - id: e2
+    source: mod_age
     target: mod_end

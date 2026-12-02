@@ -12,7 +12,7 @@ nodes:
      relevance: "{{lab_available}}"}
   - {id: t-e, type: end, name: the_end}
 edges:
-  - {source: t-s, target: t-ax}
-  - {source: t-ax, target: t-re}
-  - {source: t-re, target: t-lab}
-  - {source: t-lab, target: t-e}
+  - {id: e1, source: t-s, target: t-ax}
+  - {id: e2, source: t-ax, target: t-re}
+  - {id: e3, source: t-re, target: t-lab}
+  - {id: e4, source: t-lab, target: t-e}

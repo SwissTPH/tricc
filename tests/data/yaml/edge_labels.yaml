@@ -38,17 +38,17 @@ nodes:
   - {id: e, type: end}
 
 edges:
-  - {source: s, target: yn}
-  - {source: yn, target: a, value: "Answer(\"yes\")"}
-  - {source: yn, target: b, value: "Answer(\"no\")"}
-  - {source: b, target: q}
-  - {source: a, target: q}
-  - {source: q, target: c, value: "Answer(\"no\")"}
-  - {source: c, target: r}
-  - {source: r, target: d, value: "yes"}
-  - {source: r, target: f, value: "no"}
-  - {source: d, target: m}
-  - {source: f, target: m}
-  - {source: m, target: g, value: "Answer(\"rash\")"}
-  - {source: m, target: e}
-  - {source: g, target: e}
+  - {id: e1, source: s, target: yn}
+  - {id: e2, source: yn, target: a, value: "Answer(\"yes\")"}
+  - {id: e3, source: yn, target: b, value: "Answer(\"no\")"}
+  - {id: e4, source: b, target: q}
+  - {id: e5, source: a, target: q}
+  - {id: e6, source: q, target: c, value: "Answer(\"no\")"}
+  - {id: e7, source: c, target: r}
+  - {id: e8, source: r, target: d, value: "yes"}
+  - {id: e9, source: r, target: f, value: "no"}
+  - {id: e10, source: d, target: m}
+  - {id: e11, source: f, target: m}
+  - {id: e12, source: m, target: g, value: "Answer(\"rash\")"}
+  - {id: e13, source: m, target: e}
+  - {id: e14, source: g, target: e}

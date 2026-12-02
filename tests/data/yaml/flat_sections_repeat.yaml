@@ -37,13 +37,17 @@ nodes:
     name: end_main
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: first
-  - source: first
+  - id: e2
+    source: first
     target: goto_r1
-  - source: goto_r1
+  - id: e3
+    source: goto_r1
     target: goto_r2
-  - source: goto_r2
+  - id: e4
+    source: goto_r2
     target: end
 
 ---
@@ -67,7 +71,9 @@ nodes:
     type: activity_end
 
 edges:
-  - source: r_start
+  - id: e1
+    source: r_start
     target: r_temp
-  - source: r_temp
+  - id: e2
+    source: r_temp
     target: r_end

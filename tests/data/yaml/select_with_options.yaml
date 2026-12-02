@@ -29,7 +29,9 @@ nodes:
     label: "End"
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: q_fever
-  - source: q_fever
+  - id: e2
+    source: q_fever
     target: end

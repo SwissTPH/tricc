@@ -38,11 +38,15 @@ nodes:
     name: end_grv_slot
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: q_weight_1
-  - source: q_weight_1
+  - id: e2
+    source: q_weight_1
     target: q_weight_2
-  - source: q_weight_2
+  - id: e3
+    source: q_weight_2
     target: calc_slot_2
-  - source: calc_slot_2
+  - id: e4
+    source: calc_slot_2
     target: end
