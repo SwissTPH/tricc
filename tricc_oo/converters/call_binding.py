@@ -60,6 +60,8 @@ class CallParam:
         name: The parameter name (``age``).
         type: Its type as written (``Integer``, ``decimal``), if known.
         fallback: The concept whose latest value a left-out argument takes (§2.3 step 1).
+        fallback_system: The CodeSystem of ``fallback`` when the tag names it
+            (``fallback=system|code``; key, url, id or name), else None.
         retrievals: The retrieval codes (``#age_years``) allowed for a left-out argument, in
             order (§2.3 step 3).
     """
@@ -68,6 +70,7 @@ class CallParam:
     type: Optional[str] = None
     fallback: Optional[str] = None
     retrievals: Tuple[str, ...] = field(default_factory=tuple)
+    fallback_system: Optional[str] = None
 
 
 class TriccParameterReference(TriccReference):

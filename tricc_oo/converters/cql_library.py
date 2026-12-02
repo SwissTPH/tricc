@@ -335,16 +335,21 @@ def function_signature(project, name) -> Optional[FunctionSignature]:
 _PARAM_TAG_KEYS = ("fallback", "retrievals")
 
 
-def parse_param_tag(value: str, function: str, param: str, source: str) -> Tuple[Optional[str], Tuple[str, ...]]:
-    """``fallback=<concept> retrievals=#a #b`` -> ``(fallback, retrievals)``.
+def parse_param_tag(
+    value: str, function: str, param: str, source: str
+) -> Tuple[Optional[str], Optional[str], Tuple[str, ...]]:
+    """``fallback=<concept> retrievals=#a #b`` -> ``(fallback, fallback_system, retrievals)``.
 
-    A ``system."code"`` fallback keeps the code (#103). The value of ``retrievals`` runs to the
+    The concept is ``code`` or ``system|code`` (the system as a CodeSystem key, url, id or name);
+    a ``system."code"`` fallback keeps the code (#103). The value of ``retrievals`` runs to the
     next ``key=``.
 
     Raises:
         FunctionError: ``E_PARAM_TAG_UNKNOWN``, a key other than ``fallback`` / ``retrievals``.
     """
-    fallback = None
+    from tricc_oo.converters.datadictionnary import split_concept_ref
+
+    fallback = fallback_system = None
     retrievals: List[str] = []
     key = None
     for token in value.replace(",", " ").split():
@@ -359,20 +364,22 @@ def parse_param_tag(value: str, function: str, param: str, source: str) -> Tuple
             if not token:
                 continue
         if key == "fallback":
-            code = token.rsplit(".", 1)[-1] if token.endswith('"') else token
-            fallback = code.strip('"')
+            if token.endswith('"'):
+                fallback, fallback_system = token.rsplit(".", 1)[-1].strip('"'), None
+            else:
+                fallback_system, fallback = split_concept_ref(token)
         elif key == "retrievals":
             retrievals.append(token)
         else:
             raise FunctionError(
                 E_PARAM_TAG_UNKNOWN, f"{source}: @param.{param} on {function!r}: {token!r} has no key (fallback=…)"
             )
-    return fallback, tuple(retrievals)
+    return fallback, fallback_system, tuple(retrievals)
 
 
 def _params_from_tags(name: str, arguments, tags: Dict[str, str], source: str) -> Tuple[CallParam, ...]:
     by_name = {a.lower(): (a, t) for a, t in arguments}
-    meta: Dict[str, Tuple[Optional[str], Tuple[str, ...]]] = {}
+    meta: Dict[str, Tuple[Optional[str], Optional[str], Tuple[str, ...]]] = {}
     for tag, value in tags.items():
         if not tag.startswith("param."):
             continue
@@ -383,9 +390,15 @@ def _params_from_tags(name: str, arguments, tags: Dict[str, str], source: str) -
                 f"{source}: @{tag} on {name!r}: no parameter {param!r} ({', '.join(a for a, _ in arguments)})",
             )
         meta[param] = parse_param_tag(value, name, param, source)
+    none: Tuple[Optional[str], Optional[str], Tuple[str, ...]] = (None, None, ())
     return tuple(
-        CallParam(name=a, type=t, fallback=meta.get(a.lower(), (None, ()))[0],
-                  retrievals=meta.get(a.lower(), (None, ()))[1])
+        CallParam(
+            name=a,
+            type=t,
+            fallback=meta.get(a.lower(), none)[0],
+            fallback_system=meta.get(a.lower(), none)[1],
+            retrievals=meta.get(a.lower(), none)[2],
+        )
         for a, t in arguments
     )
 
@@ -463,6 +476,8 @@ def parse_cql_library(text: str, source: str = "<library>") -> List[Tuple[str, s
         if _is_function(ctx):
             continue  # parse_cql_library_functions
         name = _identifier(ctx.identifier())
+        if name.startswith("#"):
+            continue  # a retrieval: parse_cql_library_retrievals
         if not _NAME_OK.match(name):
             raise ValueError(
                 f"{source}: define {name!r} must be a plain identifier (letters, digits, _ or .) "
@@ -473,6 +488,43 @@ def parse_cql_library(text: str, source: str = "<library>") -> List[Tuple[str, s
         seen.add(name)
         defines.append((name, library.source_text(ctx.expression())))
     return defines
+
+
+def parse_cql_library_retrievals(text: str, source: str = "<library>") -> Dict[str, Any]:
+    """Every retrieval of a library (``define "#code"`` with ``@retrieval.*`` tags), by code.
+
+    feature/20261201-logic-library-retrievals.md: the tags say what the retrieval reads (the
+    source of truth); the body is the CQL the FHIR output writes for it, or, for a ``custom``
+    retrieval, its CQL expression (``@retrieval.cql`` keeps it as written when it has
+    ``{{placeholders}}``)::
+
+        /*
+         * @retrieval.context: history
+         * @retrieval.function: Latest
+         * @retrieval.reads: weight
+         * @retrieval.period: P30D
+         */
+        define "#prev_weight":
+          ValueAsDecimal(GetHistoryObservationValueSince('weight', Now() - 30 days, 1, null))
+
+    Raises:
+        TriccRetrievalError: A retrieval that is not valid, or defined twice in the library.
+    """
+    from tricc_oo.converters.retrieval import TriccRetrievalError, read_retrieval_tags
+
+    library = _ParsedLibrary(text, source)
+    retrievals: Dict[str, Any] = {}
+    for ctx in library.statements():
+        if _is_function(ctx):
+            continue
+        name = _identifier(ctx.identifier())
+        if not name.startswith("#"):
+            continue
+        if name in retrievals:
+            raise TriccRetrievalError(f"{source}: retrieval {name} appears twice", "E_RETRIEVAL_TWICE")
+        tags = library.leading_tags(ctx, name)
+        retrievals[name] = read_retrieval_tags(name, tags, library.source_text(ctx.expression()), source)
+    return retrievals
 
 
 def build_library_calculates(text: str, source: str = "<library>") -> List[TriccNodeCalculate]:
@@ -600,6 +652,7 @@ def _merge_param(name: str, lib: CallParam, dic: CallParam) -> CallParam:
         name=lib.name,
         type=lib.type or dic.type,
         fallback=lib.fallback or dic.fallback,
+        fallback_system=lib.fallback_system if lib.fallback else dic.fallback_system,
         retrievals=lib.retrievals or dic.retrievals,
     )
 

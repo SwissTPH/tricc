@@ -203,6 +203,13 @@ define function IsAdult(age Integer, declared Boolean) returns Boolean:
   Coalesce(declared, age >= 18)
 ```
 
+The fallback concept is a code (`age_years`: the first CodeSystem that holds it, or a node of
+that name) or `system|code` (`demo|age_years`, the system as a CodeSystem key, url, id or name)
+when the code alone could name another concept; DrawTRICC writes `system|code` unless the
+concept is in the default or the calculate dictionary and in no other. A `system|code` fallback
+must be in that CodeSystem (`E_PARAM_FALLBACK_UNKNOWN`). `retrievals=` lists retrieval codes
+(below).
+
 Or in the calculate dictionary: a concept with one
 `http://tricc.org/fhir/StructureDefinition/function-parameter` extension per parameter
 (sub-extensions `name`, `type`, `fallback` Coding, `retrieval` code, repeated), optionally a
@@ -233,6 +240,60 @@ table, its sources, the calculate and activity, and how each parameter was bound
 `E_PARAM_RETRIEVAL_UNKNOWN`, `E_PARAM_TAG_UNKNOWN`, `E_FUNCTION_NOT_EXPORTABLE`; warnings
 `W_FUNCTION_NAME_SHARED` (a function with the name of a calculate: a call is always `F(…)`) and
 `W_PARAM_NO_VALUE`.
+
+## Retrievals in a CQL library
+
+A retrieval is data that exists before the consultation, read in any expression as `"#code"`
+(`"#age_months" < 2`). It is described in the retrieval dictionary (`retrieve_code_system`,
+`feature/20261109-project-retrievals.md`) or, as DrawTRICC writes new ones, in a `tricc.yaml`
+library: a `define` whose name starts with `#`, with a tag per field. Spec:
+`feature/20261201-logic-library-retrievals.md`.
+
+```cql
+/*
+ * @retrieval.context: history
+ * @retrieval.function: Latest
+ * @retrieval.reads: weight
+ * @retrieval.period: P30D
+ */
+define "#prev_weight":
+  ValueAsDecimal(First((("HistoryObservations") O where ObservationHasCode(O, 'weight') and (O.effective as FHIR.dateTime).value >= Now() - 30 days sort by (effective as FHIR.dateTime).value desc)).value)
+
+/*
+ * @retrieval.context: custom
+ * @retrieval.reads: demo|weight
+ * @retrieval.cql: Helper.ValueAsDecimal(Helper.GetObservationValue({{code}}))
+ * @retrieval.xlsform: ''
+ */
+define "#last_weight":
+  Helper.ValueAsDecimal(Helper.GetObservationValue("weight"))
+```
+
+| Tag | Value (the dictionary property it stands for) |
+|---|---|
+| `@retrieval.context` | `patient`, `facility`, `practitioner`, `location`, `encounter`, `history`, `custom` (default `custom`) |
+| `@retrieval.function` | a catalogue code (`Latest`, `LatestDate`, `Exists`, `Count`, `Dosage`, `AgeInYears`, …); absent: the context's default |
+| `@retrieval.reads` | the concept read: `code`, or `system\|code` (key, url, id or name of the CodeSystem) |
+| `@retrieval.period` | ISO-8601 duration (`P30D`); ignored outside `encounter`, `history`, `custom` |
+| `@retrieval.cql` | `custom` only: the CQL, with `{{code}}` / `{{period}}` placeholders |
+| `@retrieval.xlsform` | `custom` only: the XLSForm expression |
+
+- The **tags are what the build reads**. The body is what `FHIRStrategy` writes for the
+  retrieval in its Helper library, with the shared records list it reads inlined
+  (`retrieval_library_body`), so the file stays standard CQL; it is read only as a `custom`
+  retrieval's CQL when there is no `@retrieval.cql`. A tag value is one line.
+- `reads` without a system is the first CodeSystem that holds the code; with one, only that
+  CodeSystem. Either way it resolves to the CodeSystem's url. A concept that is not found is a
+  warning.
+- The label (and its translations) is the concept with the same code in the calculate
+  dictionary.
+- A `#` define is not a library calculate. A retrieval is exported where it is used, as one from
+  the dictionary (`docs/pipeline.md`).
+
+**Errors**: `E_RETRIEVAL_TWICE` (a code defined twice in the libraries, or in a library and the
+retrieval dictionary), `E_RETRIEVAL_TAG` (an unknown `@retrieval.*` tag or context), and the
+dictionary's checks (an unknown function, a function not allowed in the context, a function that
+needs `reads`).
 
 ## Navigation/linking elements
 

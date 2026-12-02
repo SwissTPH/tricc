@@ -52,9 +52,11 @@ a `CONCATENATE` for dynamic text. The schema, the canonical form and the shared 
 `feature/20261120-prosemirror-display-text.md`; `${field}` authoring in
 `feature/display-text-injection.md`.
 
-**Project retrievals** (`feature/20261109-project-retrievals.md`): once every page is loaded,
-`attach_library_calculates` also reads the retrieval dictionary
-(`tricc_oo/converters/retrieval.py`), collects the `"#name"` references of the loaded pages and
+**Project retrievals** (`feature/20261109-project-retrievals.md`): `load_libraries` reads each
+library `define "#code"` and its `@retrieval.*` tags into `project.library_retrievals`
+(`feature/20261201-logic-library-retrievals.md`). Once every page is loaded,
+`attach_library_calculates` reads them with the retrieval dictionary
+(`read_project_retrievals` in `tricc_oo/converters/retrieval.py`), collects the `"#name"` references of the loaded pages and
 library calculates, and hangs one `TriccNodeRetrieval` (a populate node named `#name`, exported
 as `r_<name>`) per used retrieval on the main page, like a library calculate. An unknown code is
 an error. `Retrieve('name')` parses to the same reference; `Retrieve('weight', 'P3M'[, field])`

@@ -581,6 +581,9 @@ class TriccIntervention(BaseModel):
     # pages are loaded (tricc_oo.converters.retrieval.attach_used_retrievals)
     retrievals: Dict[str, Any] = {}
     retrieval_nodes: List[Any] = []
+    # retrievals the tricc.yaml ``libraries`` define (``define "#code"`` with @retrieval.* tags),
+    # by code; read with the retrieval dictionary (feature/20261201-logic-library-retrievals.md)
+    library_retrievals: Dict[str, Any] = {}
     # concepts the interventions this one ``requires`` record (set by the runner), the
     # concepts its activities ``requires``, and the encounter reads built for the referenced
     # ones (tricc_oo.converters.requires, feature/20261125-requires-and-implied-retrievals.md)

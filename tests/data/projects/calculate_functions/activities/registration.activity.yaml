@@ -19,6 +19,6 @@ nodes:
   - {id: r_note, type: note, name: registration_note, label: "Adult ${is_adult}"}
   - {id: r_end, type: activity_end, name: registration_end, label: End of registration}
 edges:
-  - {source: r_start, target: r_declared}
-  - {source: r_declared, target: r_note}
-  - {source: r_note, target: r_end}
+  - {id: e1, source: r_start, target: r_declared}
+  - {id: e2, source: r_declared, target: r_note}
+  - {id: e3, source: r_note, target: r_end}

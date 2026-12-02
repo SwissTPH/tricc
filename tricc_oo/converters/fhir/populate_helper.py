@@ -781,6 +781,20 @@ def retrieval_cql_expression(retrieval, strategy: str = "FHIRStrategy") -> str:
     return expression
 
 
+def retrieval_library_body(retrieval, strategy: str = "FHIRStrategy") -> str:
+    """The body of a retrieval's ``define "#code"`` in a logic library: its Helper define
+    (:func:`retrieval_cql_expression`) with the records define it reads inlined, on one line.
+
+    The Helper reads a shared ``"#weight@P3M:records"`` define; a logic library cannot hold
+    one (a ``#`` define is a retrieval), so the body carries the query itself
+    (feature/20261201-logic-library-retrievals.md §1).
+    """
+    expression = retrieval_cql_expression(retrieval, strategy)
+    for name, body in retrieval_records(retrieval):
+        expression = expression.replace(f'"{name}"', "(" + " ".join(body.split()) + ")")
+    return expression
+
+
 def retrieval_cql_defines(retrievals, strategy: str = "FHIRStrategy") -> str:
     """The Helper defines of the used retrievals (empty when there is none).
 
