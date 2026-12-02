@@ -47,7 +47,7 @@ docs/                # MkDocs documentation
 # activate the project venv first (dependencies + registered strategies must match this env)
 source .venv/bin/activate
 
-# run the full test suite (pytest, ~138 tests)
+# run the full test suite (pytest, ~2100 tests; add -n 4 if pytest-xdist is installed)
 python -m pytest tests/
 
 # run a single test file / test / method
@@ -78,7 +78,10 @@ debugging, and `docs/cli-and-inputs.md` for all flags.
 The pipeline runs in distinct stages — understanding *which stage* a bug lives in is usually the
 fastest way to navigate this codebase (full detail in `docs/pipeline.md`):
 
-1. **Input collection** — `tests/build.py` resolves CLI args/URLs into raw file content strings.
+1. **Input collection** — `tricc_oo/cli.py` (the `tricc` console script) hands the CLI args to
+   `tricc_oo/runner.py`, which resolves inputs (files, URLs, Google Drive via
+   `converters/project_config`) and runs the build (see `docs/codebase-summary.md` §4).
+   `tests/build.py` is an older developer wrapper around the same `run_project_build`.
 2. **XML parsing** — `tricc_oo/parsers/xml.py` (`read_drawio`) parses draw.io's `mxfile` XML via `lxml`.
    (`YamlStrategy` bypasses this for test fixtures.)
 3. **Page/activity creation** — `tricc_oo/converters/xml_to_tricc.py` (`create_activity`) builds
