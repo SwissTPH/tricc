@@ -1,9 +1,10 @@
 """Retrievals read from a CQL library (feature/20261201-logic-library-retrievals.md).
 
 A retrieval is a ``define "#code"`` with ``@retrieval.*`` doc-comment tags in a tricc.yaml
-library; tricc-frontend writes them to ``cql/logic.cql`` and moves an older project's retrieval
-dictionary there once. ``calculate_functions_migrated`` is ``calculate_functions`` after that
-move, made by the frontend: it must build to the same output.
+library; tricc-frontend writes new ones to ``cql/logic.cql``. A project may still keep a
+retrieval dictionary, read as before. ``calculate_functions_library`` is ``calculate_functions``
+with its retrievals written in ``cql/logic.cql`` instead of the dictionary: it must build to the
+same output.
 
 Run with:
     python -m pytest tests/test_logic_library_retrievals.py -v
@@ -32,7 +33,7 @@ from tricc_oo.strategies.input.base_input_strategy import BaseInputStrategy
 
 HERE = os.path.dirname(__file__)
 ORIGINAL = os.path.join(HERE, "data", "projects", "calculate_functions")
-MIGRATED = os.path.join(HERE, "data", "projects", "calculate_functions_migrated")
+IN_LIBRARY = os.path.join(HERE, "data", "projects", "calculate_functions_library")
 VECTORS = os.path.join(HERE, "data", "retrieval_cql_vectors.json")
 
 
@@ -207,31 +208,28 @@ def test_a_retrieval_defined_twice_fails():
         read_project_retrievals(project)
 
 
-# ------------------------------------------------------------------ the migrated project
+# ------------------------------------------------------------------ the project in library form
 
 
 def _comparable(retrieval):
     return retrieval.model_dump(exclude={"label"})
 
 
-def test_the_migrated_library_reads_as_the_retrieval_dictionary():
+def test_the_library_reads_as_the_retrieval_dictionary():
     before = read_project_retrievals(_project(ORIGINAL, retrieve_code_system="demo-retrieve"))
-    after = read_project_retrievals(_project(MIGRATED))
+    after = read_project_retrievals(_project(IN_LIBRARY))
     assert list(after) == list(before)
     for code, retrieval in before.items():
-        moved = after[code]
-        # reads names its system when the code is in two dictionaries; the concept is the same
-        assert moved.reads_system in (None, retrieval.reads_system, "http://example.org/fhir/CodeSystem/demo")
-        moved.reads_system = retrieval.reads_system
-        assert _comparable(moved) == _comparable(retrieval)
-        # the label moved to the calculate dictionary
-        assert moved.label == retrieval.label
+        # reads is written `weight` and `demo|weight`: both resolve to the demo CodeSystem's url
+        assert _comparable(after[code]) == _comparable(retrieval)
+        # the label is the calculate-dictionary concept with the same code
+        assert after[code].label == retrieval.label
 
 
-def test_the_migrated_bodies_are_what_fhir_writes():
-    project = _project(MIGRATED)
+def test_the_library_bodies_are_what_fhir_writes():
+    project = _project(IN_LIBRARY)
     retrievals = read_project_retrievals(project)
-    library = _read(os.path.join(MIGRATED, "cql", "logic.cql"))
+    library = _read(os.path.join(IN_LIBRARY, "cql", "logic.cql"))
     for code, retrieval in retrievals.items():
         if retrieval.context == "custom":
             continue
@@ -314,14 +312,14 @@ def _same(before, after):
         assert after[path] == before[path], path
 
 
-def test_the_migrated_project_builds_to_the_same_output(tmp_path):
-    _same(_outputs(ORIGINAL, tmp_path / "original"), _outputs(MIGRATED, tmp_path / "migrated"))
+def test_the_project_in_library_form_builds_to_the_same_output(tmp_path):
+    _same(_outputs(ORIGINAL, tmp_path / "original"), _outputs(IN_LIBRARY, tmp_path / "library"))
 
 
-def test_every_migrated_retrieval_builds_to_the_same_fhir(tmp_path):
+def test_every_library_retrieval_builds_to_the_same_fhir(tmp_path):
     """With an activity reading all three (XLSForm has no mapping for AgeInYears: FHIR only)."""
     before = _outputs(_with_reader(ORIGINAL, tmp_path / "a"), tmp_path / "original", ("FHIRStrategy",))
-    after = _outputs(_with_reader(MIGRATED, tmp_path / "b"), tmp_path / "migrated", ("FHIRStrategy",))
+    after = _outputs(_with_reader(IN_LIBRARY, tmp_path / "b"), tmp_path / "library", ("FHIRStrategy",))
     cql = b"".join(v for k, v in before.items() if k.endswith(".cql"))
     for code in (b"#prev_weight", b"#age_years", b"#last_weight"):
         assert code in cql

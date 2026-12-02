@@ -1,5 +1,6 @@
-# calculate_functions with its retrieval dictionary moved into cql/logic.cql by tricc-frontend
-# (feature/20261201-logic-library-retrievals.md): builds to the same output.
+# calculate_functions with its retrievals in a CQL library instead of the retrieval dictionary
+# (feature/20261201-logic-library-retrievals.md): cql/logic.cql holds each one as define "#code"
+# with @retrieval.* tags, its label is in the calculate dictionary. Builds to the same output.
 title: Calculate functions
 input_strategy: YamlStrategy
 output_strategies:

@@ -3,7 +3,7 @@ library Logic version '1.0.0'
 /*
  * @retrieval.context: history
  * @retrieval.function: Latest
- * @retrieval.reads: http://example.org/fhir/CodeSystem/demo|weight
+ * @retrieval.reads: weight
  * @retrieval.period: P30D
  */
 define "#prev_weight":
@@ -18,7 +18,7 @@ define "#age_years":
 
 /*
  * @retrieval.context: custom
- * @retrieval.reads: http://example.org/fhir/CodeSystem/demo|weight
+ * @retrieval.reads: demo|weight
  * @retrieval.cql: Helper.ValueAsDecimal(Helper.GetObservationValue({{code}}))
  * @retrieval.xlsform: ''
  */
