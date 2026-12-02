@@ -7,7 +7,7 @@ library Logic version '1.0.0'
  * @retrieval.period: P30D
  */
 define "#prev_weight":
-  ValueAsDecimal(GetHistoryObservationValueSince('weight', Now() - 30 days, 1, null))
+  ValueAsDecimal(First((("HistoryObservations") O where ObservationHasCode(O, 'weight') and (O.effective as FHIR.dateTime).value >= Now() - 30 days sort by (effective as FHIR.dateTime).value desc)).value)
 
 /*
  * @retrieval.context: patient

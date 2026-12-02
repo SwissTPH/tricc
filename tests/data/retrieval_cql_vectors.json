@@ -1,5 +1,5 @@
 {
-  "description": "Retrieval define bodies as tricc_oo.converters.fhir.populate_helper.retrieval_cql_expression writes them (tricc feature/20261201-logic-library-retrievals.md). The same file is in tricc-frontend packages/core/src/terminology/__vectors__/ and tricc tests/data/retrieval_cql_vectors.json.",
+  "description": "Retrieval define bodies in a logic library, as tricc_oo.converters.fhir.populate_helper.retrieval_library_body writes them: the FHIR Helper define (retrieval_cql_expression) with its records define inlined, on one line (tricc feature/20261201-logic-library-retrievals.md). The same file is in tricc-frontend packages/core/src/terminology/__vectors__/ and tricc tests/data/retrieval_cql_vectors.json.",
   "cases": [
     {
       "code": "#age_years",
@@ -62,7 +62,7 @@
       "read": {
         "dataType": "decimal"
       },
-      "cql": "ValueAsDecimal(GetEncounterObservationValue('weight', null, null))"
+      "cql": "ValueAsDecimal(First(((((\"EncounterObservations\") O where ObservationHasCode(O, 'weight') sort by (effective as FHIR.dateTime).value desc)) O where ObservationRepeatIndex(O) is null or ObservationRepeatIndex(O) = 1)).value)"
     },
     {
       "code": "#weight_default",
@@ -73,7 +73,7 @@
       "read": {
         "dataType": "decimal"
       },
-      "cql": "ValueAsDecimal(GetEncounterObservationValue('weight', null, null))"
+      "cql": "ValueAsDecimal(First(((((\"EncounterObservations\") O where ObservationHasCode(O, 'weight') sort by (effective as FHIR.dateTime).value desc)) O where ObservationRepeatIndex(O) is null or ObservationRepeatIndex(O) = 1)).value)"
     },
     {
       "code": "#weight_seen",
@@ -85,7 +85,7 @@
       "read": {
         "dataType": "decimal"
       },
-      "cql": "exists(GetObservations('weight'))"
+      "cql": "exists(((\"EncounterObservations\") O where ObservationHasCode(O, 'weight') sort by (effective as FHIR.dateTime).value desc))"
     },
     {
       "code": "#weight_count",
@@ -97,7 +97,7 @@
       "read": {
         "dataType": "decimal"
       },
-      "cql": "Count(GetObservations('weight'))"
+      "cql": "Count(((\"EncounterObservations\") O where ObservationHasCode(O, 'weight') sort by (effective as FHIR.dateTime).value desc))"
     },
     {
       "code": "#malaria_now",
@@ -110,7 +110,7 @@
         "dataType": "boolean",
         "conceptType": "diagnosis"
       },
-      "cql": "GetEncounterConditionValue('malaria')"
+      "cql": "exists(((\"EncounterConditions\") C where ConditionHasCode(C, 'malaria') and ConditionVerificationCode(C) != 'refuted' and ConditionVerificationCode(C) != 'entered-in-error' sort by recordedDate.value desc))"
     },
     {
       "code": "#prev_weight",
@@ -123,7 +123,7 @@
       "read": {
         "dataType": "decimal"
       },
-      "cql": "ValueAsDecimal(GetHistoryObservationValueSince('weight', Now() - 30 days, 1, null))"
+      "cql": "ValueAsDecimal(First(((\"HistoryObservations\") O where ObservationHasCode(O, 'weight') and (O.effective as FHIR.dateTime).value >= Now() - 30 days sort by (effective as FHIR.dateTime).value desc)).value)"
     },
     {
       "code": "#prev_weight_any",
@@ -134,7 +134,7 @@
       "read": {
         "dataType": "decimal"
       },
-      "cql": "ValueAsDecimal(GetHistoryObservationValueSince('weight', null, 1, null))"
+      "cql": "ValueAsDecimal(First(((\"HistoryObservations\") O where ObservationHasCode(O, 'weight') sort by (effective as FHIR.dateTime).value desc)).value)"
     },
     {
       "code": "#hiv_status",
@@ -147,7 +147,7 @@
       "read": {
         "dataType": "coded"
       },
-      "cql": "ValueAsString(GetHistoryObservationValueSince('hiv', Now() - 1 year - 6 months, 1, null))"
+      "cql": "ValueAsString(First(((\"HistoryObservations\") O where ObservationHasCode(O, 'hiv') and (O.effective as FHIR.dateTime).value >= Now() - 1 year - 6 months sort by (effective as FHIR.dateTime).value desc)).value)"
     },
     {
       "code": "#weights_6m",
@@ -160,7 +160,7 @@
       "read": {
         "dataType": "decimal"
       },
-      "cql": "Count([Observation] O where ObservationHasCode(O, 'weight') and O.status in {'final', 'amended', 'corrected'} and (Now() - 6 months is null or (O.effective as FHIR.dateTime).value >= Now() - 6 months))"
+      "cql": "Count(((\"HistoryObservations\") O where ObservationHasCode(O, 'weight') and (O.effective as FHIR.dateTime).value >= Now() - 6 months sort by (effective as FHIR.dateTime).value desc))"
     },
     {
       "code": "#fever_seen",
@@ -173,7 +173,7 @@
       "read": {
         "dataType": "boolean"
       },
-      "cql": "GetHistoryObservationSince('fever', Now() - 2 weeks, 1, null) is not null"
+      "cql": "exists(((\"HistoryObservations\") O where ObservationHasCode(O, 'fever') and (O.effective as FHIR.dateTime).value >= Now() - 2 weeks sort by (effective as FHIR.dateTime).value desc))"
     },
     {
       "code": "#malaria_count",
@@ -186,7 +186,7 @@
         "dataType": "boolean",
         "conceptType": "diagnosis"
       },
-      "cql": "Count([Condition] C where ConditionHasCode(C, 'malaria') and ConditionVerificationCode(C) != 'refuted' and ConditionVerificationCode(C) != 'entered-in-error')"
+      "cql": "Count(((\"HistoryConditions\") C where ConditionHasCode(C, 'malaria') and ConditionVerificationCode(C) != 'refuted' and ConditionVerificationCode(C) != 'entered-in-error' sort by recordedDate.value desc))"
     },
     {
       "code": "#malaria_prev",
@@ -200,7 +200,7 @@
         "dataType": "boolean",
         "conceptType": "proposed_diagnosis"
       },
-      "cql": "GetHistoryConditionValue('malaria')"
+      "cql": "exists(((\"HistoryConditions\") C where ConditionHasCode(C, 'malaria') and ConditionVerificationCode(C) != 'refuted' and ConditionVerificationCode(C) != 'entered-in-error' and ConditionDate(C) >= Now() - 3 months sort by recordedDate.value desc))"
     },
     {
       "code": "#weight_hours",
@@ -213,7 +213,7 @@
       "read": {
         "dataType": "integer"
       },
-      "cql": "ValueAsInteger(GetHistoryObservationValueSince('weight', null, 1, null))"
+      "cql": "ValueAsInteger(First(((\"HistoryObservations\") O where ObservationHasCode(O, 'weight') sort by (effective as FHIR.dateTime).value desc)).value)"
     },
     {
       "code": "#visit_date",
@@ -225,7 +225,61 @@
       "read": {
         "dataType": "date"
       },
-      "cql": "ValueAsDate(GetHistoryObservationValueSince('visit', null, 1, null))"
+      "cql": "ValueAsDate(First(((\"HistoryObservations\") O where ObservationHasCode(O, 'visit') sort by (effective as FHIR.dateTime).value desc)).value)"
+    },
+    {
+      "code": "#weight_date",
+      "retrieval": {
+        "context": "history",
+        "function": "LatestDate",
+        "reads": "weight",
+        "period": "P3M"
+      },
+      "read": {
+        "dataType": "decimal"
+      },
+      "cql": "(First(((\"HistoryObservations\") O where ObservationHasCode(O, 'weight') and (O.effective as FHIR.dateTime).value >= Now() - 3 months sort by (effective as FHIR.dateTime).value desc)).effective as FHIR.dateTime).value"
+    },
+    {
+      "code": "#bcg_done",
+      "retrieval": {
+        "context": "history",
+        "function": "Latest",
+        "reads": "bcg"
+      },
+      "read": {
+        "dataType": "boolean",
+        "conceptType": "procedure"
+      },
+      "cql": "exists(((\"HistoryProcedures\") P where ProcedureHasCode(P, 'bcg') sort by (performed as FHIR.dateTime).value desc))"
+    },
+    {
+      "code": "#amox_active",
+      "retrieval": {
+        "context": "history",
+        "function": "Latest",
+        "reads": "amoxicillin",
+        "period": "P6M"
+      },
+      "read": {
+        "dataType": "boolean",
+        "conceptType": "drug"
+      },
+      "cql": "exists(((\"HistoryMedicationRequests\") M where MedicationRequestHasCode(M, 'amoxicillin') and IsValidMedicationRequest(M, Now() - 6 months, Now()) sort by authoredOn.value desc))"
+    },
+    {
+      "code": "#amox_dosage",
+      "retrieval": {
+        "context": "history",
+        "function": "Dosage",
+        "reads": "amoxicillin",
+        "period": "P6M"
+      },
+      "read": {
+        "dataType": "boolean",
+        "conceptType": "drug"
+      },
+      "cql": "MedicationRequestDosage(First(((\"HistoryMedicationRequests\") M where MedicationRequestHasCode(M, 'amoxicillin') and IsValidMedicationRequest(M, Now() - 6 months, Now()) sort by authoredOn.value desc)))"
     },
     {
       "code": "#last_weight",

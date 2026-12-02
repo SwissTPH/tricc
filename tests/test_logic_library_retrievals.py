@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import pytest
 
 from tricc_oo.converters.cql_library import parse_cql_library, parse_cql_library_retrievals
-from tricc_oo.converters.fhir.populate_helper import retrieval_cql_expression
+from tricc_oo.converters.fhir.populate_helper import retrieval_library_body
 from tricc_oo.converters.retrieval import (
     Retrieval,
     TriccRetrievalError,
@@ -83,7 +83,7 @@ def test_the_fhir_body_matches_the_shared_vectors():
         if case["read"]:
             retrieval.reads_data_type = case["read"].get("dataType")
             retrieval.reads_concept_type = case["read"].get("conceptType")
-        assert (case["code"], retrieval_cql_expression(retrieval)) == (case["code"], case["cql"])
+        assert (case["code"], retrieval_library_body(retrieval)) == (case["code"], case["cql"])
 
 
 # ------------------------------------------------------------------ reading the tags
@@ -177,6 +177,26 @@ def test_reads_in_a_code_system_without_the_concept_is_not_resolved(caplog):
     assert "not a project concept in 'demo-calculate'" in caplog.text
 
 
+def test_the_catalogue_functions_of_develop_are_library_functions():
+    """LatestDate and the medication reads (populate-read-date, populate-medication) are
+    ``@retrieval.function`` values; a prescription read of a concept that is not a drug fails."""
+    project = _project(ORIGINAL)
+    project.library_retrievals = parse_cql_library_retrievals(
+        "/*\n@retrieval.context: history\n@retrieval.function: LatestDate\n@retrieval.reads: weight\n"
+        "@retrieval.period: P3M\n*/\ndefine \"#weight_date\": null\n",
+        "logic.cql",
+    )
+    read = read_project_retrievals(project)["#weight_date"]
+    assert (read.function, read.value_type, read.period) == ("LatestDate", "dateTime", "P3M")
+    project.library_retrievals = parse_cql_library_retrievals(
+        "/*\n@retrieval.context: history\n@retrieval.function: Dosage\n@retrieval.reads: weight\n*/\n"
+        "define \"#weight_dosage\": null\n",
+        "logic.cql",
+    )
+    with pytest.raises(TriccRetrievalError, match="reads prescriptions"):
+        read_project_retrievals(project)
+
+
 def test_a_retrieval_is_not_a_library_calculate():
     assert parse_cql_library(LIBRARY, "logic.cql") == [("AdultAge", "18")]
 
@@ -233,7 +253,7 @@ def test_the_library_bodies_are_what_fhir_writes():
     for code, retrieval in retrievals.items():
         if retrieval.context == "custom":
             continue
-        assert f'define "{code}":\n  {retrieval_cql_expression(retrieval)}\n' in library
+        assert f'define "{code}":\n  {retrieval_library_body(retrieval)}\n' in library
 
 
 def test_the_dictionary_is_still_read():

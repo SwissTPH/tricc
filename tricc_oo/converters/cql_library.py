@@ -521,7 +521,7 @@ def parse_cql_library_retrievals(text: str, source: str = "<library>") -> Dict[s
         if not name.startswith("#"):
             continue
         if name in retrievals:
-            raise TriccRetrievalError(f"E_RETRIEVAL_TWICE: {source}: retrieval {name} appears twice")
+            raise TriccRetrievalError(f"{source}: retrieval {name} appears twice", "E_RETRIEVAL_TWICE")
         tags = library.leading_tags(ctx, name)
         retrievals[name] = read_retrieval_tags(name, tags, library.source_text(ctx.expression()), source)
     return retrievals

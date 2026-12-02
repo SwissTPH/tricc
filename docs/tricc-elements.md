@@ -257,7 +257,7 @@ library: a `define` whose name starts with `#`, with a tag per field. Spec:
  * @retrieval.period: P30D
  */
 define "#prev_weight":
-  ValueAsDecimal(GetHistoryObservationValueSince('weight', Now() - 30 days, 1, null))
+  ValueAsDecimal(First((("HistoryObservations") O where ObservationHasCode(O, 'weight') and (O.effective as FHIR.dateTime).value >= Now() - 30 days sort by (effective as FHIR.dateTime).value desc)).value)
 
 /*
  * @retrieval.context: custom
@@ -272,14 +272,15 @@ define "#last_weight":
 | Tag | Value (the dictionary property it stands for) |
 |---|---|
 | `@retrieval.context` | `patient`, `facility`, `practitioner`, `location`, `encounter`, `history`, `custom` (default `custom`) |
-| `@retrieval.function` | a catalogue code (`Latest`, `Exists`, `Count`, `AgeInYears`, …); absent: the context's default |
+| `@retrieval.function` | a catalogue code (`Latest`, `LatestDate`, `Exists`, `Count`, `Dosage`, `AgeInYears`, …); absent: the context's default |
 | `@retrieval.reads` | the concept read: `code`, or `system\|code` (key, url, id or name of the CodeSystem) |
 | `@retrieval.period` | ISO-8601 duration (`P30D`); ignored outside `encounter`, `history`, `custom` |
 | `@retrieval.cql` | `custom` only: the CQL, with `{{code}}` / `{{period}}` placeholders |
 | `@retrieval.xlsform` | `custom` only: the XLSForm expression |
 
 - The **tags are what the build reads**. The body is what `FHIRStrategy` writes for the
-  retrieval in its Helper library, so the file stays standard CQL; it is read only as a `custom`
+  retrieval in its Helper library, with the shared records list it reads inlined
+  (`retrieval_library_body`), so the file stays standard CQL; it is read only as a `custom`
   retrieval's CQL when there is no `@retrieval.cql`. A tag value is one line.
 - `reads` without a system is the first CodeSystem that holds the code; with one, only that
   CodeSystem. Either way it resolves to the CodeSystem's url. A concept that is not found is a

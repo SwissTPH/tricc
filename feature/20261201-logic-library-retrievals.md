@@ -54,22 +54,24 @@ retrievals from there.
  * @retrieval.period: P30D
  */
 define "#prev_weight":
-  ValueAsDecimal(GetHistoryObservationValueSince('weight', Now() - 30 days, 1, null))
+  ValueAsDecimal(First((("HistoryObservations") O where ObservationHasCode(O, 'weight') and (O.effective as FHIR.dateTime).value >= Now() - 30 days sort by (effective as FHIR.dateTime).value desc)).value)
 ```
 
 | Tag | Dictionary equivalent | Value |
 | --- | --------------------- | ----- |
 | `@retrieval.context` | property `context` | `patient`, `facility`, `practitioner`, `location`, `encounter`, `history`, `custom` (default `custom`) |
-| `@retrieval.function` | property `function` | a catalogue code (`Latest`, `AgeInYears`, …); absent: the context's default |
+| `@retrieval.function` | property `function` | a catalogue code (`Latest`, `LatestDate`, `Dosage`, `AgeInYears`, …, all of `RETRIEVAL_FUNCTIONS`); absent: the context's default |
 | `@retrieval.reads` | property `reads` (Coding) | a concept: `code` or `system\|code` (below) |
 | `@retrieval.period` | property `period` | ISO-8601 duration; ignored outside `encounter`, `history`, `custom` |
 | `@retrieval.cql` | `retrieve-expression` `text/cql` | `custom` only: the CQL as written, kept when it has `{{code}}` / `{{period}}` |
 | `@retrieval.xlsform` | `retrieve-expression` `text/x-xlsform` | `custom` only |
 
 - The **tags are the source of truth**. The body is what `FHIRStrategy` writes for the
-  retrieval in its Helper library (`populate_helper.retrieval_cql_expression`), so the file is
-  a complete, standard CQL library; the build does not read it, except as a `custom`
-  retrieval's CQL when there is no `@retrieval.cql`. A placeholder is not standard CQL: the
+  retrieval in its Helper library, with the records define it reads inlined, on one line
+  (`populate_helper.retrieval_library_body`): the Helper define reads a shared
+  `"#weight@P30D:records"` define, which a logic library cannot hold (a `#` define is a
+  retrieval). So the file is a complete, standard CQL library; the build does not read it,
+  except as a `custom` retrieval's CQL when there is no `@retrieval.cql`. A placeholder is not standard CQL: the
   editor fills `{{code}}` / `{{period}}` in the body, or writes `null` when it cannot.
 - A tag value is one line (the CQL tag reader joins continued lines with a space).
 - **A concept in a tag** (`@retrieval.reads`, and `@param.<name>: fallback=` of
@@ -114,7 +116,11 @@ define "#prev_weight":
 
 ### 4. Tests (`tests/test_logic_library_retrievals.py`)
 
-- The body vectors match `retrieval_cql_expression`.
+- The body vectors match `retrieval_library_body` (they include `LatestDate`, a procedure and
+  the medication reads).
+- `@retrieval.function` takes the functions added by `feature/20261125-populate-read-date.md` and
+  `feature/20261125-populate-medication.md`; a prescription read of a concept that is not a drug
+  fails as for the dictionary (`check_reads_resource`).
 - Tags read back (`reads` with and without a system, `custom` with `@retrieval.cql` and without);
   each error code; a `#` define is not a library calculate.
 - `reads` as `code`, `id|code` and `url|code` resolve to the CodeSystem url; a CodeSystem without
@@ -160,3 +166,9 @@ None.
   library form directly. (@delcroip)
 - 2026-12-02: The YAML fixtures carry edge ids so the editor can open them (all of
   `tests/data` on `test/yaml-fixture-edge-ids`, these two here). (@delcroip)
+- 2026-12-02: Merging develop (#109): the library body is the Helper define with its records
+  define inlined (`retrieval_library_body`), as the Helper now reads shared records defines; the
+  shared vectors are regenerated. No new `@retrieval.*` tag: #109 added catalogue functions, not
+  `Retrieval` fields; `requires` belongs to interventions and activities, implied reads
+  (`Retrieve('concept', window[, field])`) need no definition. Picked during the merge; to
+  confirm in review.

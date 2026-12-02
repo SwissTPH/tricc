@@ -31,4 +31,8 @@ the parent with the same range.
 context to each strategy's writer: the statements cannot drift from the code. Bump a package's
 version (and its `CHANGELOG.md`) on any change to its statement.
 
-Publishing (`npm publish` per folder, to npmjs and GitHub Packages) is a separate release task.
+Publishing: `.github/workflows/publish-capabilities.yml` publishes every package whose version is
+not on npmjs yet, parents first, on a push to `develop` that touches `capabilities/` (or by hand,
+with a dry-run option). It uses npm trusted publishing: no token, provenance added by npm. A new
+package needs a first manual `npm publish --access public` by a `tricc` org member, then
+`npm trust github <name> --repo SwissTPH/tricc --file publish-capabilities.yml --allow-publish`.
