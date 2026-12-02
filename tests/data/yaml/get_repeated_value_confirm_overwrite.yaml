@@ -62,17 +62,24 @@ nodes:
     name: end_grv_confirm
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: q_weight
-  - source: q_weight
+  - id: e2
+    source: q_weight
     target: calc_last_weight
-  - source: calc_last_weight
+  - id: e3
+    source: calc_last_weight
     target: note_confirm
-  - source: note_confirm
+  - id: e4
+    source: note_confirm
     target: q_confirmed
-  - source: q_confirmed
+  - id: e5
+    source: q_confirmed
     target: q_weight_again
-  - source: q_weight_again
+  - id: e6
+    source: q_weight_again
     target: calc_effective
-  - source: calc_effective
+  - id: e7
+    source: calc_effective
     target: end

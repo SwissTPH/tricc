@@ -27,9 +27,11 @@ nodes:
     label: "End Base"
 
 edges:
-  - source: start_base
+  - id: e1
+    source: start_base
     target: calc_eligible_v1
-  - source: calc_eligible_v1
+  - id: e2
+    source: calc_eligible_v1
     target: end_base
 
 
@@ -66,10 +68,13 @@ nodes:
     label: "End Override"
 
 edges:
-  - source: start_override
+  - id: e1
+    source: start_override
     target: q_extra_check
-  - source: q_extra_check
+  - id: e2
+    source: q_extra_check
     target: calc_eligible_v2
     value: follow
-  - source: calc_eligible_v2
+  - id: e3
+    source: calc_eligible_v2
     target: end_override

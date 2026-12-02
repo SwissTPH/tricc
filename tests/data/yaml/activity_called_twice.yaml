@@ -70,28 +70,37 @@ nodes:
     name: end_parent
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: trigger_a
-  - source: trigger_a
+  - id: e2
+    source: trigger_a
     target: trigger_d
     value: follow
-  - source: trigger_d
+  - id: e3
+    source: trigger_d
     target: rhombus_a
     value: follow
-  - source: rhombus_a
+  - id: e4
+    source: rhombus_a
     target: goto_c1
     value: "yes"
-  - source: goto_c1
+  - id: e5
+    source: goto_c1
     target: rhombus_d
-  - source: rhombus_a
+  - id: e6
+    source: rhombus_a
     target: rhombus_d
     value: "no"
-  - source: rhombus_d
+  - id: e7
+    source: rhombus_d
     target: goto_c2
     value: "yes"
-  - source: goto_c2
+  - id: e8
+    source: goto_c2
     target: end
-  - source: rhombus_d
+  - id: e9
+    source: rhombus_d
     target: end
     value: "no"
 
@@ -118,7 +127,9 @@ nodes:
     name: mc_end
 
 edges:
-  - source: mc_start
+  - id: e1
+    source: mc_start
     target: mc_val
-  - source: mc_val
+  - id: e2
+    source: mc_val
     target: mc_end

@@ -48,17 +48,23 @@ nodes:
     name: end_main
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: loose1
-  - source: loose1
+  - id: e2
+    source: loose1
     target: goto_a
-  - source: goto_a
+  - id: e3
+    source: goto_a
     target: loose2
-  - source: loose2
+  - id: e4
+    source: loose2
     target: goto_n
-  - source: goto_n
+  - id: e5
+    source: goto_n
     target: goto_b
-  - source: goto_b
+  - id: e6
+    source: goto_b
     target: end
 
 ---
@@ -93,13 +99,17 @@ nodes:
     type: activity_end
 
 edges:
-  - source: a_start
+  - id: e1
+    source: a_start
     target: a_q
-  - source: a_q
+  - id: e2
+    source: a_q
     target: goto_c
-  - source: goto_c
+  - id: e3
+    source: goto_c
     target: a_after
-  - source: a_after
+  - id: e4
+    source: a_after
     target: a_end
 
 ---
@@ -123,9 +133,11 @@ nodes:
     type: activity_end
 
 edges:
-  - source: c_start
+  - id: e1
+    source: c_start
     target: c_q
-  - source: c_q
+  - id: e2
+    source: c_q
     target: c_end
 
 ---
@@ -149,9 +161,11 @@ nodes:
     type: activity_end
 
 edges:
-  - source: n_start
+  - id: e1
+    source: n_start
     target: n_q
-  - source: n_q
+  - id: e2
+    source: n_q
     target: n_end
 
 ---
@@ -195,11 +209,15 @@ nodes:
     type: activity_end
 
 edges:
-  - source: b_start
+  - id: e1
+    source: b_start
     target: b_q
-  - source: b_q
+  - id: e2
+    source: b_q
     target: b_temp
-  - source: b_temp
+  - id: e3
+    source: b_temp
     target: b_extra
-  - source: b_extra
+  - id: e4
+    source: b_extra
     target: b_end

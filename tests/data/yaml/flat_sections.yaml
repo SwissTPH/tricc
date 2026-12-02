@@ -50,22 +50,29 @@ nodes:
     name: end_main
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: go_p
-  - source: go_p
+  - id: e2
+    source: go_p
     target: tricky
     value: follow
-  - source: tricky
+  - id: e3
+    source: tricky
     target: r_go
-  - source: r_go
+  - id: e4
+    source: r_go
     target: goto_p
     value: "yes"
-  - source: r_go
+  - id: e5
+    source: r_go
     target: goto_q
     value: "no"
-  - source: goto_p
+  - id: e6
+    source: goto_p
     target: end
-  - source: goto_q
+  - id: e7
+    source: goto_q
     target: end
 
 ---
@@ -111,22 +118,29 @@ nodes:
     type: activity_end
 
 edges:
-  - source: p_start
+  - id: e1
+    source: p_start
     target: p_cough
-  - source: p_cough
+  - id: e2
+    source: p_cough
     target: goto_d
     value: follow
-  - source: goto_d
+  - id: e3
+    source: goto_d
     target: r_cough
-  - source: r_cough
+  - id: e4
+    source: r_cough
     target: goto_c1
     value: "yes"
-  - source: r_cough
+  - id: e5
+    source: r_cough
     target: p_after
     value: "no"
-  - source: goto_c1
+  - id: e6
+    source: goto_c1
     target: p_after
-  - source: p_after
+  - id: e7
+    source: p_after
     target: p_end
 
 ---
@@ -155,11 +169,14 @@ nodes:
     type: activity_end
 
 edges:
-  - source: q_start
+  - id: e1
+    source: q_start
     target: q_fever
-  - source: q_fever
+  - id: e2
+    source: q_fever
     target: goto_c2
-  - source: goto_c2
+  - id: e3
+    source: goto_c2
     target: q_end
 
 ---
@@ -188,11 +205,14 @@ nodes:
     type: activity_end
 
 edges:
-  - source: c_start
+  - id: e1
+    source: c_start
     target: c_temp
-  - source: c_temp
+  - id: e2
+    source: c_temp
     target: c_check
-  - source: c_check
+  - id: e3
+    source: c_check
     target: c_end
 
 ---
@@ -215,7 +235,9 @@ nodes:
     type: activity_end
 
 edges:
-  - source: d_start
+  - id: e1
+    source: d_start
     target: d_breath
-  - source: d_breath
+  - id: e2
+    source: d_breath
     target: d_end

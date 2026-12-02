@@ -44,13 +44,17 @@ nodes:
     name: end_main
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: q0
-  - source: q0
+  - id: e2
+    source: q0
     target: call_m
-  - source: call_m
+  - id: e3
+    source: call_m
     target: q1
-  - source: q1
+  - id: e4
+    source: q1
     target: end
 
 ---
@@ -71,7 +75,9 @@ nodes:
     type: activity_end
 
 edges:
-  - source: m_start
+  - id: e1
+    source: m_start
     target: m_temp
-  - source: m_temp
+  - id: e2
+    source: m_temp
     target: m_end

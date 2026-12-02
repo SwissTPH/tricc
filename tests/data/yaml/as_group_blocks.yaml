@@ -68,19 +68,26 @@ nodes:
     name: end_main
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: q0
-  - source: q0
+  - id: e2
+    source: q0
     target: call_a
-  - source: call_a
+  - id: e3
+    source: call_a
     target: call_b
-  - source: call_b
+  - id: e4
+    source: call_b
     target: call_c
-  - source: call_c
+  - id: e5
+    source: call_c
     target: q1
-  - source: q1
+  - id: e6
+    source: q1
     target: q2
-  - source: q2
+  - id: e7
+    source: q2
     target: end
 
 ---
@@ -101,9 +108,11 @@ nodes:
     type: activity_end
 
 edges:
-  - source: a_start
+  - id: e1
+    source: a_start
     target: a_q
-  - source: a_q
+  - id: e2
+    source: a_q
     target: a_end
 
 ---
@@ -125,9 +134,11 @@ nodes:
     type: activity_end
 
 edges:
-  - source: b_start
+  - id: e1
+    source: b_start
     target: b_q
-  - source: b_q
+  - id: e2
+    source: b_q
     target: b_end
 
 ---
@@ -149,7 +160,9 @@ nodes:
     type: activity_end
 
 edges:
-  - source: c_start
+  - id: e1
+    source: c_start
     target: c_q
-  - source: c_q
+  - id: e2
+    source: c_q
     target: c_end

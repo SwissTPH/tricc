@@ -52,15 +52,21 @@ nodes:
     label: End
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: q_age
-  - source: q_age
+  - id: e2
+    source: q_age
     target: q_sex
-  - source: q_sex
+  - id: e3
+    source: q_sex
     target: calc_adult
-  - source: calc_adult
+  - id: e4
+    source: calc_adult
     target: q_confirm
-  - source: q_confirm
+  - id: e5
+    source: q_confirm
     target: note_patient
-  - source: note_patient
+  - id: e6
+    source: note_patient
     target: end

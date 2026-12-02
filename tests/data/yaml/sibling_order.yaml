@@ -29,11 +29,15 @@ nodes:
     label: End
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: q_first
-  - source: start
+  - id: e2
+    source: start
     target: q_second
-  - source: q_first
+  - id: e3
+    source: q_first
     target: end
-  - source: q_second
+  - id: e4
+    source: q_second
     target: end

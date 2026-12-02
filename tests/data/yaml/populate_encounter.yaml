@@ -21,7 +21,9 @@ nodes:
     name: end_enc
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: pop_weight
-  - source: pop_weight
+  - id: e2
+    source: pop_weight
     target: end

@@ -44,18 +44,24 @@ nodes:
     label: "End"
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: q_has_symptom
-  - source: q_has_symptom
+  - id: e2
+    source: q_has_symptom
     target: rhombus_symptom
     value: follow
-  - source: rhombus_symptom
+  - id: e3
+    source: rhombus_symptom
     target: note_positive
     value: "yes"
-  - source: rhombus_symptom
+  - id: e4
+    source: rhombus_symptom
     target: note_negative
     value: "no"
-  - source: note_positive
+  - id: e5
+    source: note_positive
     target: end
-  - source: note_negative
+  - id: e6
+    source: note_negative
     target: end

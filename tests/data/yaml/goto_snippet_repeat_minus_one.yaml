@@ -77,24 +77,32 @@ nodes:
     name: end_parent
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: trigger_b
-  - source: trigger_b
+  - id: e2
+    source: trigger_b
     target: trigger_c
     value: follow
-  - source: trigger_c
+  - id: e3
+    source: trigger_c
     target: node_gate_b
     value: follow
-  - source: node_gate_b
+  - id: e4
+    source: node_gate_b
     target: goto_a1
-  - source: goto_a1
+  - id: e5
+    source: goto_a1
     target: end
-  - source: trigger_c
+  - id: e6
+    source: trigger_c
     target: node_gate_c
     value: follow
-  - source: node_gate_c
+  - id: e7
+    source: node_gate_c
     target: goto_a2
-  - source: goto_a2
+  - id: e8
+    source: goto_a2
     target: end
 
 ---
@@ -121,7 +129,9 @@ nodes:
     name: a_end
 
 edges:
-  - source: a_start
+  - id: e1
+    source: a_start
     target: node_d
-  - source: node_d
+  - id: e2
+    source: node_d
     target: a_end

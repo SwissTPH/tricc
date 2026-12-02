@@ -27,9 +27,12 @@ nodes:
     label: "End"
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: content_version
-  - source: content_version
+  - id: e2
+    source: content_version
     target: note_version
-  - source: note_version
+  - id: e3
+    source: note_version
     target: end

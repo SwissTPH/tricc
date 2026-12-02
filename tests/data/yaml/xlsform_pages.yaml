@@ -35,18 +35,23 @@ nodes:
     name: end_main
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: go_p
-  - source: go_p
+  - id: e2
+    source: go_p
     target: r_go
     value: follow
-  - source: r_go
+  - id: e3
+    source: r_go
     target: goto_p
     value: "yes"
-  - source: r_go
+  - id: e4
+    source: r_go
     target: end
     value: "no"
-  - source: goto_p
+  - id: e5
+    source: goto_p
     target: end
 
 ---
@@ -92,15 +97,20 @@ nodes:
     type: activity_end
 
 edges:
-  - source: p_start
+  - id: e1
+    source: p_start
     target: p_q
-  - source: p_q
+  - id: e2
+    source: p_q
     target: goto_c
-  - source: goto_c
+  - id: e3
+    source: goto_c
     target: p_after
-  - source: p_after
+  - id: e4
+    source: p_after
     target: p_extra
-  - source: p_extra
+  - id: e5
+    source: p_extra
     target: p_end
 
 ---
@@ -124,7 +134,9 @@ nodes:
     type: activity_end
 
 edges:
-  - source: c_start
+  - id: e1
+    source: c_start
     target: c_q
-  - source: c_q
+  - id: e2
+    source: c_q
     target: c_end

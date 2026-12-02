@@ -25,7 +25,9 @@ nodes:
     label: End
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: q_weight
-  - source: q_weight
+  - id: e2
+    source: q_weight
     target: end

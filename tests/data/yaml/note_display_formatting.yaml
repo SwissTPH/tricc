@@ -68,25 +68,36 @@ nodes:
     label: End
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: note_plain
-  - source: note_plain
+  - id: e2
+    source: note_plain
     target: note_bold
-  - source: note_bold
+  - id: e3
+    source: note_bold
     target: note_italic
-  - source: note_italic
+  - id: e4
+    source: note_italic
     target: note_inline_bold
-  - source: note_inline_bold
+  - id: e5
+    source: note_inline_bold
     target: note_br
-  - source: note_br
+  - id: e6
+    source: note_br
     target: note_list
-  - source: note_list
+  - id: e7
+    source: note_list
     target: age
-  - source: age
+  - id: e8
+    source: age
     target: note_inject
-  - source: note_inject
+  - id: e9
+    source: note_inject
     target: note_inject_bold
-  - source: note_inject_bold
+  - id: e10
+    source: note_inject_bold
     target: note_bold_phrase_with_ref
-  - source: note_bold_phrase_with_ref
+  - id: e11
+    source: note_bold_phrase_with_ref
     target: end

@@ -31,11 +31,14 @@ nodes:
     name: end_parent
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: goto_x
-  - source: goto_x
+  - id: e2
+    source: goto_x
     target: goto_y
-  - source: goto_y
+  - id: e3
+    source: goto_y
     target: end
 
 ---
@@ -59,7 +62,9 @@ nodes:
     type: activity_end
 
 edges:
-  - source: im_start
+  - id: e1
+    source: im_start
     target: im_age
-  - source: im_age
+  - id: e2
+    source: im_age
     target: im_end

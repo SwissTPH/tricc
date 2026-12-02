@@ -37,11 +37,15 @@ nodes:
     name: end_repeat_value_reference
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: w1
-  - source: w1
+  - id: e2
+    source: w1
     target: w2
-  - source: w2
+  - id: e3
+    source: w2
     target: calc_delta
-  - source: calc_delta
+  - id: e4
+    source: calc_delta
     target: end

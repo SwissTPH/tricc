@@ -36,13 +36,17 @@ nodes:
     name: end_parent
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: goto_a
-  - source: goto_a
+  - id: e2
+    source: goto_a
     target: mid
-  - source: mid
+  - id: e3
+    source: mid
     target: goto_b
-  - source: goto_b
+  - id: e4
+    source: goto_b
     target: end
 
 ---
@@ -74,9 +78,12 @@ nodes:
     name: mod_end
 
 edges:
-  - source: mod_start
+  - id: e1
+    source: mod_start
     target: weight
-  - source: weight
+  - id: e2
+    source: weight
     target: calc
-  - source: calc
+  - id: e3
+    source: calc
     target: mod_end

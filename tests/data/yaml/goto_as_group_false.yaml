@@ -36,13 +36,17 @@ nodes:
     name: end_parent
 
 edges:
-  - source: start
+  - id: e1
+    source: start
     target: note_before
-  - source: note_before
+  - id: e2
+    source: note_before
     target: goto_mod
-  - source: goto_mod
+  - id: e3
+    source: goto_mod
     target: note_after
-  - source: note_after
+  - id: e4
+    source: note_after
     target: end
 
 ---
@@ -76,9 +80,12 @@ nodes:
     name: mod_end
 
 edges:
-  - source: mod_start
+  - id: e1
+    source: mod_start
     target: mod_age
-  - source: mod_age
+  - id: e2
+    source: mod_age
     target: mod_calc
-  - source: mod_calc
+  - id: e3
+    source: mod_calc
     target: mod_end

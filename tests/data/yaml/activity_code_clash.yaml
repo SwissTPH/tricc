@@ -51,19 +51,25 @@ nodes:
     name: end_triage
 
 edges:
-  - source: t_start
+  - id: e1
+    source: t_start
     target: trigger_a
-  - source: trigger_a
+  - id: e2
+    source: trigger_a
     target: rhombus_a
     value: follow
-  - source: rhombus_a
+  - id: e3
+    source: rhombus_a
     target: goto_c1
     value: "yes"
-  - source: goto_c1
+  - id: e4
+    source: goto_c1
     target: goto_d1
-  - source: goto_d1
+  - id: e5
+    source: goto_d1
     target: t_end
-  - source: rhombus_a
+  - id: e6
+    source: rhombus_a
     target: t_end
     value: "no"
 
@@ -116,19 +122,25 @@ nodes:
     name: end_assess
 
 edges:
-  - source: a_start
+  - id: e1
+    source: a_start
     target: trigger_d
-  - source: trigger_d
+  - id: e2
+    source: trigger_d
     target: rhombus_d
     value: follow
-  - source: rhombus_d
+  - id: e3
+    source: rhombus_d
     target: goto_c2
     value: "yes"
-  - source: goto_c2
+  - id: e4
+    source: goto_c2
     target: goto_d2
-  - source: goto_d2
+  - id: e5
+    source: goto_d2
     target: a_end
-  - source: rhombus_d
+  - id: e6
+    source: rhombus_d
     target: a_end
     value: "no"
 
@@ -155,9 +167,11 @@ nodes:
     name: mc_end
 
 edges:
-  - source: mc_start
+  - id: e1
+    source: mc_start
     target: mc_val
-  - source: mc_val
+  - id: e2
+    source: mc_val
     target: mc_end
 
 ---
@@ -183,7 +197,9 @@ nodes:
     name: mc_end
 
 edges:
-  - source: md_start
+  - id: e1
+    source: md_start
     target: md_val
-  - source: md_val
+  - id: e2
+    source: md_val
     target: md_end
