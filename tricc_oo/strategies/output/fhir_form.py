@@ -3023,7 +3023,6 @@ class FHIRStrategy(BaseOutPutStrategy):
         if not self.cql_defines:
             return
 
-
         form_id = self.resolve_form_id()
         fhir_form = self.fhir_form_id
         # CQL names stay human-readable; FHIR Library.id is a UUID (REST / openSRP style)

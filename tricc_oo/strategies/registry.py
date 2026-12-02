@@ -147,7 +147,6 @@ def get_input_strategy(name_or_cls: Union[str, Type]) -> Type:
     if name_or_cls in INPUT_STRATEGIES:
         return INPUT_STRATEGIES[name_or_cls]
 
-
     available = sorted(set(INPUT_STRATEGIES.keys()))
     raise ValueError(
         f"Unknown input strategy '{name_or_cls}'. "

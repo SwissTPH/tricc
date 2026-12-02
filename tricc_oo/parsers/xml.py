@@ -21,7 +21,6 @@ def read_drawio(file_content):
 
     return diagram_list
 
-
     # get the image node
 
 
@@ -125,4 +124,3 @@ def get_edges_list(diagram):
         diagram,
         diagram.findall(".//mxCell[@edge][@source]") + diagram.findall(".//mxCell[@edge][@target]"),
     )
-

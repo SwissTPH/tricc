@@ -716,4 +716,3 @@ def evaluate_table(
     if (policy or table.hit_policy) == "rule_order":
         return matches, [compiled.rows[r].outputs for r in matches]
     return matches, (compiled.rows[matches[0]].outputs if matches else [])
-

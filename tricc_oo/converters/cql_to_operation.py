@@ -504,4 +504,3 @@ def transform_cql_to_operation(cql_input, context=None, quiet=False, parameters=
             logger.warning(e)
 
     return result
-
