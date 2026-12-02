@@ -495,6 +495,9 @@ class TriccOperator(StrEnum):
     # an expanded call kept for a strategy that evaluates tables itself (CHT dmn-<project>.js):
     # [inline expansion, table, policy, output, *one argument per input]
     DMN_CALL = "dmn_call"
+    # an expanded calculate function kept for a strategy that writes the function itself (FHIR
+    # Helper library): [inline expansion, function name, *one argument per parameter]
+    FUNCTION_CALL = "function_call"
     LIST_IF = "list_if"  # [cond, value], ...: the values whose condition holds, in order
     POWER = "power"  # [base, exponent]
     FLOOR = "floor"
@@ -681,7 +684,7 @@ class TriccOperation(BaseModel):
             return self.get_reference_datatype(self.reference[:1])
         elif self.operator == TriccOperator.PARENTHESIS:
             return self.get_reference_datatype(self.reference)
-        elif self.operator == TriccOperator.DMN_CALL:
+        elif self.operator in (TriccOperator.DMN_CALL, TriccOperator.FUNCTION_CALL):
             return self.get_reference_datatype(self.reference[:1])
         elif self.operator == TriccOperator.IF:
             return self.get_reference_datatype(self.reference[1:])
@@ -770,10 +773,13 @@ class TriccOperation(BaseModel):
 
         ``retrieves_stored_data`` is set by the CQL parser on a call to a function of
         ``tricc_oo/lang/functions.json`` (``reads``) (patient, encounter, history or
-        context readers; feature/20261111-block-params-and-start-node.md §18.5).
+        context readers; feature/20261111-block-params-and-start-node.md §18.5). A retrieval
+        (``Retrieve(...)`` or ``"#name"``, a reference to ``#…``) reads stored data too
+        (feature/20261125-requires-and-implied-retrievals.md §3).
 
         Returns:
-            True when this operation's own flag is set or a child operation's is.
+            True when this operation's own flag is set or a child operation's is, or it
+            references a retrieval.
         """
         if self.retrieves_stored_data:
             return True
@@ -783,6 +789,8 @@ class TriccOperation(BaseModel):
             if isinstance(item, list):
                 pending.extend(item)
             elif isinstance(item, TriccOperation) and item.get_stored_data():
+                return True
+            elif isinstance(item, TriccReference) and isinstance(item.value, str) and item.value.startswith("#"):
                 return True
         return False
 

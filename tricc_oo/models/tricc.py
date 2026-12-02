@@ -581,6 +581,12 @@ class TriccIntervention(BaseModel):
     # pages are loaded (tricc_oo.converters.retrieval.attach_used_retrievals)
     retrievals: Dict[str, Any] = {}
     retrieval_nodes: List[Any] = []
+    # concepts the interventions this one ``requires`` record (set by the runner), the
+    # concepts its activities ``requires``, and the encounter reads built for the referenced
+    # ones (tricc_oo.converters.requires, feature/20261125-requires-and-implied-retrievals.md)
+    required_concepts: Set[str] = set()
+    activity_requires: Set[str] = set()
+    required_read_nodes: List[Any] = []
     # legacy form_id values already reported by intervention_name()
     ignored_form_ids: Set[str] = set()
     # Calculates from the tricc.yaml ``libraries`` (CQL defines); attached to the main
@@ -599,6 +605,13 @@ class TriccIntervention(BaseModel):
     # type, arguments, CQL documentation tags such as @retrieve); see
     # tricc_oo.converters.cql_library.function_signature
     function_signatures: Dict[str, Any] = {}
+    # the calls' shared state across the walks (tricc_oo.visitors.calls.CallState) and the data
+    # needs report it fills (feature/20261125-calculate-functions.md §2.6, §4)
+    call_state: Optional[Any] = None
+    # keep each expanded function call as FUNCTION_CALL for an output strategy that writes the
+    # function once (FHIRStrategy: a Helper ``define function``); set by the runner
+    function_calls: bool = False
+    data_needs: List[Dict[str, Any]] = []
     # block pages (rooted by block_start), by id: templates, never start pages
     blocks: Dict[str, Any] = {}
 

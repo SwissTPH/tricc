@@ -100,10 +100,12 @@ interventions:
   and line; each define is then read as a TRICC expression, so a construct outside the
   profile (a query, a retrieve, `union`, …) is refused there. Each `define name: <expression>` becomes a
   calculate that any activity can reference by name, processed like a free-floating
-  calculate on the main page (computed once its references are available). Only
-  expression defines are supported: declarations (`library`, `using`, `include`,
-  `context`, …) are ignored, functions with a body are rejected, names must be plain
-  identifiers, and a name may be defined once across all libraries.
+  calculate on the main page (computed once its references are available). Expression
+  defines and functions are read: declarations (`library`, `using`, `include`,
+  `context`, …) are ignored, names must be plain identifiers, and a name may be defined
+  once across all libraries. A function with a body is a calculate function (see
+  `docs/tricc-elements.md` "Calculate functions"), linked with the calculate dictionary
+  concept of the same code.
   A function declares what a call written as is returns, so outputs can type its value
   (the FHIR item type of a calculate using it). CQL documentation tags in the comment just
   before it add data about it:
@@ -119,8 +121,12 @@ interventions:
   - `returns` is required: a FHIR data type (`FHIR.boolean`, `FHIR.integer`,
     `FHIR.decimal`, `FHIR.string`, `FHIR.date`, `FHIR.dateTime`, …) or its CQL System
     name (`Decimal`).
-  - `external` means a declaration only, never written into generated CQL. Functions with
-    a body (real CQL) are not supported yet.
+  - `external` means a declaration only, never written into generated CQL. A function
+    with a body is bound and expanded where it is called; FHIR writes it once in the
+    Helper library when it is called from CQL.
+  - `@param.<name>: fallback=<concept> retrievals=#code …`, one per parameter: where a
+    left-out argument comes from (the fallback concept, else an earlier call's argument,
+    else the first listed retrieval). An unknown parameter or key is `E_PARAM_TAG_UNKNOWN`.
   - Only `@retrieve: false` marks a value that depends only on its arguments, so it can
     be folded as a constant. Without the tag (or with `@retrieve: true`) the function is
     assumed to read recorded data and is never folded.
@@ -130,7 +136,14 @@ interventions:
   A CodeSystem tagged `meta.tag` `http://tricc.org/fhir/CodeSystem/codesystem-role|retrieve`
   wins over it; without either, one named `<default>-retrieve` is used. Only the
   retrievals an intervention uses are exported; an unknown `"#code"` stops the build.
-  See `feature/20261109-project-retrievals.md`.
+  See `feature/20261109-project-retrievals.md`. Expressions save them as `Retrieve('code')`;
+  `Retrieve('weight', 'P3M'[, 'date' | 'exists' | 'count'])` reads a concept, and
+  `Retrieve('metformin', 'P6M'[, 'active' | 'dosage' | 'drug' | 'duration' | 'quantity' | 'dispensed'])` a drug,
+  without a dictionary entry (`feature/20261125-requires-and-implied-retrievals.md`).
+- **`interventions[].requires`** lists interventions earlier in the same encounter: the concepts
+  their activities record are read from the encounter at the start of this intervention (first
+  version of each concept). A YAML activity's own `requires` lists concepts (code or
+  `{system, code}`) read the same way. An unknown id or concept is `E_REQUIRES_UNKNOWN`.
 - **Image caps** apply when extracting pictures from draw.io (`0` / omitted = no cap).
   A single image object may set `max_width` / `max_height` (Edit Data) to override
   one side; `0` means unlimited for that side.
