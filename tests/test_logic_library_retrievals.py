@@ -257,8 +257,8 @@ nodes:
   - {id: x_note, type: note, name: readings_note, label: "Readings ${readings_sum}"}
   - {id: x_end, type: activity_end, name: readings_end, label: End of readings}
 edges:
-  - {source: x_start, target: x_note}
-  - {source: x_note, target: x_end}
+  - {id: e1, source: x_start, target: x_note}
+  - {id: e2, source: x_note, target: x_end}
 """
 
 

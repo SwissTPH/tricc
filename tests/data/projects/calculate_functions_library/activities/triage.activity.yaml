@@ -25,9 +25,9 @@ nodes:
   - {id: t_note, type: note, name: triage_note, label: "Adult ${is_adult}, BMI ${bmi}"}
   - {id: t_end, type: activity_end, name: triage_end, label: End of triage}
 edges:
-  - {source: t_start, target: t_age}
-  - {source: t_age, target: t_record_note}
-  - {source: t_record_note, target: t_weight}
-  - {source: t_weight, target: t_height}
-  - {source: t_height, target: t_note}
-  - {source: t_note, target: t_end}
+  - {id: e1, source: t_start, target: t_age}
+  - {id: e2, source: t_age, target: t_record_note}
+  - {id: e3, source: t_record_note, target: t_weight}
+  - {id: e4, source: t_weight, target: t_height}
+  - {id: e5, source: t_height, target: t_note}
+  - {id: e6, source: t_note, target: t_end}
