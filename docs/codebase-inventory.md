@@ -15,15 +15,19 @@ it). What changed afterwards:
   `XLSFormCDSSStrategy.add_tab_breaks_choice`, the duplicate `get_max_version` /
   `get_max_named_version`, and about 25 other unreferenced functions and methods; unused imports in
   11 modules; the `sympy` and `babel` dependencies.
-- Corrections to the entries below, found while writing the summary: the `models/` imports from
-  `converters/` are two leaf helper modules (`converters/utils`, `converters/duration`), and the
-  other upward imports are function-local, so "layering inverted" is milder than written; the four
+- Corrections to the entries below, found while writing the summary: the module-level `models/`
+  imports from `converters/` are two leaf helper modules (`converters/utils`, `converters/duration`);
+  `models/` also imports `converters/cql_to_operation` and the FEEL cell parser, but inside
+  functions, as do the other upward imports, so "layering inverted" is milder than written (exact
+  list: summary §2); the four
   ANTLR error listeners are not duplicates (two collect, one raises, they return different shapes),
   so they were left alone; `converters/xlsform/g4` is kept (a grammar with no importer now);
-  `DHIS2Strategy` and `SpiceStrategy` are not registered; `remove_dots` / `chf_clean_name` in
+  `DHIS2Strategy` and `SpiceStrategy` are not registered, and the `"BaseOutPutStrategy"` name is
+  registered to the helper `_wrapped` (`base_output_strategy.py:10`), not to the class; `remove_dots` / `chf_clean_name` in
   `visitors/xform_pd.py` are not dead (`chf_clean_name` is used by `get_tasksstrings`).
 - Coverage after: **1984 passed, 146 skipped**; total 65% (34337 statements, 11872 missed);
-  hand-written code 82%. Packages after (statements / missed / cover): see the report table below.
+  hand-written code 82% (81.6%: 20395 statements, 3750 missed), ANTLR parsers 42% (41.7%);
+  re-run and confirmed by the coherence check. Packages after (statements / missed / cover): see the report table below.
 
 | Package | Before | After |
 | --- | ---: | ---: |
