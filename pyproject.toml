@@ -19,7 +19,6 @@ dependencies = [
     # display text as ProseMirror documents (feature/20261120-prosemirror-display-text.md)
     "prosemirror>=0.6.1",
     "pydantic",
-    "babel",
     "xlsxwriter",
     "html2text",
     "pandas",
