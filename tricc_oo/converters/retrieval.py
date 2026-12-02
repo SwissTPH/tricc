@@ -220,7 +220,8 @@ def read_retrieval_tags(code: str, tags: Dict[str, str], body: str, source: str 
     """The retrieval a library ``define "#code"`` declares with its ``@retrieval.*`` tags.
 
     Checked as :func:`read_retrieval` checks a dictionary entry. ``reads`` is a concept code,
-    or ``system|code``. A ``custom`` retrieval's CQL is ``@retrieval.cql`` when given, else the
+    or ``system|code`` (the system as a CodeSystem key, url, id or name; resolved to its url by
+    :func:`read_project_retrievals`). A ``custom`` retrieval's CQL is ``@retrieval.cql`` when given, else the
     body; its XLSForm expression is ``@retrieval.xlsform``.
 
     Args:
@@ -233,6 +234,8 @@ def read_retrieval_tags(code: str, tags: Dict[str, str], body: str, source: str 
         TriccRetrievalError: An unknown ``@retrieval.*`` tag (``E_RETRIEVAL_TAG``), or an entry
             :func:`read_retrieval` would reject.
     """
+    from tricc_oo.converters.datadictionnary import split_concept_ref
+
     where = f"{source}: retrieval {code}"
     if not _CODE_RE.match(code or ""):
         raise TriccRetrievalError(f"{where}: the code must be '#' and a name (e.g. '#age_months')")
@@ -259,8 +262,7 @@ def read_retrieval_tags(code: str, tags: Dict[str, str], body: str, source: str 
             raise TriccRetrievalError(f"{where}: function {function} is not allowed in context {context}")
     reads_system = reads_code = None
     if values.get("reads"):
-        reads_system, _, reads_code = values["reads"].rpartition("|")
-        reads_system = reads_system or None
+        reads_system, reads_code = split_concept_ref(values["reads"])
     period = values.get("period") or None
     if period and context not in PERIOD_CONTEXTS:
         logger.warning(f"{where}: period ignored in context {context}")
@@ -311,6 +313,9 @@ def _library_label(project, code: str) -> Optional[str]:
 def read_project_retrievals(project) -> Dict[str, Retrieval]:
     """Every retrieval of the project, by code, with the concept read resolved.
 
+    ``reads_system`` becomes the url of the CodeSystem the concept is found in: the one named,
+    else the first one holding the code.
+
     The logic library's (``project.library_retrievals``, read by
     :func:`tricc_oo.converters.cql_library.parse_cql_library_retrievals`) and the retrieval
     dictionary's, which older projects keep (feature/20261201-logic-library-retrievals.md).
@@ -318,7 +323,7 @@ def read_project_retrievals(project) -> Dict[str, Retrieval]:
     Raises:
         TriccRetrievalError: ``E_RETRIEVAL_TWICE``, a code in the library and the dictionary.
     """
-    from tricc_oo.converters.datadictionnary import find_concept
+    from tricc_oo.converters.datadictionnary import find_concept_in_system
 
     retrievals: Dict[str, Retrieval] = {}
     for code, library_retrieval in (getattr(project, "library_retrievals", None) or {}).items():
@@ -337,10 +342,16 @@ def read_project_retrievals(project) -> Dict[str, Retrieval]:
         retrievals[retrieval.code] = retrieval
     for retrieval in retrievals.values():
         if retrieval.reads_code:
-            read = find_concept(project.code_systems, retrieval.reads_code, retrieval.reads_system)
+            code_system, read = find_concept_in_system(
+                project.code_systems, retrieval.reads_code, retrieval.reads_system
+            )
             if read is None:
-                logger.warning(f"retrieval {retrieval.code}: reads {retrieval.reads_code!r}, not a project concept")
+                where = f" in {retrieval.reads_system!r}" if retrieval.reads_system else ""
+                logger.warning(
+                    f"retrieval {retrieval.code}: reads {retrieval.reads_code!r}, not a project concept{where}"
+                )
             else:
+                retrieval.reads_system = code_system.url or retrieval.reads_system
                 retrieval.reads_data_type = _property_text(read, "dataType")
                 retrieval.reads_concept_type = _property_text(read, "conceptType")
     return retrievals

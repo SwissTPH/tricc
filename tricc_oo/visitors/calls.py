@@ -657,7 +657,7 @@ def check_project_calls(project: Any) -> None:
             ``E_PARAM_RETRIEVAL_UNKNOWN``.
     """
     from tricc_oo.converters.cql_library import FunctionError
-    from tricc_oo.converters.datadictionnary import lookup_codesystems_code
+    from tricc_oo.converters.datadictionnary import find_code_system, find_concept, lookup_codesystems_code
 
     check_project_tables(project)
     state = getattr(project, "call_state", None) or CallState(project)
@@ -673,7 +673,17 @@ def check_project_calls(project: Any) -> None:
                 "a call is always written with ()"
             )
         for param in function.params:
-            if param.fallback and param.fallback not in names and not lookup_codesystems_code(
+            if param.fallback and param.fallback_system:
+                systems = getattr(project, "code_systems", None) or {}
+                if find_concept(systems, param.fallback, param.fallback_system) is None:
+                    known = find_code_system(systems, param.fallback_system) is not None
+                    raise FunctionError(
+                        E_PARAM_FALLBACK_UNKNOWN,
+                        f"function {function.name!r}: parameter {param.name!r} falls back to "
+                        f"{param.fallback_system}|{param.fallback}, not a concept of "
+                        + ("that CodeSystem" if known else "the project (no CodeSystem has that key, url, id or name)"),
+                    )
+            elif param.fallback and param.fallback not in names and not lookup_codesystems_code(
                 getattr(project, "code_systems", None) or {}, param.fallback
             ):
                 raise FunctionError(

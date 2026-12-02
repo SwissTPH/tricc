@@ -142,14 +142,45 @@ def lookup_codesystems_code(codesystems, ref):
                 return concept
 
 
+def split_concept_ref(text):
+    """``code`` or ``system|code`` -> ``(system or None, code)``; the code follows the last ``|``.
+
+    How a logic library tag names a concept (``@param.<name>: fallback=``, ``@retrieval.reads``).
+    """
+    system, _, code = (text or "").strip().rpartition("|")
+    return (system or None), code
+
+
+def find_code_system(codesystems, system):
+    """The CodeSystem ``system`` names (its key, url, id or name), or None."""
+    for key, code_system in codesystems.items():
+        if system in (key, code_system.url, code_system.id, code_system.name):
+            return code_system
+    return None
+
+
+def find_concept_in_system(codesystems, code, system=None):
+    """``(code_system, concept)`` for ``code``; ``(None, None)`` when not found.
+
+    With ``system`` (CodeSystem key, url, id or name) only that CodeSystem is searched; without,
+    the first CodeSystem that holds the code, as :func:`lookup_codesystems_code`.
+    """
+    if system:
+        code_system = find_code_system(codesystems, system)
+        concept = next((c for c in code_system.concept or [] if c.code == code), None) if code_system else None
+        return (code_system, concept) if concept is not None else (None, None)
+    for code_system in codesystems.values():
+        for concept in code_system.concept or []:
+            if concept.code == code:
+                return code_system, concept
+    return None, None
+
+
 def find_concept(codesystems, code, system=None):
     """Concept ``code``; ``system`` (CodeSystem key, url, id or name) narrows the search."""
     if not system:
         return lookup_codesystems_code(codesystems, code)
-    for key, code_system in codesystems.items():
-        if system in (key, code_system.url, code_system.id, code_system.name):
-            return next((c for c in code_system.concept or [] if c.code == code), None)
-    return None
+    return find_concept_in_system(codesystems, code, system)[1]
 
 
 def concept_text(concept, use, language, default_language=None):

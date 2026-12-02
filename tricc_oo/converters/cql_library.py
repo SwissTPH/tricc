@@ -335,16 +335,21 @@ def function_signature(project, name) -> Optional[FunctionSignature]:
 _PARAM_TAG_KEYS = ("fallback", "retrievals")
 
 
-def parse_param_tag(value: str, function: str, param: str, source: str) -> Tuple[Optional[str], Tuple[str, ...]]:
-    """``fallback=<concept> retrievals=#a #b`` -> ``(fallback, retrievals)``.
+def parse_param_tag(
+    value: str, function: str, param: str, source: str
+) -> Tuple[Optional[str], Optional[str], Tuple[str, ...]]:
+    """``fallback=<concept> retrievals=#a #b`` -> ``(fallback, fallback_system, retrievals)``.
 
-    A ``system."code"`` fallback keeps the code (#103). The value of ``retrievals`` runs to the
+    The concept is ``code`` or ``system|code`` (the system as a CodeSystem key, url, id or name);
+    a ``system."code"`` fallback keeps the code (#103). The value of ``retrievals`` runs to the
     next ``key=``.
 
     Raises:
         FunctionError: ``E_PARAM_TAG_UNKNOWN``, a key other than ``fallback`` / ``retrievals``.
     """
-    fallback = None
+    from tricc_oo.converters.datadictionnary import split_concept_ref
+
+    fallback = fallback_system = None
     retrievals: List[str] = []
     key = None
     for token in value.replace(",", " ").split():
@@ -359,20 +364,22 @@ def parse_param_tag(value: str, function: str, param: str, source: str) -> Tuple
             if not token:
                 continue
         if key == "fallback":
-            code = token.rsplit(".", 1)[-1] if token.endswith('"') else token
-            fallback = code.strip('"')
+            if token.endswith('"'):
+                fallback, fallback_system = token.rsplit(".", 1)[-1].strip('"'), None
+            else:
+                fallback_system, fallback = split_concept_ref(token)
         elif key == "retrievals":
             retrievals.append(token)
         else:
             raise FunctionError(
                 E_PARAM_TAG_UNKNOWN, f"{source}: @param.{param} on {function!r}: {token!r} has no key (fallback=…)"
             )
-    return fallback, tuple(retrievals)
+    return fallback, fallback_system, tuple(retrievals)
 
 
 def _params_from_tags(name: str, arguments, tags: Dict[str, str], source: str) -> Tuple[CallParam, ...]:
     by_name = {a.lower(): (a, t) for a, t in arguments}
-    meta: Dict[str, Tuple[Optional[str], Tuple[str, ...]]] = {}
+    meta: Dict[str, Tuple[Optional[str], Optional[str], Tuple[str, ...]]] = {}
     for tag, value in tags.items():
         if not tag.startswith("param."):
             continue
@@ -383,9 +390,15 @@ def _params_from_tags(name: str, arguments, tags: Dict[str, str], source: str) -
                 f"{source}: @{tag} on {name!r}: no parameter {param!r} ({', '.join(a for a, _ in arguments)})",
             )
         meta[param] = parse_param_tag(value, name, param, source)
+    none: Tuple[Optional[str], Optional[str], Tuple[str, ...]] = (None, None, ())
     return tuple(
-        CallParam(name=a, type=t, fallback=meta.get(a.lower(), (None, ()))[0],
-                  retrievals=meta.get(a.lower(), (None, ()))[1])
+        CallParam(
+            name=a,
+            type=t,
+            fallback=meta.get(a.lower(), none)[0],
+            fallback_system=meta.get(a.lower(), none)[1],
+            retrievals=meta.get(a.lower(), none)[2],
+        )
         for a, t in arguments
     )
 
@@ -639,6 +652,7 @@ def _merge_param(name: str, lib: CallParam, dic: CallParam) -> CallParam:
         name=lib.name,
         type=lib.type or dic.type,
         fallback=lib.fallback or dic.fallback,
+        fallback_system=lib.fallback_system if lib.fallback else dic.fallback_system,
         retrievals=lib.retrievals or dic.retrievals,
     )
 

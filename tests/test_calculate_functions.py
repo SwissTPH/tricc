@@ -400,6 +400,22 @@ def test_param_tag_names_match_case_insensitively():
     assert signature.params[0].retrievals == ("#a", "#b")
 
 
+@pytest.mark.parametrize(
+    "value, fallback, system",
+    [
+        ("fallback=weight", "weight", None),
+        ("fallback=demo|weight", "weight", "demo"),
+        ("fallback=http://x.org/cs|weight", "weight", "http://x.org/cs"),
+        ('fallback=Demo."weight"', "weight", None),
+    ],
+)
+def test_param_tag_fallback_is_code_or_system_code(value, fallback, system):
+    text = f"/*\n@param.age: {value} retrievals=#a\n*/\ndefine function F(age Integer) returns Integer: age"
+    (signature,) = parse_cql_library_functions(text, "f.cql").values()
+    age = signature.params[0]
+    assert (age.fallback, age.fallback_system, age.retrievals) == (fallback, system, ("#a",))
+
+
 def test_dictionary_parameters_and_library_body_are_one_function(project):
     is_adult = project.function_signatures["IsAdult"]
     assert is_adult.sources == ("dictionary", "library")
@@ -473,6 +489,29 @@ def test_unknown_fallback_or_retrieval_fails(tmp_path, tag, code):
         _inline(tmp_path, ["  - {id: f, type: calculate, name: f, label: F, calculate: \"G()\"}"],
                 libraries=library)
     assert exc.value.code == code
+
+
+@pytest.mark.parametrize(
+    "system, ok",
+    [
+        ("demo", True),  # the CodeSystem id
+        ("http://example.org/fhir/CodeSystem/demo", True),  # its url
+        ("demo-calculate", False),  # a CodeSystem without that concept
+        ("nowhere", False),  # no such CodeSystem
+    ],
+)
+def test_a_system_code_fallback_is_checked_in_its_code_system(tmp_path, system, ok):
+    library = [
+        ("f.cql", f"/* @param.a: fallback={system}|weight */\ndefine function G(a Decimal) returns Decimal: a + 1")
+    ]
+    nodes = ["  - {id: f, type: calculate, name: f, label: F, calculate: \"G()\"}"]
+    if ok:
+        _inline(tmp_path, nodes, libraries=library)
+        return
+    with pytest.raises(FunctionError) as exc:
+        _inline(tmp_path, nodes, libraries=library)
+    assert exc.value.code == "E_PARAM_FALLBACK_UNKNOWN"
+    assert f"{system}|weight" in str(exc.value)
 
 
 # ---------------------------------------------------------------- binding functions (§2)

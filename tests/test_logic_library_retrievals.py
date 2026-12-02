@@ -139,6 +139,43 @@ def test_a_library_retrieval_is_read_from_its_tags():
     assert retrievals["#plain"].expressions == {"text/cql": "AgeInYears * 12"}
 
 
+@pytest.mark.parametrize(
+    "reads, system",
+    [
+        ("weight", None),  # the first CodeSystem that holds it
+        ("demo|weight", "demo"),  # the CodeSystem id
+        ("http://example.org/fhir/CodeSystem/demo|weight", None),
+    ],
+)
+def test_reads_resolves_to_the_url_of_its_code_system(reads, system):
+    project = _project(ORIGINAL)
+    project.library_retrievals = parse_cql_library_retrievals(
+        f'/*\n@retrieval.context: history\n@retrieval.function: Latest\n@retrieval.reads: {reads}\n*/\n'
+        'define "#w": null\n',
+        "logic.cql",
+    )
+    assert project.library_retrievals["#w"].reads_system == (system or reads.rpartition("|")[0] or None)
+    read = read_project_retrievals(project)["#w"]
+    assert (read.reads_code, read.reads_system, read.reads_data_type) == (
+        "weight",
+        "http://example.org/fhir/CodeSystem/demo",
+        "decimal",
+    )
+
+
+def test_reads_in_a_code_system_without_the_concept_is_not_resolved(caplog):
+    project = _project(ORIGINAL)
+    project.library_retrievals = parse_cql_library_retrievals(
+        '/*\n@retrieval.context: history\n@retrieval.function: Latest\n@retrieval.reads: demo-calculate|weight\n*/\n'
+        'define "#w": null\n',
+        "logic.cql",
+    )
+    with caplog.at_level(logging.WARNING):
+        read = read_project_retrievals(project)["#w"]
+    assert read.reads_data_type is None
+    assert "not a project concept in 'demo-calculate'" in caplog.text
+
+
 def test_a_retrieval_is_not_a_library_calculate():
     assert parse_cql_library(LIBRARY, "logic.cql") == [("AdultAge", "18")]
 
