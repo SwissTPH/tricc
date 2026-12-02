@@ -190,9 +190,6 @@ def get_output_strategy(name_or_cls: Union[str, Type]) -> Type:
     if name_or_cls in OUTPUT_STRATEGIES:
         return OUTPUT_STRATEGIES[name_or_cls]
 
-    if name_or_cls in OUTPUT_STRATEGIES:
-        return OUTPUT_STRATEGIES[name_or_cls]
-
     available = sorted(set(OUTPUT_STRATEGIES.keys()))
     raise ValueError(
         f"Unknown output strategy '{name_or_cls}'. "
