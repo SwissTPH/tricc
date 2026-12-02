@@ -127,15 +127,24 @@ interventions:
   - `@param.<name>: fallback=<concept> retrievals=#code …`, one per parameter: where a
     left-out argument comes from (the fallback concept, else an earlier call's argument,
     else the first listed retrieval). An unknown parameter or key is `E_PARAM_TAG_UNKNOWN`.
+    The concept is `code` or `system|code` (the system as a CodeSystem key, url, id or name),
+    as in every tag that names a concept.
   - Only `@retrieve: false` marks a value that depends only on its arguments, so it can
     be folded as a constant. Without the tag (or with `@retrieve: true`) the function is
     assumed to read recorded data and is never folded.
   - Names match case-insensitively; `zscore` / `izscore` are `decimal` unless declared.
+
+  A `define "#code"` is a **retrieval**, not a calculate: its `@retrieval.context`,
+  `@retrieval.function`, `@retrieval.reads` (`code` or `system|code`), `@retrieval.period`,
+  `@retrieval.cql` and `@retrieval.xlsform` tags say what it reads (`docs/tricc-elements.md`
+  "Retrievals in a CQL library"). A code defined twice, or also in the retrieval dictionary,
+  is `E_RETRIEVAL_TWICE`; an unknown tag or context `E_RETRIEVAL_TAG`.
 - **`retrieve_code_system`** names the retrieval dictionary (CodeSystem url, id or
   name): data read before the consultation, referenced in expressions as `"#name"`.
   A CodeSystem tagged `meta.tag` `http://tricc.org/fhir/CodeSystem/codesystem-role|retrieve`
-  wins over it; without either, one named `<default>-retrieve` is used. Only the
-  retrievals an intervention uses are exported; an unknown `"#code"` stops the build.
+  wins over it; without either, one named `<default>-retrieve` is used. Retrievals may also
+  be written in a library (above); DrawTRICC writes new ones there. Only the retrievals an
+  intervention uses are exported; an unknown `"#code"` stops the build.
   See `feature/20261109-project-retrievals.md`.
 - **Image caps** apply when extracting pictures from draw.io (`0` / omitted = no cap).
   A single image object may set `max_width` / `max_height` (Edit Data) to override

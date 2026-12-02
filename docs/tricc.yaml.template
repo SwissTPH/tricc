@@ -51,8 +51,10 @@ parameters:
 # activity (draw.io or YAML) can reference by name, as if it were drawn free-floating
 # on the main page. library / using / include / context lines are ignored; names must be
 # plain identifiers. A function with a body is a calculate function, called F(…) with
-# named parameters (@param.<name>: fallback=<concept> retrievals=#code; see
-# docs/tricc-elements.md "Calculate functions"). An `external`
+# named parameters (@param.<name>: fallback=<concept> retrievals=#code, the concept as code or
+# system|code; see docs/tricc-elements.md "Calculate functions"). A define "#code" with
+# @retrieval.* tags is a retrieval (docs/tricc-elements.md "Retrievals in a CQL library").
+# An `external`
 # function declares the FHIR type of a function called as written; CQL documentation
 # tags before it add data (only @retrieve: false = depends on its arguments alone, foldable
 # as a constant; without it the function is assumed to read recorded data), e.g.
@@ -80,6 +82,7 @@ parameters:
 # Retrieval dictionary (CodeSystem url, id or name): data read before the consultation,
 # referenced in expressions as "#name" (e.g. "#age_months" < 2). A CodeSystem tagged
 # codesystem-role|retrieve wins; else <default>-retrieve. feature/20261109-project-retrievals.md
+# Retrievals can also be written in a library as define "#code" (see libraries above).
 # retrieve_code_system: http://example.org/fhir/CodeSystem/demo-retrieve
 # Output capability statements loaded in the project (copies under capabilities/); the active
 # ones are checked when the project loads (docs/expression-languages.md).
