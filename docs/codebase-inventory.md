@@ -45,7 +45,7 @@ it). What changed afterwards:
 
 `pytest tests/ --cov=tricc_oo`: **1893 passed, 146 skipped**, total coverage **64%** (34988 statements,
 12690 missed). The ANTLR-generated parsers (`converters/cql`, `converters/feel`, `converters/xlsform/g4`)
-account for 13942 statements at 41%; excluding them the hand-written code is at 83%.
+account for 13942 statements at 41%; excluding them the hand-written code is at 79%.
 
 | Package | Statements | Missed | Cover |
 | --- | ---: | ---: | ---: |
