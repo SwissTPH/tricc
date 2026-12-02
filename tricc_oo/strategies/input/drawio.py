@@ -13,6 +13,7 @@ from tricc_oo.converters.xml_to_tricc import (
 )
 from tricc_oo.visitors.tricc import (
     load_calculate,
+    set_expression_simplification,
     set_prev_next_node,
     replace_node,
     stashed_node_func,
@@ -76,6 +77,7 @@ class DrawioStrategy(BaseInputStrategy):
         # save the node that are processed dict[id, node]
 
         # add save nodes and merge nodes
+        set_expression_simplification(project.simplify_expressions)
         stashed_node_func(
             start_page.root,
             load_calculate,

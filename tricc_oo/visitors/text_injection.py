@@ -18,7 +18,7 @@ from tricc_oo.models.base import (
     TriccOperation,
     TriccOperator,
     TriccReference,
-    TriccStatic,
+    TriccNull, TriccStatic,
 )
 from tricc_oo.text import from_plain, from_text, simplify
 from tricc_oo.text.parse import INTERP_RE, empty_doc, paragraph, text_node, interp_node, normalize
@@ -106,7 +106,7 @@ def apply_display_text_injections(node: TriccNodeBaseModel, clean_fn=None) -> No
 
 def _default_injection_name(value: Any) -> str:
     """Fallback name extractor when no export callback is provided."""
-    if isinstance(value, (TriccReference, TriccStatic)):
+    if isinstance(value, (TriccReference, TriccStatic, TriccNull)):
         return str(value.value)
     export_name = getattr(value, "export_name", None)
     if export_name:

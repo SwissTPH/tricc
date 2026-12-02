@@ -9,7 +9,7 @@ from tricc_oo.models.base import (
     TriccOperation,
     TriccOperator,
     TriccReference,
-    TriccStatic,
+    TriccNull, TriccStatic,
 )
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
 from tricc_oo.strategies.output.xls_form import XLSFormStrategy
@@ -53,7 +53,7 @@ class XLSFormCDSSStrategy(XLSFormStrategy):
     def _is_this_marker(value):
         if isinstance(value, str):
             return value == "$this"
-        if isinstance(value, (TriccStatic, TriccReference)):
+        if isinstance(value, (TriccStatic, TriccReference, TriccNull)):
             return getattr(value, "value", None) == "$this"
         return False
     def _coalesce_operand_is_this(self, value):
@@ -113,7 +113,7 @@ class XLSFormCDSSStrategy(XLSFormStrategy):
         new_trigger = ", ".join(trigger_tokens)
         existing = getattr(node, "trigger", None)
         if existing:
-            if isinstance(existing, (TriccOperation, TriccStatic, TriccReference)):
+            if isinstance(existing, (TriccOperation, TriccStatic, TriccReference, TriccNull)):
                 existing_str = self.get_tricc_operation_expression(existing)
             else:
                 existing_str = str(existing)

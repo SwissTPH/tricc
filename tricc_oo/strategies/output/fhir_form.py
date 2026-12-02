@@ -132,6 +132,7 @@ from tricc_oo.models.base import (
     TriccOperation,
     TriccOperator,
     TriccReference,
+    TriccNull,
     TriccStatic,
     get_repeat,
 )
@@ -2866,6 +2867,8 @@ class FHIRStrategy(BaseOutPutStrategy):
     def get_tricc_operation_operand(self, r):
         if isinstance(r, TriccOperation):
             return self.get_tricc_operation_expression(r)
+        elif isinstance(r, TriccNull):
+            return "null"
         elif isinstance(r, TriccReference):
             if isinstance(r.value, str):
                 return get_observation_cql_accessor(r.value, 1)
@@ -3291,6 +3294,8 @@ class FHIRStrategy(BaseOutPutStrategy):
     def get_tricc_operation_operand_fhirpath(self, r):
         if isinstance(r, TriccOperation):
             return self.get_tricc_operation_expression_fhirpath(r)
+        elif isinstance(r, TriccNull):
+            return "{}"
         elif isinstance(r, TriccReference):
             node = self._resolve_reference_node(r)
             if node is not None and not self._is_answerable_item(node):

@@ -17,7 +17,7 @@ from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.models.base import (
     not_clean, TriccOperation,
-    TriccStatic, TriccReference
+    TriccNull, TriccStatic, TriccReference
 )
 from tricc_oo.models.tricc import (
     TriccNodeSelectOption,
@@ -40,6 +40,8 @@ UUID_NAMESPACE = uuid.UUID('87654321-4321-8765-cba9-fed098765432')
 
 class DHIS2Strategy(BaseOutPutStrategy):
     processes = ["main"]
+    # program rule expressions have no null literal: null is written false
+    null_values = False
     project = None
     output_path = None
 
@@ -72,7 +74,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
             ret = self.get_option_value(r.name)
         elif isinstance(r, str):
             ret = self.get_option_value(r)
-        elif isinstance(r, (TriccStatic, TriccReference)):
+        elif isinstance(r, (TriccStatic, TriccReference, TriccNull)):
             if isinstance(r.value, str):
                 ret = self.get_option_value(r.value)
             elif isinstance(r.value, bool):
@@ -116,6 +118,9 @@ class DHIS2Strategy(BaseOutPutStrategy):
         return self.concept_map.get(option_name, option_name)
 
     def get_tricc_operation_expression(self, operation):
+        return self.serialize_simplified(operation, self._tricc_operation_expression)
+
+    def _tricc_operation_expression(self, operation):
         ref_expressions = []
         original_references = []
         if not hasattr(operation, "reference"):
@@ -313,7 +318,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
                             option_name = self.get_export_name(option)
                             if isinstance(option_name, str):
                                 option_name = option_name.replace('\u00a0', ' ').strip()
-                            elif isinstance(option_name, (TriccStatic, TriccReference)):
+                            elif isinstance(option_name, (TriccStatic, TriccReference, TriccNull)):
                                 option_name = str(option_name.value)
                             # Create separate option entityif
                             option_def = {
@@ -481,7 +486,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
 
         if not relevance:
             relevance_expression = ""
-        elif isinstance(relevance_expression, (TriccOperation, TriccReference, TriccStatic)):
+        elif isinstance(relevance_expression, (TriccOperation, TriccReference, TriccStatic, TriccNull)):
             relevance_expression = self.get_tricc_operation_expression(relevance_expression)
 
         # Create section
@@ -715,6 +720,9 @@ class DHIS2Strategy(BaseOutPutStrategy):
     def get_tricc_operation_operand(self, r):
         if isinstance(r, TriccOperation):
             return self.get_tricc_operation_expression(r)
+        elif isinstance(r, TriccNull):
+            # program rule expressions have no null literal: an unknown test is false
+            return "false"
         elif isinstance(r, TriccReference):
             # Use variable name from concept_map
             node_id = self.concept_map.get(r.value.name, self.get_export_name(r.value))

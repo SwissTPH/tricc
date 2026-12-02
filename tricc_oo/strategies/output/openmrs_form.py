@@ -16,7 +16,7 @@ from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.models.base import (
     not_clean, TriccOperation,
-    TriccStatic, TriccReference
+    TriccNull, TriccStatic, TriccReference
 )
 from tricc_oo.models.tricc import (
     TriccNodeSelectOption,
@@ -75,7 +75,7 @@ class OpenMRSStrategy(BaseOutPutStrategy):
             return self.get_option_value(r.name)
         elif isinstance(r, str):
             return self.get_option_value(r)
-        elif isinstance(r, (TriccStatic, TriccReference)):
+        elif isinstance(r, (TriccStatic, TriccReference, TriccNull)):
             if isinstance(r.value, str):
                 return self.get_option_value(r.value)
             elif isinstance(r.value, bool):
@@ -386,6 +386,8 @@ class OpenMRSStrategy(BaseOutPutStrategy):
     def get_tricc_operation_operand(self, r):
         if isinstance(r, TriccOperation):
             return self.get_tricc_operation_expression(r)
+        elif isinstance(r, TriccNull):
+            return "null"
         elif isinstance(r, TriccReference):
             return self.get_export_name(r.value)
         elif isinstance(r, TriccStatic):

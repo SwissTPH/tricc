@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, List, Optional, Sequence, Tuple, Type
 
-from tricc_oo.models.base import TriccOperation, TriccOperator, TriccReference
+from tricc_oo.models.base import TriccNull, TriccOperation, TriccOperator, TriccReference
 
 E_CALL_ARG_UNKNOWN = "E_CALL_ARG_UNKNOWN"
 E_CALL_ARG_TWICE = "E_CALL_ARG_TWICE"
@@ -160,12 +160,12 @@ def bind_arguments(
         )
     values: List[Any] = [MISSING] * len(params)
     for i, value in enumerate(positional):
-        values[i] = NULL if value is None else value
+        values[i] = NULL if value is None or isinstance(value, TriccNull) else value
     for code, key, value in named:
         at = _index(params, key)
         if at is None:
             raise error(code, f"{call}: {owner or call} has no parameter {key!r}.")
         if values[at] is not MISSING:
             raise error(E_CALL_ARG_TWICE, f"{call}: parameter {key!r}{where} is given twice.")
-        values[at] = NULL if value is None else value
+        values[at] = NULL if value is None or isinstance(value, TriccNull) else value
     return values

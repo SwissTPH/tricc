@@ -46,6 +46,11 @@ def bracket_arithmetic(ref_expressions, original_references=None):
 
 class BaseOutPutStrategy(abc.ABC):
     processes = ["main"]
+    # the output language has a null (FHIRPath, CQL, JavaScript). False: every test is true or
+    # false and null is written false, so expressions are simplified again at serialization
+    # with that logic (fix/20261202-simplify-operations.md)
+    null_values = True
+    _serializing = False
     project = None
     output_path = None
     # list of supported processes for the strategy,
@@ -54,6 +59,29 @@ class BaseOutPutStrategy(abc.ABC):
     def __init__(self, project, output_path):
         self.output_path = output_path
         self.project = project
+
+    def simplify_for_output(self, expression):
+        """``expression`` simplified for a language without null (``null_values`` False)."""
+        if self.null_values or not getattr(self.project, "simplify_expressions", True):
+            return expression
+        from tricc_oo.models.simplify import simplify_operation
+
+        return simplify_operation(expression, null_values=False)
+
+    def serialize_simplified(self, operation, serialize):
+        """``serialize(operation)`` after ``simplify_for_output``, once per expression: the
+        recursive calls on its sub-expressions are not simplified again."""
+        if self._serializing:
+            return serialize(operation)
+        self._serializing = True
+        try:
+            simplified = self.simplify_for_output(operation)
+            result = serialize(simplified)
+        finally:
+            self._serializing = False
+        if simplified is not operation and result is not None and not isinstance(result, str):
+            result = str(result)  # folded to a literal: written as the operation would be
+        return result
 
     def get_tricc_operation_expression(self, operation):
         raise NotImplementedError("get_tricc_operation_expression not implemented")

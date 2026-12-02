@@ -46,7 +46,14 @@ from tricc_oo.converters.decision_table import (
     expand_decision_tables,
     iter_activity_nodes,
 )
-from tricc_oo.models.base import TriccNodeBaseModel, TriccOperation, TriccOperator, TriccReference, TriccStatic
+from tricc_oo.models.base import (
+    TriccNodeBaseModel,
+    TriccNull,
+    TriccOperation,
+    TriccOperator,
+    TriccReference,
+    TriccStatic,
+)
 
 logger = logging.getLogger("default")
 
@@ -126,7 +133,7 @@ def as_written(value: Any) -> Any:
     """A copy of an argument with nodes back to references by name (what the author wrote)."""
     if isinstance(value, TriccOperation):
         return value.copy()
-    if isinstance(value, (TriccReference, TriccStatic)):
+    if isinstance(value, (TriccReference, TriccStatic, TriccNull)):
         return value.copy()
     if isinstance(value, TriccNodeBaseModel) and getattr(value, "name", None):
         return TriccReference(value.name)

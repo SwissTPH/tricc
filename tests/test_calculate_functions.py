@@ -25,7 +25,7 @@ from tricc_oo.converters.call_binding import (
     split_named,
 )
 from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
-from tricc_oo.models.base import TriccOperation, TriccOperator, TriccReference, TriccStatic
+from tricc_oo.models.base import TriccNull, TriccOperation, TriccOperator, TriccReference, TriccStatic
 from tricc_oo.models.calculate import TriccNodeRetrieval
 from tricc_oo.models.decision_table import read_table, encode_table
 from tricc_oo.models.project_config import TriccProjectConfig
@@ -87,7 +87,7 @@ def test_split_named_reads_the_trailing_tuple():
     op = transform_cql_to_operation("F(1, Tuple{ b: \"x\", c: null })")
     positional, named = split_named(op.reference[1:])
     assert positional == [TriccStatic(value=1)]
-    assert named == [("b", TriccReference("x")), ("c", None)]
+    assert named == [("b", TriccReference("x")), ("c", TriccNull())]
 
 
 def test_bind_arguments_passed_null_and_missing():

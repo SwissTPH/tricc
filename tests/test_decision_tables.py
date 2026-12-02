@@ -25,7 +25,7 @@ from tests.helpers import load_yaml_project
 from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
 from tricc_oo.converters.decision_table import expand_decision_tables
 from tricc_oo.converters.lang import load_lang_json
-from tricc_oo.models.base import TriccOperator, TriccReference, TriccStatic
+from tricc_oo.models.base import TriccNull, TriccOperator, TriccReference, TriccStatic
 from tricc_oo.models.decision_table import (
     DecisionTable,
     DecisionTableError,
@@ -174,7 +174,7 @@ def test_tuple_is_a_named_argument_map():
     op = transform_cql_to_operation("DMN('diazepam', Tuple{ weight: null, \"age\": \"a\" })")
     tup = op.reference[-1]
     assert tup.operator == TriccOperator.TUPLE
-    assert tup.reference == [TriccStatic(value="weight"), None, TriccStatic(value="age"), TriccReference("a")]
+    assert tup.reference == [TriccStatic(value="weight"), TriccNull(), TriccStatic(value="age"), TriccReference("a")]
 
 
 # ---------------------------------------------------------------- binding

@@ -532,7 +532,7 @@ def retrieve_reference(args: List[Any]):
     the project when the retrievals are built (``implied_retrieval``).
 
     Args:
-        args: The parsed arguments (``TriccStatic``; ``None`` for ``null``).
+        args: The parsed arguments (``TriccStatic``; ``TriccNull`` or ``None`` for ``null``).
 
     Returns:
         A ``TriccReference`` to ``#code`` / ``#concept@window[.field]``.
@@ -542,13 +542,13 @@ def retrieve_reference(args: List[Any]):
             ``E_RETRIEVAL_IMPLIED_PERIOD`` (a window that is not a duration),
             ``E_RETRIEVAL_READ_UNSUPPORTED`` (an unknown field).
     """
-    from tricc_oo.models.base import TriccReference, TriccStatic
+    from tricc_oo.models.base import TriccNull, TriccReference, TriccStatic
 
     if not 1 <= len(args) <= 3:
         raise TriccRetrievalError(f"{RETRIEVE_FUNCTION} takes 1 to 3 arguments, got {len(args)}", E_RETRIEVAL_STATIC)
     values = []
     for position, arg in enumerate(args):
-        if arg is None and position == 1:
+        if (arg is None or isinstance(arg, TriccNull)) and position == 1:
             values.append(None)
         elif isinstance(arg, TriccStatic) and isinstance(arg.value, str) and arg.value.strip():
             values.append(arg.value.strip())

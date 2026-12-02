@@ -74,6 +74,11 @@ parameters:
 # being written inline (0: always the instance). See feature/20261123-dmn-instance-lookup.md.
 # decision_table_max_inline_rows: 10
 
+# Simplify relevance and calculations before export: redundant terms, common factors,
+# bounds on one value, constants. false writes them as built.
+# See fix/20261202-simplify-operations.md.
+# simplify_expressions: true
+
 # Other names for the table functions: the call's arguments go to table inputs by name,
 # `table` marks the table name. DrugDosage(table, age, weight) is built in.
 # aliases:
