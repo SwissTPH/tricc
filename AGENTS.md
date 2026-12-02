@@ -294,6 +294,8 @@ behaviour, update that spec and the docs — not this file.
 - `docs/troubleshooting.md` - Common issues and solutions
 - `docs/desing/FHIRcore.md` - Detailed spec for the FHIR / OpenSRP output strategy (including CQL architecture)
 - `docs/open-srp-export.md` - User-facing guide for OpenSRP/FHIR-Core export
+- `docs/codebase-summary.md` - Architecture, layers, data flow, extension points, known debt (checkable against the code)
+- `docs/codebase-inventory.md` - Per-file inventory: kind, pattern, dependencies, coverage, smells
 - `docs/planning/` - Implementation plans (e.g. FHIR remediation plan)
 
 ## Common Workflows

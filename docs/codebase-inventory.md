@@ -5,6 +5,42 @@ Per-module classification of `tricc_oo/` produced by the code-quality pass on br
 `scripts/`, `docs/`, `feature/` and `fix/`; name-dispatched methods (`tricc_operation_*`, ANTLR `visit*`)
 are not dead. See [codebase-summary.md](codebase-summary.md) for the architecture overview.
 
+## State after the pass
+
+The per-file entries below describe the code **at the start of the pass** (line numbers refer to
+it). What changed afterwards:
+
+- Removed (commits `Refactor: :fire:`): `converters/xpath_to_cql.py` (raised `NameError` on
+  import), `serializers/planuml.py`, `simplify_with_sympy` with its 4 helpers, `simple_and_join`,
+  `XLSFormCDSSStrategy.add_tab_breaks_choice`, the duplicate `get_max_version` /
+  `get_max_named_version`, and about 25 other unreferenced functions and methods; unused imports in
+  11 modules; the `sympy` and `babel` dependencies.
+- Corrections to the entries below, found while writing the summary: the `models/` imports from
+  `converters/` are two leaf helper modules (`converters/utils`, `converters/duration`), and the
+  other upward imports are function-local, so "layering inverted" is milder than written; the four
+  ANTLR error listeners are not duplicates (two collect, one raises, they return different shapes),
+  so they were left alone; `converters/xlsform/g4` is kept (a grammar with no importer now);
+  `DHIS2Strategy` and `SpiceStrategy` are not registered; `remove_dots` / `chf_clean_name` in
+  `visitors/xform_pd.py` are not dead (`chf_clean_name` is used by `get_tasksstrings`).
+- Coverage after: **1984 passed, 146 skipped**; total 65% (34337 statements, 11872 missed);
+  hand-written code 82%. Packages after (statements / missed / cover): see the report table below.
+
+| Package | Before | After |
+| --- | ---: | ---: |
+| GENERATED(antlr) | 41% (13942 st.) | 42% (13942 st.) |
+| __init__.py | 100% (1 st.) | 100% (1 st.) |
+| cli.py | 46% (46 st.) | 98% (46 st.) |
+| runner.py | 73% (216 st.) | 73% (216 st.) |
+| tricc_oo/converters | 82% (5165 st.) | 86% (4940 st.) |
+| tricc_oo/data | 94% (84 st.) | 94% (84 st.) |
+| tricc_oo/models | 79% (3000 st.) | 89% (2661 st.) |
+| tricc_oo/parsers | 79% (73 st.) | 84% (67 st.) |
+| tricc_oo/serializers | 81% (675 st.) | 84% (671 st.) |
+| tricc_oo/strategies | 76% (7440 st.) | 77% (7416 st.) |
+| tricc_oo/text | 94% (728 st.) | 94% (728 st.) |
+| tricc_oo/tools | 83% (121 st.) | 83% (121 st.) |
+| tricc_oo/visitors | 74% (3497 st.) | 77% (3444 st.) |
+
 ## Baseline (before the pass)
 
 `pytest tests/ --cov=tricc_oo`: **1893 passed, 146 skipped**, total coverage **64%** (34988 statements,
