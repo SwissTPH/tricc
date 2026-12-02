@@ -143,13 +143,10 @@ def get_input_strategy(name_or_cls: Union[str, Type]) -> Type:
             f"got {type(name_or_cls)}"
         )
 
-    # Try exact registered name first
+    # Registered names and class names (``setdefault(cls.__name__, cls)`` at registration)
     if name_or_cls in INPUT_STRATEGIES:
         return INPUT_STRATEGIES[name_or_cls]
 
-    # Fallback: try class name (for convenience when people use the Python class name)
-    if name_or_cls in INPUT_STRATEGIES:
-        return INPUT_STRATEGIES[name_or_cls]
 
     available = sorted(set(INPUT_STRATEGIES.keys()))
     raise ValueError(
