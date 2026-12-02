@@ -1,7 +1,6 @@
 import html2text
 import logging
 import base64
-import os
 import re
 import warnings
 from types import SimpleNamespace
@@ -38,7 +37,6 @@ from tricc_oo.models.calculate import (
 from tricc_oo.models.tricc import (
     TriccNodeCalculateBase,
     TriccNodeMainStart,
-    TriccNodeActivity,
     TriccSegment,
     node_container_for_root,
     TriccGroup,
@@ -49,7 +47,6 @@ from tricc_oo.models.tricc import (
     TriccNodeSelectNotAvailable,
     TriccNodeSelectOption,
     TriccNodeDisplayModel,
-    TriccNodeMoreInfo,
     TriccNodeText,
     TriccNodeDecimal,
     TriccNodeInteger,
@@ -76,8 +73,8 @@ from tricc_oo.parsers.xml import (
 )
 from tricc_oo.visitors.tricc import (
     get_select_yes_no_options,
-    set_prev_next_node,  inject_node_before,
-    merge_node, remove_prev_next, get_activity_wait, get_count_terms_details,
+    set_prev_next_node,  merge_node,
+    remove_prev_next, get_activity_wait, get_count_terms_details,
 )
 from tricc_oo.converters.datadictionnary import add_concept, add_concept_texts
 

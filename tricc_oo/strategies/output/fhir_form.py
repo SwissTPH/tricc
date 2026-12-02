@@ -16,7 +16,6 @@ This is the reusable FHIR base layer. openSRP/fhircore-specific resources
 
 from __future__ import annotations
 
-import base64
 import copy
 import datetime
 import json
@@ -24,7 +23,6 @@ import logging
 import os
 import re
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from tricc_oo.converters.fhir.concept_mapper import get_fhir_resource
@@ -94,7 +92,6 @@ from tricc_oo.converters.fhir.questionnaire_item_mapper import (
     build_required_expression,
     build_hidden_extension,
     build_initial_expression,
-    build_initial_expression_cql,
     build_calculated_expression_fhirpath,
     build_item_answer_media_extension,
     build_item_control_display_item,
@@ -145,7 +142,6 @@ from tricc_oo.models.tricc import (
     TriccNodeSelect,
     TriccNodeSelectOption,
     TriccNodeSelectYesNo,
-    TriccNodeDisplayModel,
     TriccNodeTrigger,
 )
 from tricc_oo.models.calculate import TriccNodeDisplayCalculateBase, TriccNodePopulate
@@ -3031,7 +3027,6 @@ class FHIRStrategy(BaseOutPutStrategy):
         if not self.cql_defines:
             return
 
-        import base64
 
         form_id = self.resolve_form_id()
         fhir_form = self.fhir_form_id

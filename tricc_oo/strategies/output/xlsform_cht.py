@@ -5,7 +5,6 @@ import os
 import shutil
 import subprocess
 import tempfile
-import zipfile
 from typing import Optional
 import pandas as pd
 

@@ -1,5 +1,4 @@
 import logging
-import os
 
 from tricc_oo.visitors.calls import CallState, check_project_calls
 from tricc_oo.converters.xml_to_tricc import (
@@ -23,7 +22,6 @@ from tricc_oo.visitors.tricc import (
 from tricc_oo.visitors.utils import PROCESSES
 
 from tricc_oo.models import (
-    TriccIntervention,
     OrderedSet,
     TriccNodeActivity,
     TriccNodeBlock,

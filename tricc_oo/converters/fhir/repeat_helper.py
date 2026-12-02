@@ -7,7 +7,7 @@ Questionnaire items when repeat != 1 (default slot).
 
 from __future__ import annotations
 
-from typing import Optional, Union
+from typing import Optional
 
 from tricc_oo.models.base import get_repeat
 

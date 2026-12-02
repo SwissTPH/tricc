@@ -60,7 +60,7 @@ from tricc_oo.visitors.utils import PROCESSES
 from tricc_oo.visitors.calls import CallState, instantiate_if_pending
 from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
 from tricc_oo.converters.datadictionnary import lookup_codesystems_code
-from tricc_oo.converters.tricc_to_xls_form import get_list_names, get_export_name
+from tricc_oo.converters.tricc_to_xls_form import get_list_names
 from tricc_oo.models.simplify import clear_simplify_cache, cost, simplify_operation
 
 logger = logging.getLogger("default")

@@ -11,19 +11,17 @@ import pandas as pd
 from pyxform import create_survey_from_xls
 
 from tricc_oo.visitors.calls import inline_function_call
-from tricc_oo.converters.utils import clean_name, xpath_literal
+from tricc_oo.converters.utils import xpath_literal
 from tricc_oo.models.base import (
     TriccOperator,
-    TriccOperation, TriccNull, TriccStatic, TriccReference,
+    TriccOperation, TriccNull, TriccStatic, TriccReference
 )
 from tricc_oo.models.ordered_set import OrderedSet
 from tricc_oo.models.calculate import (
-    TriccNodeEnd,
     TriccNodeDisplayCalculateBase,
     TriccNodeActivityStart,
 )
 from tricc_oo.models.tricc import (
-    TriccNodeCalculateBase,
     TriccNodeBaseModel,
     TriccNodeSelectOption,
     TriccNodeSelect,
@@ -40,10 +38,6 @@ from tricc_oo.models.lang import SingletonLangClass
 from tricc_oo.visitors.tricc import (
     check_stashed_loop,
     walktrhough_tricc_node_processed_stached,
-    is_ready_to_process,
-    process_reference,
-    get_node_expressions,
-    set_last_version_false,
     generate_calculate,
     generate_base,
 )
