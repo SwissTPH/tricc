@@ -11,7 +11,7 @@ from tricc_oo.text.model import TriccText
 from tricc_oo.converters.utils import generate_id
 from tricc_oo.models.base import (
     TriccBaseModel, TriccNodeType, TriccGroup, get_repeat, get_repeat_authored,
-    TriccOperator, TriccOperation, TriccStatic, TriccReference, not_clean,
+    TriccOperator, TriccOperation, TriccNull, TriccStatic, TriccReference, not_clean,
     and_join, or_join, clean_or_list, nand_join, TriccEdge,
     expression_structural_key, clear_operation_join_cache,
 )
@@ -61,9 +61,12 @@ from tricc_oo.visitors.calls import CallState, instantiate_if_pending
 from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
 from tricc_oo.converters.datadictionnary import lookup_codesystems_code
 from tricc_oo.converters.tricc_to_xls_form import get_list_names, get_export_name
+from tricc_oo.models.simplify import clear_simplify_cache, cost, simplify_operation
 
 logger = logging.getLogger("default")
 ONE_QUESTION_AT_A_TIME = False
+# tricc.yaml simplify_expressions (fix/20261202-simplify-operations.md), set for each walk
+SIMPLIFY_EXPRESSIONS = True
 NO_LABEL = "__NO_LABEL__"
 # Track the last group that was reordered to avoid unnecessary reordering
 _last_reordered_group = None
@@ -225,9 +228,10 @@ def get_node_expressions(node, processed_nodes, process=None):
             process=process,
             pass_skipped=pass_skipped,
         )
+        expression = simplify_expression(expression)
     if (
         issubclass(node.__class__, TriccNodeCalculateBase)
-        and not isinstance(expression, (TriccStatic, TriccReference, TriccOperation))
+        and not isinstance(expression, (TriccStatic, TriccReference, TriccOperation, TriccNull))
         and str(expression) != ""
         and not isinstance(node, (TriccNodeWait, TriccNodeActivityEnd, TriccNodeActivityStart, TriccNodeEnd))
     ):
@@ -1055,7 +1059,7 @@ def process_reference(
             return False
         elif modified_expression and replace_reference:
             node.reference = list(modified_expression.get_references())
-            node.expression_reference = modified_expression
+            node.expression_reference = simplify_expression(modified_expression)
 
     elif getattr(node, "reference", None):
         reference = node.reference
@@ -1082,7 +1086,7 @@ def process_reference(
             elif modified_expression:
                 node.reference = list(modified_expression.get_references())
                 if not isinstance(node, TriccNodeWait):
-                    node.expression_reference = modified_expression
+                    node.expression_reference = simplify_expression(modified_expression)
         elif isinstance(node.reference, (TriccOperation, TriccReference)):
             modified_expression = process_operation_reference(
                 node.reference,
@@ -1099,7 +1103,7 @@ def process_reference(
                 return False
             elif modified_expression and replace_reference:
                 node.reference = list(modified_expression.get_references())
-                node.expression_reference = modified_expression
+                node.expression_reference = simplify_expression(modified_expression)
 
     if isinstance(getattr(node, "relevance", None), (TriccOperation, TriccReference)):
         modified_expression = process_operation_reference(
@@ -1116,7 +1120,7 @@ def process_reference(
         if modified_expression is False:
             return False
         elif modified_expression and replace_reference:
-            node.relevance = modified_expression
+            node.relevance = simplify_expression(modified_expression)
 
     if isinstance(getattr(node, "trigger", None), (TriccOperation, TriccReference)):
         modified_expression = process_operation_reference(
@@ -1133,7 +1137,7 @@ def process_reference(
         if modified_expression is False:
             return False
         elif modified_expression and replace_reference:
-            node.trigger = modified_expression
+            node.trigger = simplify_expression(modified_expression)
     if isinstance(getattr(node, "constraint", None), (TriccOperation, TriccReference)):
         modified_expression = process_operation_reference(
             node.constraint,
@@ -1149,7 +1153,7 @@ def process_reference(
         if modified_expression is False:
             return False
         elif modified_expression and replace_reference:
-            node.constraint = modified_expression
+            node.constraint = simplify_expression(modified_expression)
 
     if isinstance(getattr(node, "default", None), (TriccOperation, TriccReference)):
         modified_expression = process_operation_reference(
@@ -1166,7 +1170,7 @@ def process_reference(
         if modified_expression is False:
             return False
         elif modified_expression and replace_reference:
-            node.relevance = modified_expression
+            node.relevance = simplify_expression(modified_expression)
 
     if isinstance(getattr(node, "expression", None), (TriccOperation, TriccReference)):
         modified_expression = process_operation_reference(
@@ -1183,7 +1187,7 @@ def process_reference(
         if modified_expression is False:
             return False
         elif modified_expression and replace_reference:
-            node.expression = modified_expression
+            node.expression = simplify_expression(modified_expression)
 
     if isinstance(getattr(node, "applicability", None), (TriccOperation, TriccReference)):
         modified_expression = process_operation_reference(
@@ -1200,7 +1204,7 @@ def process_reference(
         if modified_expression is False:
             return False
         elif modified_expression and replace_reference:
-            node.applicability = modified_expression
+            node.applicability = simplify_expression(modified_expression)
 
     # Display-model only: resolve ${REF} injection ops already parsed at input load
     if isinstance(node, TriccNodeDisplayModel):
@@ -2055,6 +2059,10 @@ def get_data_for_log(node):
 
 def stashed_node_func(node, callback, recursive=False, **kwargs):
     clear_expression_walk_caches()
+    # an output walk: the callback is a method of the strategy (generate_relevance, …)
+    project = getattr(getattr(callback, "__self__", None), "project", None)
+    if project is not None:
+        set_expression_simplification(getattr(project, "simplify_expressions", True))
     processed_nodes = kwargs.pop("processed_nodes", OrderedSet())
     stashed_nodes = kwargs.pop("stashed_nodes", OrderedSet())
     process = kwargs.pop("process", ["main"])
@@ -3571,6 +3579,20 @@ def clear_expression_walk_caches():
     """Drop memoized get_node_expression / join results for a new conversion walk."""
     _GNE_CACHE.clear()
     clear_operation_join_cache()
+    clear_simplify_cache()
+
+
+def simplify_expression(expression):
+    """``expression`` simplified (unchanged when tricc.yaml ``simplify_expressions`` is false)."""
+    if not SIMPLIFY_EXPRESSIONS:
+        return expression
+    return simplify_operation(expression)
+
+
+def set_expression_simplification(enabled=True):
+    """Switch the simplification of the next walks (tricc.yaml ``simplify_expressions``)."""
+    global SIMPLIFY_EXPRESSIONS
+    SIMPLIFY_EXPRESSIONS = bool(enabled)
 
 
 def _gne_cache_key(in_node, get_overall_exp, is_prev, negate, process, pass_skipped):
@@ -3697,16 +3719,28 @@ def _get_node_expression_uncached(
             logger.critical(f"Rhombus without expression {node.get_name()}")
     elif is_prev and issubclass(node.__class__, TriccNodeDisplayCalculateBase):
         expression = TriccOperation(TriccOperator.ISTRUE, [node])
+        # not negated here: the negation below applies to whichever expression is kept
         prev_exp_overall = get_node_expression(
             node,
             processed_nodes=processed_nodes,
             get_overall_exp=False,
             is_prev=False,
             process=process,
-            negate=negate
         )
         if prev_exp_overall in [TriccStatic(True), TriccStatic(False)]:
             expression = prev_exp_overall
+        elif SIMPLIFY_EXPRESSIONS and isinstance(prev_exp_overall, (TriccOperation, TriccReference)):
+            # the full expression replaces istrue(node) when it is no bigger once simplified.
+            # TBC at export: the reader no longer references the calculate; a FHIR populate of
+            # that calculate may need updating (fix/20261202-simplify-operations.md).
+            full = simplify_expression(prev_exp_overall)
+            if (
+                isinstance(full, TriccStatic) and isinstance(full.value, bool)
+            ) or (
+                isinstance(full, TriccOperation) and full.get_datatype() == "boolean"
+                and cost(full) <= cost(expression)
+            ):
+                expression = full
     elif hasattr(node, "expression_reference") and isinstance(node.expression_reference, TriccOperation):
         # if issubclass(node.__class__, TriccNodeDisplayCalculateBase):
         #     expression = TriccOperation(
@@ -3744,7 +3778,7 @@ def _get_node_expression_uncached(
     elif (
         (not is_prev or not ONE_QUESTION_AT_A_TIME)
         and hasattr(node, "relevance")
-        and isinstance(node.relevance, (TriccOperation, TriccReference, TriccStatic))
+        and isinstance(node.relevance, (TriccOperation, TriccReference, TriccStatic, TriccNull))
         and getattr(node, 'is_sequence_defined', False)
         and not get_overall_exp
     ):
@@ -3786,7 +3820,7 @@ def _get_node_expression_uncached(
 
 
 def get_applicability_expression(node, processed_nodes, process, expression=None):
-    if isinstance(node.applicability, (TriccStatic, TriccOperation, TriccReference)):
+    if isinstance(node.applicability, (TriccStatic, TriccOperation, TriccReference, TriccNull)):
         if expression:
             expression = and_join([node.applicability, expression])
         else:
@@ -4305,7 +4339,7 @@ def get_rhombus_terms(node, processed_nodes, get_overall_exp=False, negate=False
                     )
                     exit(1)
             elif node.expression_reference is not None and node.expression_reference != "":
-                if isinstance(node.expression_reference, (TriccOperation, TriccReference, TriccStatic)):
+                if isinstance(node.expression_reference, (TriccOperation, TriccReference, TriccStatic, TriccNull)):
                     return node.expression_reference
                 elif isinstance(node.expression_reference, str):
                     expression = node.expression_reference.format(*get_list_names(node.reference))
@@ -4327,7 +4361,7 @@ def get_rhombus_terms(node, processed_nodes, get_overall_exp=False, negate=False
         exit(1)
 
     if expression is not None:
-        if isinstance(expression, (TriccOperation, TriccReference, TriccStatic)):
+        if isinstance(expression, (TriccOperation, TriccReference, TriccStatic, TriccNull)):
             return expression
         elif issubclass(expression.__class__, TriccNodeCalculateBase):
             return TriccOperation(
@@ -4396,7 +4430,7 @@ def get_factor_terms(node, processed_nodes, get_overall_exp=False, negate=False,
     factor_value = node.reference
     if isinstance(factor_value, list) and factor_value:
         factor_value = factor_value[0]
-    if not isinstance(factor_value, (TriccStatic, TriccReference)):
+    if not isinstance(factor_value, (TriccStatic, TriccReference, TriccNull)):
         factor_value = TriccStatic(float(factor_value))
 
     path_condition = _get_factor_path_condition(
@@ -4486,9 +4520,9 @@ def get_calculation_terms(node, processed_nodes, get_overall_exp=False, negate=F
         else:
             logger.critical("exclusive node {} has no ou too much parent".format(node.get_name()))
 
-    if isinstance(node.expression_reference, (TriccOperation, TriccReference, TriccStatic)):
+    if isinstance(node.expression_reference, (TriccOperation, TriccReference, TriccStatic, TriccNull)):
         expression = node.expression_reference
-    if isinstance(node.expression, (TriccOperation, TriccReference, TriccStatic)):
+    if isinstance(node.expression, (TriccOperation, TriccReference, TriccStatic, TriccNull)):
         expression = node.expression
     elif expression is None:
         expression = get_prev_node_expression(
@@ -4512,7 +4546,7 @@ def get_calculation_terms(node, processed_nodes, get_overall_exp=False, negate=F
 
 
 def add_sub_expression(array, sub):
-    if isinstance(sub, (TriccOperation, TriccReference, TriccStatic)):
+    if isinstance(sub, (TriccOperation, TriccReference, TriccStatic, TriccNull)):
         not_sub = negate_term(sub)
         if not_sub in array:
             # avoid having 2 conditions that are complete opposites

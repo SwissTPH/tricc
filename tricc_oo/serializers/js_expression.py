@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, List, Union
 
-from tricc_oo.models.base import TriccOperation, TriccReference, TriccStatic
+from tricc_oo.models.base import TriccNull, TriccOperation, TriccReference, TriccStatic
 
 
 class ChtJsExpressionRenderer:
@@ -30,7 +30,9 @@ class ChtJsExpressionRenderer:
             return f"contact.{name}"
         if isinstance(value, TriccStatic):
             return self._literal(value.value)
-        if isinstance(value, (str, int, float, bool)) or value is None:
+        if isinstance(value, TriccNull) or value is None:
+            return "null"
+        if isinstance(value, (str, int, float, bool)):
             return self._literal(value)
         raise NotImplementedError(
             f"operand {type(value).__name__} is not supported in a CHT context.expression"

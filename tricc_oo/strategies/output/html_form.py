@@ -5,7 +5,7 @@ from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.models.base import (
     TriccOperation,
-    TriccStatic, TriccReference
+    TriccNull, TriccStatic, TriccReference
 )
 from tricc_oo.models.tricc import (
     TriccNodeSelectOption,
@@ -151,6 +151,8 @@ window.onload = updateForm;
     def get_tricc_operation_operand(self, r):
         if isinstance(r, TriccOperation):
             return self.get_tricc_operation_expression(r)
+        elif isinstance(r, TriccNull):
+            return "null"
         elif isinstance(r, TriccReference):
             return f"document.getElementById('{get_export_name(r.value)}').value"
         elif isinstance(r, TriccStatic):

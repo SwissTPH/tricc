@@ -256,7 +256,12 @@ class TestSkipYamlLayers(unittest.TestCase):
         }
         ivio_rows = {name: rel for name, rel in rows.items() if name.startswith("ivio")}
         self.assertTrue(ivio_rows, list(rows.keys()))
-        skipped = [rel for rel in ivio_rows.values() if "not" in rel.lower() and "ivio" in rel]
+        # the skip tests the earlier version: "not(${v} != '' and …)", or simplified (De Morgan)
+        # "${v} = '' or …"
+        skipped = [
+            rel for rel in ivio_rows.values()
+            if "ivio" in rel and ("not" in rel.lower() or "''" in rel.split("ivio", 1)[1])
+        ]
         self.assertTrue(skipped, ivio_rows)
         age_rr2 = next((name for name in rows if name.startswith("age_weeks") and "Rr_2" in name), None)
         self.assertIsNotNone(age_rr2, list(rows.keys()))

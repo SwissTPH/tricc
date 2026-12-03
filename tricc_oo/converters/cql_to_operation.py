@@ -13,6 +13,7 @@ from tricc_oo.converters.retrieval import RETRIEVE_FUNCTION, reject_quoted_impli
 from tricc_oo.models.base import (
     TriccOperator,
     TriccOperation,
+    TriccNull,
     TriccStatic,
     TriccReference,
     not_clean,
@@ -334,6 +335,9 @@ class cqlToXlsFormVisitor(tricc_cqlVisitor):
 
     def visitInequalityExpression(self, ctx):
         return self.visitExpressionComparison(ctx)
+
+    def visitNullLiteral(self, ctx):
+        return TriccNull()
 
     def visitNumberLiteral(self, ctx):
         value = float(ctx.getText())

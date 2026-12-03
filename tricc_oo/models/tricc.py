@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from tricc_oo.converters.utils import get_rand_name
 from tricc_oo.models.base import (
     TriccNodeBaseModel, Expression, TriccOperation,
-    TriccStatic, TriccReference, TriccNodeType, TriccGroup, triccName,
+    TriccNull, TriccStatic, TriccReference, TriccNodeType, TriccGroup, triccName,
     TriccEdge, b64, triccId, DisplayText,
 )
 
@@ -41,7 +41,7 @@ class TriccNodeCalculateBase(TriccNodeBaseModel):
         # instance.input = input
         self.expression.copy() if self.expression is not None else None
         
-        if isinstance(self.expression_reference, (TriccOperation, TriccReference, TriccStatic)):
+        if isinstance(self.expression_reference, (TriccOperation, TriccReference, TriccStatic, TriccNull)):
             instance.expression_reference = self.expression_reference.copy()
         if self.reference:
             instance.reference = [
@@ -604,6 +604,8 @@ class TriccIntervention(BaseModel):
     decision_table_calls: bool = False
     # tricc.yaml decision_table_max_inline_rows: XLSForm reads larger tables from an instance
     decision_table_max_inline_rows: int = 10
+    # tricc.yaml simplify_expressions (fix/20261202-simplify-operations.md)
+    simplify_expressions: bool = True
     # Functions the tricc.yaml ``libraries`` declare, by name: FunctionSignature (return
     # type, arguments, CQL documentation tags such as @retrieve); see
     # tricc_oo.converters.cql_library.function_signature

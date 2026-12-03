@@ -35,7 +35,7 @@ from __future__ import annotations
 from decimal import ROUND_FLOOR, Decimal, InvalidOperation
 from typing import Any, Callable, Dict, List, Optional, Set
 
-from tricc_oo.models.base import TriccOperation, TriccOperator, TriccReference, TriccStatic
+from tricc_oo.models.base import TriccNull, TriccOperation, TriccOperator, TriccReference, TriccStatic
 
 #: ``resolve(name)``: the expression of the calculate called ``name`` (CQL text or parsed), or
 #: None when ``name`` is not a calculate whose value can be known at build time
@@ -126,7 +126,7 @@ class _Evaluator:
         return self.parsed[name]
 
     def check(self, item: Any, stack: List[str]) -> None:
-        if item is None or isinstance(item, TriccStatic) and _is_plain(item.value):
+        if item is None or isinstance(item, TriccNull) or isinstance(item, TriccStatic) and _is_plain(item.value):
             return
         if isinstance(item, list):
             for sub in item:
@@ -162,7 +162,7 @@ class _Evaluator:
 
     # -- pass 2: evaluate ------------------------------------------------------
     def eval(self, item: Any) -> Any:
-        if item is None:
+        if item is None or isinstance(item, TriccNull):
             return None
         if isinstance(item, TriccStatic):
             return _in(item.value)

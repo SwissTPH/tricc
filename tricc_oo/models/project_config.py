@@ -255,6 +255,9 @@ class TriccProjectConfig(BaseModel):
     # ODK / CDSS: a table with more rows is read from a secondary instance instead of an
     # inline if() chain (feature/20261123-dmn-instance-lookup.md); 0 = always the instance.
     decision_table_max_inline_rows: int = Field(default=10, ge=0)
+    # Simplify relevance and calculations before export (fix/20261202-simplify-operations.md);
+    # false writes the expressions as built.
+    simplify_expressions: bool = True
     interventions: List[TriccInterventionConfig] = Field(default_factory=list)
     # Reusable blocks, read with every intervention (never listed on one).
     blocks: List[TriccBlockRef] = Field(default_factory=list)

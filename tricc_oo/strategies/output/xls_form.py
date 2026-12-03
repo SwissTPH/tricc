@@ -14,8 +14,7 @@ from tricc_oo.visitors.calls import inline_function_call
 from tricc_oo.converters.utils import clean_name, xpath_literal
 from tricc_oo.models.base import (
     TriccOperator,
-    TriccOperation, TriccStatic, TriccReference,
-    simplify_with_sympy
+    TriccOperation, TriccNull, TriccStatic, TriccReference,
 )
 from tricc_oo.models.ordered_set import OrderedSet
 from tricc_oo.models.calculate import (
@@ -107,6 +106,8 @@ class XLSFormStrategy(BaseOutPutStrategy):
     # keep calculate function calls (FUNCTION_CALL), written inline, so a body this output
     # cannot write is reported with the function named (E_FUNCTION_NOT_EXPORTABLE)
     function_calls = True
+    # XPath has no null: an empty answer makes a test false
+    null_values = False
     pd.set_option("display.max_colwidth", None)
     df_survey = pd.DataFrame(columns=SURVEY_MAP.keys())
     df_calculate = pd.DataFrame(columns=SURVEY_MAP.keys())
@@ -507,10 +508,18 @@ class XLSFormStrategy(BaseOutPutStrategy):
         self.df_survey.reset_index(drop=True, inplace=True)
         return processed_nodes
 
+    @staticmethod
+    def null_literal(operation):
+        """XPath has no null: ``''`` where a text or a list is expected (``coalesce`` and the
+        operations that return one), else ``false()``, an unknown test."""
+        if operation.operator == TriccOperator.COALESCE or operation.get_datatype() in ("string", "list"):
+            return "''"
+        return "false()"
+
     def get_tricc_operation_expression(self, operation):
-        # Apply SymPy boolean simplification for boolean operations
-        # operation = simplify_with_sympy(operation)
-        
+        return self.serialize_simplified(operation, self._tricc_operation_expression)
+
+    def _tricc_operation_expression(self, operation):
         ref_expressions = []
         original_references = []
         if not hasattr(operation, "reference"):
@@ -530,12 +539,16 @@ class XLSFormStrategy(BaseOutPutStrategy):
                     (
                         self.get_tricc_operation_expression(sr)
                         if isinstance(sr, TriccOperation)
+                        else self.null_literal(operation)
+                        if isinstance(sr, TriccNull)
                         else self.get_tricc_operation_operand(sr, coalesce_fallback)
                     )
                     for sr in r
                 ]
             elif isinstance(r, TriccOperation):
                 r_expr = self.get_tricc_operation_expression(r)
+            elif isinstance(r, TriccNull):
+                r_expr = self.null_literal(operation)
             else:
                 r_expr = self.get_tricc_operation_operand(r, coalesce_fallback)
             if isinstance(r_expr, TriccReference):
@@ -921,6 +934,9 @@ class XLSFormStrategy(BaseOutPutStrategy):
         # Field refs become ${name} and $this becomes '.' (not a quoted/static name).
         if isinstance(r, TriccOperation):
             return self.get_tricc_operation_expression(r)
+        elif isinstance(r, TriccNull):
+            # XPath has no null: an unknown test is false
+            return "false()"
         elif isinstance(r, TriccReference):
             if r.value == "$this":
                 return "."
@@ -1065,7 +1081,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
         unresolved = None
         if original_references:
             concept = original_references[0]
-            if isinstance(concept, (TriccStatic, TriccReference)):
+            if isinstance(concept, (TriccStatic, TriccReference, TriccNull)):
                 unresolved = str(getattr(concept, "value", concept))
         if ref_expressions and unresolved is None:
             return

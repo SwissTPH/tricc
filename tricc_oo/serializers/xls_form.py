@@ -11,7 +11,7 @@ from tricc_oo.serializers.xls_form_translations import MORE_INFO_TEXT_USES, reme
 from tricc_oo.converters.utils import clean_name, remove_html, remove_html_full, generate_id
 from tricc_oo.models.base import (
     TriccOperator,
-    TriccOperation, TriccStatic, TriccReference, and_join, TriccNodeType, TriccGroup
+    TriccOperation, TriccNull, TriccStatic, TriccReference, and_join, TriccNodeType, TriccGroup
 )
 from tricc_oo.text.model import TriccText
 from tricc_oo.models.calculate import (
@@ -67,7 +67,7 @@ def _printed_relevance_string(strategy, node, processed_nodes, process=None, **k
         warn=False,
         codesystems=kwargs.get("codesystems", None),
     ) or expression
-    if isinstance(resolved, (TriccOperation, TriccStatic, TriccReference)):
+    if isinstance(resolved, (TriccOperation, TriccStatic, TriccReference, TriccNull)):
         return strategy.get_tricc_operation_expression(resolved)
     return get_xfrom_trad(strategy, node, "relevance", SURVEY_MAP)
 
@@ -178,7 +178,7 @@ def start_group(
 
     if not relevance:
         relevance_expression_str = ""
-    elif isinstance(relevance_expression, (TriccOperation, TriccReference, TriccStatic)):
+    elif isinstance(relevance_expression, (TriccOperation, TriccReference, TriccStatic, TriccNull)):
         relevance_expression = process_operation_reference(
             relevance_expression,
             cur_group,
@@ -498,7 +498,7 @@ def get_attr_if_exists(strategy, node, column, map_array):
                 and value
                 and isinstance(
                     getattr(node, "applicability", None),
-                    (TriccOperation, TriccStatic, TriccReference),
+                    (TriccOperation, TriccStatic, TriccReference, TriccNull),
                 )
             ):
                 if value.get_datatype() == "boolean" and node.applicability.get_datatype() == "boolean":
@@ -521,7 +521,7 @@ def get_attr_if_exists(strategy, node, column, map_array):
             if column == "value" and str(value) in BOOLEAN_MAP:
                 return BOOLEAN_MAP[str(value)]
 
-            elif isinstance(value, (TriccOperation, TriccStatic, TriccReference)):
+            elif isinstance(value, (TriccOperation, TriccStatic, TriccReference, TriccNull)):
                 # Display text (label/hint/help/messages): ODK ${export} form, not concat()
                 if column in TRAD_MAP:
                     return serialize_injection_for_js_text(value, get_export_name)

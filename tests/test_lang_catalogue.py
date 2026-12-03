@@ -6,7 +6,7 @@ import pytest
 
 from tricc_oo.converters.cql_to_operation import FUNCTION_MAP, stored_data_functions, transform_cql_to_operation
 from tricc_oo.converters.lang import load_lang_json
-from tricc_oo.models.base import TriccOperation, TriccOperator, TriccReference, TriccStatic
+from tricc_oo.models.base import TriccNull, TriccOperation, TriccOperator, TriccReference, TriccStatic
 from tricc_oo.models.params import is_expression_arg, literal_value
 from tricc_oo.visitors.constant_eval import SUPPORTED_OPERATORS
 from tricc_oo.visitors.expression_checks import check_unknown_functions
@@ -109,7 +109,7 @@ class TestMeaning:
         elif kind == "operation":
             assert isinstance(parsed, TriccOperation)
         elif kind == "null":
-            assert parsed is None
+            assert parsed == TriccNull()
         else:
             assert isinstance(parsed, TriccStatic) and parsed.value == case["value"]
             expected_type = {"text": str, "number": (int, float), "boolean": bool}[kind]
