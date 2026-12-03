@@ -2,17 +2,21 @@ from polib import POEntry, POFile
 
 
 class SingletonLangClass(object):
-    languages = None
-    entries = []
-    po_file = None
+    """Process-wide singleton holding the language catalogues and the ``.po`` message list.
 
-    def __init__(self):
-        self.po_file = POFile()
+    The state (``languages``, ``po_file`` and the seen-message list ``entries``) is built once,
+    when the instance is first made; every later ``SingletonLangClass()`` returns that instance
+    unchanged.
+    """
 
-    def __new__(self):
-        if not hasattr(self, "instance"):
-            self.instance = super(SingletonLangClass, self).__new__(self)
-        return self.instance
+    def __new__(cls):
+        if not hasattr(cls, "instance"):
+            instance = super(SingletonLangClass, cls).__new__(cls)
+            instance.languages = None
+            instance.po_file = POFile()
+            instance.entries = []
+            cls.instance = instance
+        return cls.instance
 
     def add_trad(self, code, lang):
         if self.languages is None:

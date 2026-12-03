@@ -2,12 +2,10 @@ import abc
 import logging
 from tricc_oo.visitors.tricc import stashed_node_func
 import datetime
-from tricc_oo.strategies.registry import register_output_strategy
 
 logger = logging.getLogger("default")
 
 
-@register_output_strategy("BaseOutPutStrategy")
 def _wrapped(expr: str) -> bool:
     """Whether ``expr`` is one bracketed group: ``(a - b)``, not ``(a) - (b)``."""
     if not (expr.startswith("(") and expr.endswith(")")):

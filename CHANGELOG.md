@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- A `true` / `false` literal now has the `boolean` data type (#121). A calculate whose later
+  version is the literal `false` is OR-ed with its earlier versions, like any boolean calculate,
+  instead of replacing them (`coalesce(false, …)`).
+
 ### Fixed
 - `DHIS2Strategy` is selectable by name (`-O DHIS2Strategy`) and validates its metadata file (#117)
 

@@ -56,6 +56,7 @@ class XLSFormCDSSStrategy(XLSFormStrategy):
         if isinstance(value, (TriccStatic, TriccReference, TriccNull)):
             return getattr(value, "value", None) == "$this"
         return False
+
     def _coalesce_operand_is_this(self, value):
         """True for ``$this`` markers, including legacy ``\"\"`` from string operands."""
         if self._is_this_marker(value):
@@ -138,9 +139,6 @@ class XLSFormCDSSStrategy(XLSFormStrategy):
                     and all(n is not node for n in inputs):
                 inputs.append(node)
         return inputs
-   
-    def tricc_operation_has_qualifier(self, ref_expressions):
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
 
     def tricc_operation_age_day(self, ref_expressions, original_references=None):
         dob_node_name = ref_expressions[0].value if ref_expressions else "birthday"

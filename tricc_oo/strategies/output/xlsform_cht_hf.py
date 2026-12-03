@@ -27,11 +27,11 @@ class XLSFormCHTHFStrategy(XLSFormCHTStrategy):
         df_summary = pd.DataFrame(columns=SURVEY_MAP.keys())
         return df_summary
 
-    def tricc_operation_age_day(self, exps):
-        raise NotImplementedError("AgeInDays Not compatible with this strategy")
+    def tricc_operation_age_day(self, ref_expressions, original_references=None):
+        raise NotImplementedError(f"AgeInDays is not supported by {type(self).__name__}")
 
-    def tricc_operation_age_year(self, exps):
-        raise NotImplementedError("AgeInYears Not compatible with this strategy")
+    def tricc_operation_age_year(self, ref_expressions, original_references=None):
+        raise NotImplementedError(f"AgeInYears is not supported by {type(self).__name__}")
 
-    def tricc_operation_age_month(self, exps):
-        raise NotImplementedError("AgeInMonths Not compatible with this strategy")
+    def tricc_operation_age_month(self, ref_expressions, original_references=None):
+        raise NotImplementedError(f"AgeInMonths is not supported by {type(self).__name__}")

@@ -136,11 +136,9 @@ Output strategies render them per target: XLSForm expressions (`xls_form.py`
 
 Input: `DrawioStrategy`, `YamlStrategy`. Output (registered with `@register_output_strategy`):
 `XLSFormStrategy`, `XLSFormCDSSStrategy`, `XLSFormCHTStrategy`, `XLSFormCHTHFStrategy`,
-`FHIRStrategy`, `OpenSRPStrategy`, `HTMLStrategy`, `OpenMRSStrategy`. The name
-`"BaseOutPutStrategy"` is registered too, but to the wrong object: the decorator in
-`base_output_strategy.py:10` sits on the helper function `_wrapped`, not on the class, so
-`get_output_strategy("BaseOutPutStrategy")` returns `_wrapped` and `list_output_strategies()`
-includes `_wrapped` (pre-existing, see §10). Test:
+`FHIRStrategy`, `OpenSRPStrategy`, `HTMLStrategy`, `OpenMRSStrategy`, `DHIS2Strategy`. The abstract bases
+(`BaseOutPutStrategy`, `BaseInputStrategy`) are not registered, and the three decorators raise
+`TypeError` when given anything but a class (`fix/20261203-base-output-registration.md`). Test:
 `TestSpecStrategy`. `DHIS2Strategy` is registered under its class name since #117 (it was
 imported but never registered before).
 
@@ -220,20 +218,10 @@ Behaviour-changing defects found while reading the code (not fixed, see the repo
 - `strategies/output/xlsform_cht.py` `XLSFormCHTStrategy.validate`: `return jar_path` (:1091) sits
   inside the per-file loop, so only the first file is validated and `all_valid` is never returned;
   `BaseOutPutStrategy.execute` ignores the result of `validate()` anyway.
-- `strategies/output/base_output_strategy.py:10` `@register_output_strategy("BaseOutPutStrategy")`
-  decorates the helper `_wrapped` instead of the class (since commit 68fadb5 put `_wrapped` between
-  them): the name resolves to a function and `_wrapped` is listed as an output strategy.
-- `strategies/output/xlsform_cht_hf.py` `tricc_operation_age_*` take `(self, exps)` but the
-  dispatcher calls `(ref_expressions, original_references)` (`xls_form.py`), giving a `TypeError`
-  instead of the intended `NotImplementedError`.
 - `converters/cql_to_operation.py` `visitBetweenExpression`: a `between` expression raises
   `TypeError` (`ctx.expression(0)` with the TRICC profile contexts).
-- `models/base.py` `str(type(v)) == "bool"` is never true.
-- `visitors/xform_pd.py` `chf_clean_name(s, remove_dots=True)` shadows the function and would
-  raise; `get_tasksstrings` joins a group path and a dot-free name without a separator.
 - `strategies/input/drawio.py` `finalize` passes `project.pages` where `process_pages` expects
   the project (the `elif project.start_pages` branch).
-- `models/lang.py` `SingletonLangClass.__init__` resets `po_file` on every call.
 - `visitors/tricc.py` mutable default arguments (`walktrhough_tricc_node_processed_stached`,
   `node_path=[]`); `is_ready_to_process(strict=...)` is never read.
 - Swallowed errors: `except Exception: pass` in `strategies/input/yaml.py`, `visitors/tricc.py`,

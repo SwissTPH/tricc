@@ -58,6 +58,29 @@ class TestMakeBreakpoints:
         out, _ = make_breakpoints(survey(), FEVER, "e")
         assert list(out.index) == list(range(len(out)))
 
+    def test_replace_dots_false_keeps_the_values(self):
+        """#120: without ``replace_dots`` the frame is not rewritten (``astype(str)``)."""
+        df = pd.DataFrame(
+            [
+                ["begin group", "inputs", "", "", ""],
+                ["calculate", "data_load", "", "", ""],
+                ["calculate", "input end", "", "", ""],
+                ["end group", "", "", "", ""],
+                ["begin group", "g1", "", "", ""],
+                ["integer", "a.b", "", "", "A"],
+                ["calculate", "c", 1, "", ""],
+                ["end group", "", "", "", ""],
+                ["begin group", "g2", "", "", ""],
+                ["text", "d", "", "", "D"],
+                ["end group", "", "", "", ""],
+            ],
+            columns=["type", "name", "calculation", "appearance", "label"],
+        )
+        out, hidden = make_breakpoints(df, 7, replace_dots=False)
+        assert hidden == ["a.b"]
+        assert "a.b" in list(out["name"])
+        assert out.loc[out["name"] == "c", "calculation"].iloc[0] == 1
+
     def test_missing_anchor_rows_are_rejected(self):
         no_end = survey([r for r in ROWS if r[1] != "input end"])
         with pytest.raises(ValueError, match="input end"):
@@ -71,6 +94,24 @@ class TestTaskStrings:
     def test_a_dotted_name_uses_the_bracket_form(self):
         assert chf_clean_name("p.age") == '["p.age"]'
         assert chf_clean_name("fever") == "fever"
+
+    def test_remove_dots_replaces_them_with_underscores(self):
+        """#120: the ``remove_dots`` keyword shadowed the module function (``True(s)``)."""
+        assert chf_clean_name("p.age", remove_dots=True) == "p_age"
+        assert chf_clean_name("fever", remove_dots=True) == "fever"
+
+    def test_a_field_in_a_group_keeps_the_separator(self):
+        """#120: the groups and the name are joined with ``.`` (not ``inputs.g_afever``)."""
+        assert get_tasksstrings(["fever"], survey()) == ["content['fever'] = getField(report, 'inputs.g_a.fever')"]
+
+    def test_a_dotted_field_in_a_group_uses_the_bracket_form(self):
+        assert get_tasksstrings(["p.age"], survey()) == [
+            """content['p.age'] = getField(report, 'inputs.g_a["p.age"]')"""
+        ]
+
+    def test_a_closed_group_is_not_in_the_path(self):
+        rows = [("begin group", "g"), ("text", "x"), ("end group", "g"), ("hidden", "afever")]
+        assert get_tasksstrings(["afever"], survey(rows)) == ["content['afever'] = getField(report, 'afever')"]
 
     def test_one_line_per_hidden_field(self):
         lines = get_tasksstrings(["p.age", "fever"], survey())
