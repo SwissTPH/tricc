@@ -144,3 +144,11 @@ def test_conditional_note_is_a_displaytext_rule(metadata):
 def test_static_note_is_the_section_description(metadata):
     (section,) = metadata["programStageSections"]
     assert section["description"] == "Weigh the child without clothes"
+
+
+# (e) help and hint ---------------------------------------------------------------------------
+
+
+def test_help_and_hint_are_the_data_element_description(metadata):
+    weight = _data_element(metadata, "weight")
+    assert weight["description"] == "e.g. 12.5 \u2014 Enter the weight in kilograms"

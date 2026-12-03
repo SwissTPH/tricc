@@ -198,17 +198,32 @@ class DHIS2Strategy(BaseOutPutStrategy):
             )
 
     def get_display(self, node):
-        from tricc_oo.visitors.text_injection import serialize_injection_for_js_text
-
         if hasattr(node, 'label') and node.label:
             ret = node.label
         elif hasattr(node, 'name') and node.name:
             ret = node.name
         else:
             ret = str(node.id)
-        if not isinstance(ret, str):
-            ret = serialize_injection_for_js_text(ret)
-        return ret.replace('\u00a0', ' ').strip()
+        return self.display_text(ret)
+
+    def display_text(self, value):
+        """Plain text of a display value (label, hint, help); a node gives its own label."""
+        from tricc_oo.visitors.text_injection import serialize_injection_for_js_text
+
+        if value is None:
+            return ""
+        if isinstance(value, TriccNodeBaseModel):
+            return self.get_display(value)
+        if not isinstance(value, str):
+            value = serialize_injection_for_js_text(value)
+        return (value or "").replace('\u00a0', ' ').strip()
+
+    def get_description(self, node):
+        """``hint`` then ``help``: the data element description, shown by the (i) icon.
+
+        Joined by a dash: the Capture tooltip shows a line break as a space."""
+        texts = [self.display_text(getattr(node, attr, None)) for attr in ('hint', 'help')]
+        return " \u2014 ".join(t for t in texts if t)
 
     def execute(self):
         version = datetime.datetime.now().strftime("%Y%m%d%H%M")
@@ -368,6 +383,9 @@ class DHIS2Strategy(BaseOutPutStrategy):
                 "domainType": "TRACKER",
                 "aggregationType": "NONE"
             }
+            description = self.get_description(node)
+            if description:
+                data_element["description"] = description
             # Only create optionSet for non-boolean select questions
             if node.tricc_type in ['select_one', 'select_multiple'] and not is_boolean_question:
                 # Create optionSet for choices
