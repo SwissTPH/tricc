@@ -1153,7 +1153,7 @@ def process_reference(
         if modified_expression is False:
             return False
         elif modified_expression and replace_reference:
-            node.relevance = simplify_expression(modified_expression)
+            node.default = simplify_expression(modified_expression)
 
     if isinstance(getattr(node, "expression", None), (TriccOperation, TriccReference)):
         modified_expression = process_operation_reference(
