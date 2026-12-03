@@ -61,13 +61,9 @@ def _bare_instance(cls):
 
 
 def _call(method, n):
+    """Call a ``tricc_operation_<operator>`` handler the way the writer does: ``(refs, originals)``."""
     refs = [f"x{i}" for i in range(n)]
-    try:
-        return method(refs, [TriccStatic(f"x{i}") for i in range(n)])
-    except TypeError as exc:
-        if "positional argument" not in str(exc):
-            raise
-        return method(refs)
+    return method(refs, [TriccStatic(f"x{i}") for i in range(n)])
 
 
 def writer_handles(cls, operator, context):

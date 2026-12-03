@@ -224,9 +224,6 @@ Behaviour-changing defects found while reading the code (not fixed, see the repo
 - `strategies/output/base_output_strategy.py:10` `@register_output_strategy("BaseOutPutStrategy")`
   decorates the helper `_wrapped` instead of the class (since commit 68fadb5 put `_wrapped` between
   them): the name resolves to a function and `_wrapped` is listed as an output strategy.
-- `strategies/output/xlsform_cht_hf.py` `tricc_operation_age_*` take `(self, exps)` but the
-  dispatcher calls `(ref_expressions, original_references)` (`xls_form.py`), giving a `TypeError`
-  instead of the intended `NotImplementedError`.
 - `converters/cql_to_operation.py` `visitBetweenExpression`: a `between` expression raises
   `TypeError` (`ctx.expression(0)` with the TRICC profile contexts).
 - `models/base.py` `str(type(v)) == "bool"` is never true.
