@@ -215,24 +215,32 @@ class DHIS2Strategy(BaseOutPutStrategy):
             return True
         return False
 
+    def has_data_element(self, node):
+        """Whether ``node`` is exported as a data element (``generate_export``)."""
+        return (
+            issubclass(node.__class__, TriccNodeDisplayModel)
+            and not isinstance(node, TriccNodeSelectOption)
+            and not issubclass(node.__class__, TriccNodeCalculateBase)
+        )
+
     def generate_relevance(self, node, processed_nodes, **kwargs):
         if not is_ready_to_process(node, processed_nodes, strict=True):
             return False
 
         if node not in processed_nodes:
-            relevance = None
-            if hasattr(node, 'relevance') and node.relevance:
-                relevance = node.relevance
-            if hasattr(node, 'expression') and node.expression:
-                relevance = node.expression
+            is_activity = isinstance(node, TriccNodeActivity)
+            # a HIDEFIELD action needs a data element: calculates are rule variables only
+            if not is_activity and not self.has_data_element(node):
+                return True
+            relevance = getattr(node, 'relevance', None)
             if relevance:
-                relevance_str = self.convert_expression_to_string(not_clean(relevance))
-                if relevance_str and relevance_str != 'false':
-                    # Create program rule action for hiding/showing based on relevance
+                # DHIS2 hides the field while the rule condition is true: the negated relevance
+                hide_condition = self.convert_expression_to_string(not_clean(relevance))
+                if hide_condition and hide_condition != 'false':
                     rule_id = self.generate_id(f"rule_{node.get_name()}_relevance")
                     action_id = self.generate_id(f"action_{rule_id}")
 
-                    if isinstance(node, TriccNodeActivity):
+                    if is_activity:
                         # For activities, use HIDESECTION action instead of HIDEFIELD
                         # Store activity reference for later section ID assignment
                         program_rule_action = {
@@ -242,7 +250,6 @@ class DHIS2Strategy(BaseOutPutStrategy):
                             "programRule": {"id": rule_id},
                         }
                     else:
-                        # For regular nodes, use HIDEFIELD action
                         program_rule_action = {
                             "id": action_id,
                             "programRuleActionType": "HIDEFIELD",
@@ -253,14 +260,11 @@ class DHIS2Strategy(BaseOutPutStrategy):
                         }
                     self.program_rule_actions.append(program_rule_action)
 
-                    # Create program rule referencing the action
-                    condition = self.simplify_expression(f"!({relevance_str})")  # Negate for hide when true
-                    condition = self.simplify_expression(condition)
                     self.program_rules.append({
                         "id": rule_id,
                         "name": f"Hide `{self.get_export_name(node)}` when condition met",
                         "description": f"Hide `{self.get_display(node)}` based on relevance",
-                        "condition": condition,
+                        "condition": hide_condition,
                         "programRuleActions": [{"id": action_id}]
                     })
         return True

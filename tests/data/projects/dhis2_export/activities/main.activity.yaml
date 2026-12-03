@@ -1,0 +1,59 @@
+id: dhis2_export
+title: DHIS2 export
+process: main
+
+nodes:
+  - {id: start, type: start, name: start_dhis2_export, label: Start}
+  # unconditional note: the section description
+  - {id: note_intro, type: note, name: note_intro, label: "Weigh the child without clothes"}
+  - id: q_weight
+    type: integer
+    name: weight
+    label: "Weight (kg)"
+    help: "Enter the weight in kilograms"
+    hint: "e.g. 12.5"
+    required: true
+  - {id: q_comment, type: text, name: comment, label: Comment, required: false}
+  - id: q_cough
+    type: select_one
+    name: cough_kind
+    label: "Kind of cough"
+    options:
+      - {id: o_dry, name: dry, label: Dry}
+      - {id: o_wet, name: wet, label: Productive}
+  # built-in yes / no options (true / false)
+  - {id: q_has_symptom, type: select_yesno, name: has_symptom, label: "Has symptom?", required: true}
+  - {id: rhombus_symptom, type: rhombus, label: "Symptom present?", reference: "\"has_symptom\" = true"}
+  - {id: note_positive, type: note, name: note_positive, label: "Positive case - follow protocol"}
+  - {id: note_negative, type: note, name: note_negative, label: "Negative - routine care"}
+  - {id: calc_heavy, type: calculate, name: is_heavy, label: "Is heavy?", calculate: "\"weight\" >= 20"}
+  # yes / no options written out, as in the test bed fixture
+  - id: q_fever
+    type: select_yesno
+    name: fever
+    label: "Fever?"
+    options:
+      - {id: o_fever_yes, name: "yes", label: "Yes"}
+      - {id: o_fever_no, name: "no", label: "No"}
+  # conditional questions (HIDEFIELD rules)
+  - {id: q_weight_check, type: integer, name: weight_check, label: "Weight checked twice", relevance: "\"weight\" > 30"}
+  - {id: q_wet_days, type: integer, name: wet_days, label: "Days with a productive cough", relevance: "'wet' in \"cough_kind\""}
+  - {id: q_fever_days, type: integer, name: fever_days, label: "Days with fever", relevance: "'yes' in \"fever\""}
+  - {id: end, type: end, label: End}
+
+edges:
+  - {source: start, target: note_intro}
+  - {source: note_intro, target: q_weight}
+  - {source: q_weight, target: q_comment}
+  - {source: q_comment, target: q_cough}
+  - {source: q_cough, target: q_has_symptom}
+  - {source: q_has_symptom, target: rhombus_symptom, value: follow}
+  - {source: rhombus_symptom, target: note_positive, value: "yes"}
+  - {source: rhombus_symptom, target: note_negative, value: "no"}
+  - {source: note_positive, target: q_fever}
+  - {source: note_negative, target: q_fever}
+  - {source: q_fever, target: q_weight_check, value: follow}
+  - {source: q_weight_check, target: q_wet_days}
+  - {source: q_wet_days, target: q_fever_days}
+  - {source: q_fever_days, target: calc_heavy}
+  - {source: calc_heavy, target: end}

@@ -1,0 +1,84 @@
+"""DHIS2 export defects found in the DHIS2 2.42 test bed (fix/20261203-dhis2-export-defects.md).
+
+The fixture project ``tests/data/projects/dhis2_export`` is built once with ``-O DHIS2Strategy``;
+each test reads the metadata file.
+"""
+
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import pytest
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PROJECT = os.path.join(REPO, "tests", "data", "projects", "dhis2_export")
+
+
+def _build(project_dir):
+    out = tempfile.mkdtemp(prefix="dhis2_export_")
+    result = subprocess.run(
+        [sys.executable, "tests/build.py", "-i", project_dir, "-o", out, "-O", "DHIS2Strategy"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+    )
+    files = glob.glob(os.path.join(out, "**", "*_metadata.json"), recursive=True)
+    assert files, result.stdout + result.stderr
+    with open(files[0], encoding="utf-8") as file:
+        metadata = json.load(file)
+    log = ""
+    log_file = os.path.join(out, "debug.log")
+    if os.path.exists(log_file):
+        with open(log_file, encoding="utf-8") as file:
+            log = file.read()
+    shutil.rmtree(out, ignore_errors=True)
+    return metadata, log + result.stdout + result.stderr
+
+
+@pytest.fixture(scope="module")
+def metadata():
+    return _build(PROJECT)[0]
+
+
+def _data_element(metadata, name):
+    return next(de for de in metadata.get("dataElements", []) if de["name"] == name)
+
+
+def _rules_for_element(metadata, name, action_type="HIDEFIELD"):
+    """The (rule, action) pairs of ``action_type`` that target the data element ``name``."""
+    de_id = _data_element(metadata, name)["id"]
+    rules = {rule["id"]: rule for rule in metadata.get("programRules", [])}
+    return [
+        (rules[action["programRule"]["id"]], action)
+        for action in metadata.get("programRuleActions", [])
+        if action["programRuleActionType"] == action_type and action.get("dataElement", {}).get("id") == de_id
+    ]
+
+
+def _hide_condition(metadata, name):
+    pairs = _rules_for_element(metadata, name)
+    assert len(pairs) == 1, pairs
+    return pairs[0][0]["condition"]
+
+
+# (a) HIDEFIELD hides when the relevance is false -------------------------------------------
+
+
+def test_hidefield_condition_is_the_negated_relevance(metadata):
+    # relevance "weight" > 30: hide when the weight is 30 or less
+    assert _hide_condition(metadata, "weight_check") == "#{weight} <= 30"
+
+
+# (c) no rule on a node without a data element ----------------------------------------------
+
+
+def test_no_hidefield_on_a_calculate(metadata):
+    element_ids = {de["id"] for de in metadata["dataElements"]}
+    for action in metadata.get("programRuleActions", []):
+        if action["programRuleActionType"] in ("HIDEFIELD", "SETMANDATORYFIELD"):
+            assert action["dataElement"]["id"] in element_ids, action
+    assert not any("is_heavy" in rule["name"] for rule in metadata.get("programRules", []))
