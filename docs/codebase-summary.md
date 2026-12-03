@@ -91,7 +91,9 @@ for the translation catalogue (`models/lang.SingletonLangClass`).
    (`resolve_input_strategy`, `resolve_output_strategies`, all three in
    `converters/project_config.py`), collects files (`collect_local_files`; Google Drive URLs in
    `tricc.yaml` segments are fetched into `.tricc-drive-cache` by `converters/project_config` through
-   `converters/google_drive`), and groups them per intervention (`build_grouped_jobs`).
+   `converters/google_drive`), and groups them per intervention (`build_grouped_jobs`). Without
+   interventions, `select_input_files` keeps the collected files the input strategy reads: it leaves
+   out `tricc.yaml` and the `decision_tables` files, and skips (with a warning) any other extension.
 2. **Sources.** Terminology (CodeSystems), CQL libraries, decision tables and output capability
    statements are resolved once (`resolve_project_sources`, `resolve_decision_table_sources`,
    `resolve_capability_statements`).

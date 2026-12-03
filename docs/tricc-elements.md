@@ -101,7 +101,8 @@ This page documents TRICC modeling elements and their meaning based on:
 A lookup such as a dosing table ("from 6 kg, give 0.75 ml") is a **decision table**: one
 `tables/<id>.yaml` file per table, listed in `tricc.yaml` (`decision_tables: [tables/*.yaml]`).
 The DrawTRICC table editor writes these files; `python -m tricc_oo.tools.drugs_js_to_tables`
-turns a CHT `drugs.js` into them. Specs: `feature/20261123-decision-tables.md`,
+turns a CHT `drugs.js` into them. A draw.io project folder may hold `tricc.yaml` and `tables/`
+next to its `.drawio` files: only the `.drawio` files are read as drawings. Specs: `feature/20261123-decision-tables.md`,
 `feature/20261123-dmn-named-overrides.md`, `feature/20261123-dmn-instance-lookup.md`.
 
 ```yaml
