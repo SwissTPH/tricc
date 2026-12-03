@@ -191,3 +191,38 @@ def test_conditional_required_is_a_setmandatoryfield_rule(metadata):
     assert _compulsory(metadata, "temperature") is False
     pairs = _rules_for_element(metadata, "temperature", "SETMANDATORYFIELD")
     assert [rule["condition"] for rule, _ in pairs] == ["#{weight} > 30"]
+
+
+# program-owned UIDs ------------------------------------------------------------------------
+
+
+def _program_owned_ids(metadata):
+    ids = {metadata["programs"][0]["id"]}
+    for key in ("programStages", "programStageSections", "programRules", "programRuleActions", "programRuleVariables"):
+        ids |= {obj["id"] for obj in metadata.get(key, [])}
+    for stage in metadata["programStages"]:
+        ids |= {psde["id"] for psde in stage["programStageDataElements"]}
+    return ids
+
+
+def test_two_programs_with_the_same_questions_share_no_program_uid(metadata):
+    with tempfile.TemporaryDirectory() as tmp:
+        project = os.path.join(tmp, "dhis2_export")
+        shutil.copytree(PROJECT, project)
+        config = os.path.join(project, "tricc.yaml")
+        with open(config, encoding="utf-8") as file:
+            text = file.read()
+        with open(config, "w", encoding="utf-8") as file:
+            file.write(text.replace("name: dhis2_export", "name: dhis2_other"))
+        other, _ = _build(project)
+    assert other["programs"][0]["name"] == "dhis2_other"
+    assert not _program_owned_ids(metadata) & _program_owned_ids(other)
+    # the data elements are shared: same question, same data element
+    assert {de["id"] for de in metadata["dataElements"]} == {de["id"] for de in other["dataElements"]}
+
+
+def test_program_uids_are_unique(metadata):
+    ids = sorted(_program_owned_ids(metadata))
+    assert len(ids) == len(set(ids))
+    (stage,) = metadata["programStages"]
+    assert stage["id"] != metadata["programs"][0]["id"]

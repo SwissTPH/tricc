@@ -94,6 +94,12 @@ class DHIS2Strategy(BaseOutPutStrategy):
         else:
             return ret
 
+    def program_id(self, name):
+        """UID of an object owned by the program (stage, section, stage data element, rule,
+        rule action, rule variable): two programs with the same questions share none of them.
+        Data elements, option sets and options are keyed by name only and shared."""
+        return self.generate_id(f"{self.program_metadata['id']}:{name}")
+
     def generate_id(self, name):
         """Generate DHIS2-compliant UID: 1 letter + 10 alphanumeric characters"""
         # Convert UUID to base62-like string and take first 11 chars, ensuring starts with letter
@@ -186,7 +192,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
         condition = self.convert_expression_to_string(required)
         if not condition or condition == "false":
             return
-        rule_id = self.generate_id(f"rule_{node.get_name()}_required")
+        rule_id = self.program_id(f"rule_{node.get_name()}_required")
         action_id = self.generate_id(f"action_{rule_id}")
         self.program_rule_actions.append({
             "id": action_id,
@@ -336,7 +342,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
                 # DHIS2 hides the field while the rule condition is true: the negated relevance
                 hide_condition = self.convert_expression_to_string(not_clean(relevance))
                 if hide_condition and hide_condition != 'false':
-                    rule_id = self.generate_id(f"rule_{node.get_name()}_relevance")
+                    rule_id = self.program_id(f"rule_{node.get_name()}_relevance")
                     action_id = self.generate_id(f"action_{rule_id}")
 
                     if is_activity:
@@ -386,7 +392,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
             if section is not None:
                 section["description"] = "\n".join(filter(None, [section.get("description"), text]))
             return
-        rule_id = self.generate_id(f"rule_{node.get_name()}_display")
+        rule_id = self.program_id(f"rule_{node.get_name()}_display")
         action_id = self.generate_id(f"action_{rule_id}")
         self.program_rule_actions.append({
             "id": action_id,
@@ -466,7 +472,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
             self.data_elements[node.name] = data_element
 
             # Create program rule variable for this data element
-            var_id = self.generate_id(f"var_{node.name}")
+            var_id = self.program_id(f"var_{node.name}")
             var_name = self.get_export_name(node)
             program_rule_variable = {
                 "id": var_id,
@@ -487,7 +493,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
         if generate_calculate(node, processed_nodes, **kwargs):
             if issubclass(node.__class__, TriccNodeCalculateBase) and node.expression:
                 # Create program rule variable for the calculate
-                var_id = self.generate_id(self.get_export_name(node))
+                var_id = self.program_id(f"var_{self.get_export_name(node)}")
                 expression_str = self.convert_expression_to_string(node.expression)
 
                 # Determine data type from operation
@@ -531,7 +537,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
         process = ["main"]
 
         # Create program stage
-        stage_id = self.generate_id(self.get_export_name(activity))
+        stage_id = self.program_id(f"stage_{self.get_export_name(activity)}")
         program_stage = {
             "id": stage_id,
             "name": getattr(activity.root, 'label', 'Main Stage').replace('\u00a0', ' ').strip(),
@@ -621,7 +627,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
             relevance_expression = self.get_tricc_operation_expression(relevance_expression)
 
         # Create section
-        section_id = self.generate_id(f"section_{name}")
+        section_id = self.program_id(f"section_{name}")
         section_name = name
         if cur_group and hasattr(cur_group, 'label') and cur_group.label:
             section_name = cur_group.label.replace('\u00a0', ' ').strip()
@@ -663,7 +669,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
                 if data_element:
                     # Add to program stage
                     if self.program_metadata["programStages"]:
-                        psde_id = self.generate_id(f"psde_{node.name}")
+                        psde_id = self.program_id(f"psde_{node.name}")
                         psde = {
                             "id": psde_id,
                             "dataElement": {"id": data_element["id"]},
