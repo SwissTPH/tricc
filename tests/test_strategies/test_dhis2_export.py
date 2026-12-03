@@ -114,3 +114,33 @@ def test_yes_no_with_written_options_is_boolean(metadata):
 def test_select_with_option_set_has_option_set_value(metadata):
     for de in metadata["dataElements"]:
         assert bool(de.get("optionSet")) == bool(de.get("optionSetValue")), de
+
+
+# (d) notes are text, not data elements -----------------------------------------------------
+
+
+def test_notes_are_not_data_elements(metadata):
+    names = {de["name"] for de in metadata["dataElements"]}
+    assert not names & {"note_intro", "note_positive", "note_negative"}
+    assert not any(de["valueType"] == "LONG_TEXT" for de in metadata["dataElements"])
+
+
+def test_conditional_note_is_a_displaytext_rule(metadata):
+    rules = {rule["id"]: rule for rule in metadata["programRules"]}
+    shown = {
+        action["content"]: rules[action["programRule"]["id"]]["condition"]
+        for action in metadata["programRuleActions"]
+        if action["programRuleActionType"] == "DISPLAYTEXT"
+    }
+    assert shown == {
+        "Positive case - follow protocol": "#{has_symptom} == true",
+        "Negative - routine care": "!(#{has_symptom} == true)",
+    }
+    for action in metadata["programRuleActions"]:
+        if action["programRuleActionType"] == "DISPLAYTEXT":
+            assert action["location"] == "feedback"
+
+
+def test_static_note_is_the_section_description(metadata):
+    (section,) = metadata["programStageSections"]
+    assert section["description"] == "Weigh the child without clothes"

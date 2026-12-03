@@ -28,6 +28,7 @@ from tricc_oo.models.tricc import (
     TriccNodeActivity,
     TriccNodeSelect,
     TriccNodeSelectMultiple,
+    TriccNodeNote,
 )
 from tricc_oo.models.calculate import TriccNodeDisplayCalculateBase
 from tricc_oo.models.ordered_set import OrderedSet
@@ -245,7 +246,6 @@ class DHIS2Strategy(BaseOutPutStrategy):
             'yesno': 'BOOLEAN',
             'boolean': 'BOOLEAN',
             'not_available': 'BOOLEAN',
-            'note': 'LONG_TEXT'
         }
         return mapping.get(node.tricc_type, 'TEXT')
 
@@ -258,10 +258,10 @@ class DHIS2Strategy(BaseOutPutStrategy):
         return False
 
     def has_data_element(self, node):
-        """Whether ``node`` is exported as a data element (``generate_export``)."""
+        """Whether ``node`` is exported as a data element (``generate_export``); a note is text."""
         return (
             issubclass(node.__class__, TriccNodeDisplayModel)
-            and not isinstance(node, TriccNodeSelectOption)
+            and not isinstance(node, (TriccNodeSelectOption, TriccNodeNote))
             and not issubclass(node.__class__, TriccNodeCalculateBase)
         )
 
@@ -311,8 +311,43 @@ class DHIS2Strategy(BaseOutPutStrategy):
                     })
         return True
 
+    def generate_note(self, node):
+        """A note is text, not a data element.
+
+        Shown under a condition: a ``DISPLAYTEXT`` program rule (feedback panel) with the
+        relevance as condition. Always shown: the description of the current section.
+        """
+        text = self.get_display(node)
+        if not text:
+            return
+        relevance = getattr(node, 'relevance', None)
+        show_condition = self.convert_expression_to_string(relevance) if relevance else "true"
+        if show_condition == "false":
+            return
+        if show_condition == "true":
+            section = self.sections.get(self.current_section)
+            if section is not None:
+                section["description"] = "\n".join(filter(None, [section.get("description"), text]))
+            return
+        rule_id = self.generate_id(f"rule_{node.get_name()}_display")
+        action_id = self.generate_id(f"action_{rule_id}")
+        self.program_rule_actions.append({
+            "id": action_id,
+            "programRuleActionType": "DISPLAYTEXT",
+            "location": "feedback",
+            "content": text,
+            "programRule": {"id": rule_id},
+        })
+        self.program_rules.append({
+            "id": rule_id,
+            "name": f"Show `{self.get_export_name(node)}`",
+            "description": f"Show the note `{text[:200]}` based on relevance",
+            "condition": show_condition,
+            "programRuleActions": [{"id": action_id}],
+        })
+
     def generate_data_element(self, node):
-        if issubclass(node.__class__, TriccNodeDisplayModel) and not isinstance(node, TriccNodeSelectOption):
+        if self.has_data_element(node):
             de_id = self.generate_id(self.get_export_name(node))
 
             # a yes / no question is a BOOLEAN data element (stored true / false)
@@ -560,8 +595,10 @@ class DHIS2Strategy(BaseOutPutStrategy):
             return False
 
         if node not in processed_nodes:
+            if isinstance(node, TriccNodeNote):
+                self.generate_note(node)
             # Skip creating data elements for calculate nodes - they should only be program rule variables
-            if not issubclass(node.__class__, TriccNodeCalculateBase):
+            elif not issubclass(node.__class__, TriccNodeCalculateBase):
                 data_element = self.generate_data_element(node)
                 if data_element:
                     # Add to program stage
@@ -589,8 +626,8 @@ class DHIS2Strategy(BaseOutPutStrategy):
         for section in sorted(self.sections.values(), key=lambda x: x["sortOrder"]):
             section_id = section["id"]
             activity_ref = section.get("activity_ref")
-            # Remove empty sections
-            if not section.get("dataElements"):
+            # Remove empty sections (a section holding only a note text is kept)
+            if not section.get("dataElements") and not section.get("description"):
                 sections_to_remove.add(section_id)
 
             # Check for sections with same activity_ref
@@ -598,8 +635,12 @@ class DHIS2Strategy(BaseOutPutStrategy):
                 # Merge this section into the existing one
                 existing_section = self.sections[prev_section_id]
 
-                # Move data elements to existing section
+                # Move data elements and note text to existing section
                 existing_section["dataElements"].extend(section["dataElements"])
+                if section.get("description"):
+                    existing_section["description"] = "\n".join(
+                        filter(None, [existing_section.get("description"), section["description"]])
+                    )
 
                 # Mark this section for removal
                 sections_to_remove.add(section_id)
