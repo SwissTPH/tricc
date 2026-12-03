@@ -2650,8 +2650,8 @@ def set_prev_next_node(source_node, target_node, replaced_node=None, edge_only=F
     target_id, target_node = get_node_from_id(activity, target_node, edge_only)
     # if it is end node, attached it to the activity/page
     if not edge_only:
-        set_prev_node(source_node, target_node, replaced_node, edge_only)
-        set_next_node(source_node, target_node, replaced_node, edge_only)
+        set_prev_node(source_node, target_node, replaced_node, edge_only, activity=activity)
+        set_next_node(source_node, target_node, replaced_node, edge_only, activity=activity)
 
     if activity and not any([(e.source == source_id) and (e.target == target_id) for e in activity.edges]):
         if issubclass(source_node.__class__, TriccNodeSelect):
@@ -2761,14 +2761,18 @@ def replace_node(old, new, page=None):
     list_nodes = []
     for prev_node in old.prev_nodes:
         list_nodes.append(prev_node)
+    # the old node's neighbours stay on its page: link them there, not in ``new.activity``
+    # (an activity instance replacing a goto is its own activity; its nodes would then hold
+    # the page's next node, e.g. the page end, and never complete;
+    # fix/20261203-yaml-called-activity-not-main.md)
     for prev_node in list_nodes:
-        set_prev_next_node(prev_node, new, old)
+        set_prev_next_node(prev_node, new, old, activity=page)
     old.prev_nodes = set()
     list_nodes = []
     for next_node in old.next_nodes:
         list_nodes.append(next_node)
     for next_node in list_nodes:
-        set_prev_next_node(new, next_node, old)
+        set_prev_next_node(new, next_node, old, activity=page)
     old.next_nodes = set()
     if old in page.nodes:
         del page.nodes[old.id]
