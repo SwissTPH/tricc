@@ -7,7 +7,7 @@ Questionnaire items when repeat != 1 (default slot).
 
 from __future__ import annotations
 
-from typing import Optional, Union
+from typing import Optional
 
 from tricc_oo.models.base import get_repeat
 
@@ -20,14 +20,6 @@ def build_questionnaire_repeat_extension(repeat: int) -> dict:
     """SDC-compatible extension marking the concept capture slot on a Questionnaire item."""
     return {
         "url": TRICC_QUESTIONNAIRE_REPEAT_EXT,
-        "valueInteger": int(repeat),
-    }
-
-
-def build_observation_repeat_extension(repeat: int) -> dict:
-    """Extension persisted on extracted Observation resources."""
-    return {
-        "url": TRICC_OBSERVATION_REPEAT_EXT,
         "valueInteger": int(repeat),
     }
 

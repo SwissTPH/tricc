@@ -3,9 +3,6 @@ import os
 from typing import Dict
 
 from antlr4.error.ErrorListener import ErrorListener
-from antlr4 import CommonTokenStream, InputStream
-from tricc_oo.converters.cql.cqlLexer import cqlLexer
-from tricc_oo.converters.cql.cqlParser import cqlParser
 from tricc_oo.converters.cql.tricc_cqlVisitor import tricc_cqlVisitor
 from tricc_oo.converters.lang import LANG_DIR, load_lang_json, parse_cql_expression
 from tricc_oo.converters.utils import clean_name, unquote_literal
@@ -112,7 +109,7 @@ class cqlToXlsFormVisitor(tricc_cqlVisitor):
     """CQL parse tree -> TriccOperation.
 
     Visits a ``tricc_cqlParser.triccExpression`` tree (expressions) or a ``cqlParser.library``
-    tree (project libraries, ``transform_cql_lib_to_operations``): the profile keeps the
+    tree (project libraries): the profile keeps the
     upstream labels, so both trees have the same visitor methods.
     """
 
@@ -507,14 +504,3 @@ def transform_cql_to_operation(cql_input, context=None, quiet=False, parameters=
             logger.warning(e)
 
     return result
-
-
-def transform_cql_lib_to_operations(cql_input):
-    input_stream = InputStream(cql_input)
-    lexer = cqlLexer(input_stream)
-    stream = CommonTokenStream(lexer)
-    parser = cqlParser(stream)
-    tree = parser.library()
-    visitor = cqlToXlsFormVisitor()
-    visitor.visit(tree)
-    return visitor.xlsform_rows

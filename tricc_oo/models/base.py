@@ -160,8 +160,8 @@ class TriccBaseModel(BaseModel):
         return hash_value
 
     def get_name(self):
-        return f"{self.id}|{self.instance}|{self.version}" 
-    
+        return f"{self.id}|{self.instance}|{self.version}"
+
     def __str__(self):
         return self.get_name()
 
@@ -388,7 +388,13 @@ class TriccValueMixin:
         super().__init__(value=value)
 
     def get_datatype(self):
-        if str(type(self.value)) == "bool":
+        """The data type of the value.
+
+        ``"boolean"`` for a Python ``bool`` (tested first: ``bool`` is a subclass of ``int``),
+        ``"number"`` for a value whose text is all digits, otherwise the text of the Python type
+        (``"<class 'str'>"``, ``"<class 'float'>"``…).
+        """
+        if isinstance(self.value, bool):
             return "boolean"
         elif str(self.value).isnumeric():
             return "number"
@@ -556,16 +562,15 @@ class TriccOperator(StrEnum):
     TODAY = "today"
     NOW = "now"
     ABS = "abs"
-    MIN = "min" 
+    MIN = "min"
     MAX = "max"
     SUM = "sum"
     FORMAT_DATE = "format_date"
     CONTENT_VERSION = "content_version"  # no operand, build version of the content
-        # repeat TODO
+    # repeat TODO
     GET_REPEATED_VALUE = "get_repeated_value"
     GET_NUMBER_OF_REPEAT = "get_number_of_repeat"
     GET_HISTORY_VALUE = "get_history_value"
-
 
 
 RETURNS_BOOLEAN = [
@@ -880,7 +885,7 @@ class TriccOperation(BaseModel):
                     e.copy(**kwargs)
                     if isinstance(e, TriccOperation)
                     else (
-                        e.copy() if isinstance(e, (TriccReference, TriccOperation)) 
+                        e.copy() if isinstance(e, (TriccReference, TriccOperation))
                         else (
                             TriccReference(e.name) if hasattr(e, "name") else e
                         )
@@ -1084,34 +1089,6 @@ def string_join(left: Union[str, TriccOperation], right: Union[str, TriccOperati
 
     # Return a new TriccOperation with the merged operands
     return TriccOperation(operator=TriccOperator.CONCATENATE, reference=operands)
-
-
-# function that make a 2 part and
-# @param left part
-# @param right part
-def simple_and_join(left, right):
-    pass
-    # no term is considered as True
-    left_issue = left is None or left == ""
-    right_issue = right is None or right == ""
-    left_neg = not_clean(left)
-    right_neg = not_clean(right)
-    if left_issue and right_issue:
-        logger.critical("and with both terms empty")
-    elif left_neg == right or right_neg == left:
-        return TriccStatic(False)
-    elif left_issue:
-        logger.debug("and with empty left term")
-        return right
-    elif left == "1" or left == 1 or left == TriccStatic(True) or left is True:
-        return right
-    elif right_issue:
-        logger.debug("and with empty right term")
-        return left
-    elif right == "1" or right == 1 or right == TriccStatic(True) or right is True:
-        return left
-    else:
-        return TriccOperation(TriccOperator.AND, [left, right])
 
 
 def or_join(list_or, elm_and=None):

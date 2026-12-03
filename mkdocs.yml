@@ -24,6 +24,8 @@ nav:
   - Troubleshooting: troubleshooting.md
   - OpenSRP / FHIR-Core Export: open-srp-export.md
   - Transformation Test Coverage: testing/transformation-test-coverage.md
+  - Codebase Summary: codebase-summary.md
+  - Codebase Inventory: codebase-inventory.md
   - GitHub Pages: github-pages.md
 
 markdown_extensions:

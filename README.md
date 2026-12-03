@@ -1,5 +1,7 @@
 # TRICC-OO
 
+Developers: the architecture is described in [docs/codebase-summary.md](docs/codebase-summary.md)
+(per-file detail: [docs/codebase-inventory.md](docs/codebase-inventory.md)).
 
 ## Strategy
 

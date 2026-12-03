@@ -78,7 +78,6 @@ class TriccNodeCalculateBase(TriccNodeBaseModel):
 
         elif self.reference:
             return self.reference
-            logger.critical("Cannot get reference from a sting")
 
     def __str__(self):
         return self.get_name()
@@ -626,10 +625,6 @@ class TriccIntervention(BaseModel):
         self.segments.setdefault(proc, [])
         if segment not in self.segments[proc]:
             self.segments[proc].append(segment)
-
-    # TODO manage trad properly
-    def get_keyword_trad(keyword):
-        return keyword
 
     def _legacy_form_ids(self) -> List[str]:
         """Distinct ``form_id`` of the loaded roots, main start first."""

@@ -16,7 +16,6 @@ This is the reusable FHIR base layer. openSRP/fhircore-specific resources
 
 from __future__ import annotations
 
-import base64
 import copy
 import datetime
 import json
@@ -24,7 +23,6 @@ import logging
 import os
 import re
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from tricc_oo.converters.fhir.concept_mapper import get_fhir_resource
@@ -94,7 +92,6 @@ from tricc_oo.converters.fhir.questionnaire_item_mapper import (
     build_required_expression,
     build_hidden_extension,
     build_initial_expression,
-    build_initial_expression_cql,
     build_calculated_expression_fhirpath,
     build_item_answer_media_extension,
     build_item_control_display_item,
@@ -145,7 +142,6 @@ from tricc_oo.models.tricc import (
     TriccNodeSelect,
     TriccNodeSelectOption,
     TriccNodeSelectYesNo,
-    TriccNodeDisplayModel,
     TriccNodeTrigger,
 )
 from tricc_oo.models.calculate import TriccNodeDisplayCalculateBase, TriccNodePopulate
@@ -194,7 +190,7 @@ _ANSWER_LINK_ID_IN_EXPRESSION = re.compile(r"""linkId\s*=\s*['"]([^'"]+)['"]\s*\
 _NUMERIC_LITERAL = re.compile(r"^-?\d+(\.\d+)?$")
 # An answer path not already followed by the `.where($this.exists())` wrapper.
 _NOT_WRAPPED_YET = r"(?!\.where\(\$this\.exists\(\)\))"
-# `native` calls with no FHIRPath or CQL rendering here (xpath_to_cql writes `Zscore`,
+# `native` calls with no FHIRPath or CQL rendering here (the expression is written `Zscore`,
 # FUNCTION_MAP knows `ZScore`): passed through, they became the text 'Zscore'.
 _NATIVE_UNSUPPORTED_FUNCTIONS = frozenset({"zscore", "izscore"})
 
@@ -941,10 +937,6 @@ class FHIRStrategy(BaseOutPutStrategy):
         finally:
             self._leave_serialisation_context()
         item["_required"] = build_required_expression(fhirpath_expr)
-
-    def _questionnaire_item_text(self, value) -> Optional[str]:
-        """Render help/hint/label-like text for a Questionnaire item, or None if blank."""
-        return self._display_text_and_operation(value)[0]
 
     def _display_text_and_operation(self, value) -> Tuple[Optional[str], Optional[object]]:
         """Split a display-text field into static text and its dynamic tree.
@@ -3031,8 +3023,6 @@ class FHIRStrategy(BaseOutPutStrategy):
         if not self.cql_defines:
             return
 
-        import base64
-
         form_id = self.resolve_form_id()
         fhir_form = self.fhir_form_id
         # CQL names stay human-readable; FHIR Library.id is a UUID (REST / openSRP style)
@@ -3954,13 +3944,6 @@ class FHIRStrategy(BaseOutPutStrategy):
         if match.group("op") == "!=":
             return f"{membership}.not()"
         return membership
-
-    def _choice_codes_expr(self, answer_expr: str) -> str:
-        """Collection of choice codes from an ``…answer`` FHIRPath."""
-        answers = self._choice_answer_collection(answer_expr)
-        if answers.endswith(".answer"):
-            return f"{answers}.value.code"
-        return f"{answer_expr}.value.code" if answer_expr else answer_expr
 
     def _native_return_type(self, expr) -> Optional[str]:
         """FHIR type a ``native`` call returns (a project ``external`` declaration), else None."""

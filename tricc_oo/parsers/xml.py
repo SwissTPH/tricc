@@ -21,10 +21,6 @@ def read_drawio(file_content):
 
     return diagram_list
 
-
-def get_container_media(diagram, container_id):
-    # get the edge
-    return diagram.find(f".//object[@{type_name}='container_hint_media' and @id='{container_id}']")
     # get the image node
 
 
@@ -128,11 +124,3 @@ def get_edges_list(diagram):
         diagram,
         diagram.findall(".//mxCell[@edge][@source]") + diagram.findall(".//mxCell[@edge][@target]"),
     )
-
-
-def get_select_option_image(diagram, select_option_id):
-    # get the edge
-    edge = diagram.find(f".//mxCell[@edge and @target='{select_option_id}']")
-    # get the image node
-    if edge is not None and edge.attrib.get("source") is not None:
-        return diagram.find(f".//mxCell[@id='{edge.attrib.get('source')}' and not(@{type_name}) and not(@edge)]")

@@ -39,7 +39,6 @@ from tricc_oo.visitors.tricc import (
     process_operation_reference,
     serialize_display_relevance,
     is_display_skip_widget,
-    NO_LABEL,
 )
 
 logger = logging.getLogger("default")

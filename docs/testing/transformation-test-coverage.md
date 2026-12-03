@@ -53,7 +53,7 @@ This is the most important area for regression testing.
 | `generate_calculates`                      | `visitors/tricc.py:533`   | Creates derived calculate nodes from selects, rhombi, etc. | `basic_flow_with_calc.yaml` + select + rhombus cases |
 | `get_node_expressions`                     | `visitors/tricc.py:126`   | Builds the full relevance/calculate expression tree | Any fixture with `relevance` or conditional edges |
 | `get_node_expression` + term helpers (`get_calculation_terms`, `get_rhombus_terms`, `get_count_terms`, `get_add_terms`, ...) | `visitors/tricc.py` (multiple) | Low-level expression term construction | `minimal_decision.yaml`, count/add heavy clinical diagrams |
-| `add_used_calculate` / `get_max_named_version` | `visitors/tricc.py`     | Used during calculate deduplication & reference tracking | Complex calculation graphs |
+| `add_used_calculate`                          | `visitors/tricc.py`     | Used during calculate deduplication & reference tracking | Complex calculation graphs |
 | `clean_coalesce` (in XLSFormStrategy)      | `strategies/output/xls_form.py` | Expression cleanup for output | Any calculate-heavy fixture + XLS output validation |
 
 **High-value YAML test cases**:

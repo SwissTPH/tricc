@@ -30,7 +30,6 @@ from tricc_oo.models.tricc import (
     TriccNodeDecimal,
     TriccNodeInteger,
     TriccNodeQuantity,
-    TriccNodeTrigger,
     TriccNodeDate,
     TriccNodeSelectOne,
     TriccNodeSelectYesNo,

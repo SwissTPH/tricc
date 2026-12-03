@@ -274,18 +274,6 @@ def resolve_statement(statement_id: str, statements: Dict[str, Dict[str, Any]]) 
     return resolved
 
 
-def diff_statements(old: ResolvedStatement, new: ResolvedStatement) -> Dict[str, Dict[str, List[str]]]:
-    """What changed between two resolved statements: ``{field: {added: [...], removed: [...]}}``."""
-    changes: Dict[str, Dict[str, List[str]]] = {}
-    before, after = old.as_dict(), new.as_dict()
-    for name in ("operators",) + SET_FIELDS:
-        a = {f"{k}:{c}" for k, v in before[name].items() for c in v} if name == "operators" else set(before[name])
-        b = {f"{k}:{c}" for k, v in after[name].items() for c in v} if name == "operators" else set(after[name])
-        if a != b:
-            changes[name] = {"added": sorted(b - a), "removed": sorted(a - b)}
-    return changes
-
-
 # ---------------------------------------------------------------- the project's statements
 
 

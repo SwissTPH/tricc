@@ -47,6 +47,12 @@ TEST_STRATEGIES: Dict[str, Type] = {}
 # Decorators
 # ---------------------------------------------------------------------------
 
+def _require_class(kind: str, name: str, cls: object) -> None:
+    """Refuse anything but a class: a decorator left above a helper function must fail at import."""
+    if not isinstance(cls, type):
+        raise TypeError(f"{kind} strategy '{name}' must be a class, got {cls!r}")
+
+
 def register_input_strategy(name: str):
     """
     Decorator to register an input strategy under a stable name.
@@ -57,6 +63,7 @@ def register_input_strategy(name: str):
             ...
     """
     def decorator(cls: Type) -> Type:
+        _require_class("Input", name, cls)
         if name in INPUT_STRATEGIES and INPUT_STRATEGIES[name] is not cls:
             logger.warning(
                 f"Input strategy name '{name}' is already registered to "
@@ -80,6 +87,7 @@ def register_output_strategy(name: str):
             ...
     """
     def decorator(cls: Type) -> Type:
+        _require_class("Output", name, cls)
         if name in OUTPUT_STRATEGIES and OUTPUT_STRATEGIES[name] is not cls:
             logger.warning(
                 f"Output strategy name '{name}' is already registered to "
@@ -105,6 +113,7 @@ def register_test_strategy(name: str):
             ...
     """
     def decorator(cls: Type) -> Type:
+        _require_class("Test", name, cls)
         if name in TEST_STRATEGIES and TEST_STRATEGIES[name] is not cls:
             logger.warning(
                 f"Test strategy name '{name}' is already registered to "
@@ -126,6 +135,7 @@ def get_input_strategy(name_or_cls: str) -> Type: ...
 @overload
 def get_input_strategy(name_or_cls: Type) -> Type: ...
 
+
 def get_input_strategy(name_or_cls: Union[str, Type]) -> Type:
     """
     Resolve an input strategy by registered name or by passing the class directly.
@@ -143,11 +153,7 @@ def get_input_strategy(name_or_cls: Union[str, Type]) -> Type:
             f"got {type(name_or_cls)}"
         )
 
-    # Try exact registered name first
-    if name_or_cls in INPUT_STRATEGIES:
-        return INPUT_STRATEGIES[name_or_cls]
-
-    # Fallback: try class name (for convenience when people use the Python class name)
+    # Registered names and class names (``setdefault(cls.__name__, cls)`` at registration)
     if name_or_cls in INPUT_STRATEGIES:
         return INPUT_STRATEGIES[name_or_cls]
 
@@ -177,6 +183,7 @@ def get_output_strategy(name_or_cls: str) -> Type: ...
 @overload
 def get_output_strategy(name_or_cls: Type) -> Type: ...
 
+
 def get_output_strategy(name_or_cls: Union[str, Type]) -> Type:
     """
     Resolve an output strategy by registered name or by passing the class directly.
@@ -189,9 +196,6 @@ def get_output_strategy(name_or_cls: Union[str, Type]) -> Type:
             f"get_output_strategy expects a string name or a strategy class, "
             f"got {type(name_or_cls)}"
         )
-
-    if name_or_cls in OUTPUT_STRATEGIES:
-        return OUTPUT_STRATEGIES[name_or_cls]
 
     if name_or_cls in OUTPUT_STRATEGIES:
         return OUTPUT_STRATEGIES[name_or_cls]

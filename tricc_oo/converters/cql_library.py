@@ -98,7 +98,7 @@ CQL_TO_FHIR_TYPE = {
 }
 
 # Functions TRICC itself writes as CQL calls with no operator of their own
-# (``xpath_to_cql`` turns ``zscore(…)`` into ``Zscore(…)``). A project library may
+# (an author-written ``zscore(…)`` becomes ``Zscore(…)``). A project library may
 # redeclare them.
 BUILTIN_FUNCTION_TYPES: Dict[str, str] = {
     "zscore": "decimal",
@@ -313,7 +313,7 @@ def native_function_type(project, name) -> Optional[str]:
     """FHIR result type of a function called as written (a ``native`` operation), else None.
 
     The project's declarations first, then :data:`BUILTIN_FUNCTION_TYPES`. Names match
-    case-insensitively: ``xpath_to_cql`` writes ``Zscore`` for ``zscore``.
+    case-insensitively: a ``zscore`` call is written ``Zscore``.
     """
     signature = function_signature(project, name)
     if signature is not None:

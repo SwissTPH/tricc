@@ -60,7 +60,7 @@ from tricc_oo.visitors.utils import PROCESSES
 from tricc_oo.visitors.calls import CallState, instantiate_if_pending
 from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
 from tricc_oo.converters.datadictionnary import lookup_codesystems_code
-from tricc_oo.converters.tricc_to_xls_form import get_list_names, get_export_name
+from tricc_oo.converters.tricc_to_xls_form import get_list_names
 from tricc_oo.models.simplify import clear_simplify_cache, cost, simplify_operation
 
 logger = logging.getLogger("default")
@@ -83,14 +83,6 @@ def merge_node(from_node, to_node):
                 e.target = to_node.id
     else:
         logger.critical("Cannot merge not calculate nodes ")
-
-
-def get_max_version(dict):
-    max_version = None
-    for id, sim_node in dict.items():
-        if max_version is None or max_version.version < sim_node.version:
-            max_version = sim_node
-    return max_version
 
 
 def get_versions(name, iterable, repeat=None):
@@ -702,15 +694,6 @@ def is_display_skip_widget(node):
     return isinstance(node, TriccNodeDisplayModel) and not issubclass(
         node.__class__, TriccNodeCalculateBase
     )
-
-def get_max_named_version(calculates, name):
-    max = 0
-    if name in calculates:
-        for node in calculates[name].values():
-            if node.version > max:
-                max = node.version
-    return max
-
 
 def get_count_node(node):
     count_id = generate_id(f"count{node.id}")
@@ -1700,19 +1683,6 @@ def add_used_calculate(node, prev_node, calculates, used_calculates, processed_n
             )
 
 
-def get_select_not_available_options(node, group, label):
-    return {
-        0: TriccNodeSelectOption(
-            id=generate_id(f"notavaialble{node.id}"),
-            name="1",
-            label=label,
-            select=node,
-            group=group,
-            list_name=node.list_name,
-        )
-    }
-
-
 def get_select_yes_no_options(node, group):
     yes = TriccNodeSelectOption(
         id=generate_id(f"yes{node.id}"),
@@ -2168,32 +2138,6 @@ def is_prev_processed(prev_node, node, processed_nodes, local, loop_count=0 ):
     return True
 
 
-def print_trace(node, prev_node, processed_nodes, stashed_nodes, history=[]):
-
-    if node != prev_node:
-        if node in processed_nodes:
-            logger.warning(
-                "print trace :: node {}  was the last not processed ({}):{}".format(
-                    get_data_for_log(prev_node), node.id, ">".join(history)
-                )
-            )
-            # processed_nodes.add(prev_node)
-            return False
-        elif node in history:
-            logger.critical(
-                "print trace :: CYCLE node {} found in history ({})".format(
-                    get_data_for_log(prev_node), ">".join(history)
-                )
-            )
-            exit(1)
-        elif node in stashed_nodes:
-            #            logger.debug("print trace :: node {}::{} in stashed".format(node.__class__,node.get_name()))
-            return False
-            # else:
-        # logger.debug("print trace :: node {} not processed/stashed".format(node.get_name()))
-    return True
-
-
 def reverse_walkthrough(in_node, next_node, callback, processed_nodes, stashed_nodes, history=[]):
     # transform dead-end nodes
     if next_node == in_node and next_node not in stashed_nodes:
@@ -2251,38 +2195,6 @@ def reverse_walkthrough(in_node, next_node, callback, processed_nodes, stashed_n
                         stashed_nodes=stashed_nodes,
                         history=history,
                     )
-
-
-def get_prev_node_by_name(processed_nodes, name, node):
-    from tricc_oo.models.base import get_repeat
-
-    node_repeat = get_repeat(node)
-    # look for the node in the same activity
-    last_calc = get_last_version(name, processed_nodes, repeat=node_repeat)
-    if last_calc:
-        return last_calc
-
-    filtered = list(
-        filter(
-            lambda p_node: hasattr(p_node, "name")
-            and p_node.name == name
-            and get_repeat(p_node) == node_repeat
-            and p_node.instance == node.instance
-            and p_node.path_len <= node.path_len,
-            processed_nodes,
-        )
-    )
-    if len(filtered) == 0:
-        filtered = list(
-            filter(
-                lambda p_node: hasattr(p_node, "name")
-                and p_node.name == name
-                and get_repeat(p_node) == node_repeat,
-                processed_nodes,
-            )
-        )
-    if len(filtered) > 0:
-        return sorted(filtered, key=lambda x: x.path_len, reverse=False)[0]
 
 
 MIN_LOOP_COUNT = 10
@@ -3421,11 +3333,6 @@ def inject_activity_as_snippet(goto, parent_page, clone):
     return entry
 
 
-def replace_prev_next_node(prev_node, next_node, old_node, force=False):
-    replace_prev_node(prev_node, next_node, old_node)
-    replace_next_node(prev_node, next_node, old_node)
-
-
 def replace_prev_node(prev_node, next_node, old_node, force=False):
     # create a copy pf the list
     list_nodes = list(next_node.prev_nodes)
@@ -3533,23 +3440,6 @@ def loop_info(loop, **kwargs):
         i = 0
         logger.critical(f"{i}: {n.__class__}::{n.get_name()}")
         i += 1
-
-
-def has_loop(
-    node, processed_nodes, stashed_nodes, warn, node_path=[], action_on_loop=loop_info, action_on_other=None, **kwargs
-):
-    next_nodes = get_extended_next_nodes(node)
-    for next_node in next_nodes:
-        if next_node in node_path:
-            loop_start_key = node_path.index(next_node)
-            loop = node_path[loop_start_key:]
-            loop.append(node)
-            loop.append(next_node)
-            action_on_loop(loop, **kwargs)
-            return False
-    if callable(action_on_other):
-        action_on_other(next_node, **kwargs)
-    return True
 
 
 def get_extended_next_nodes(node):
