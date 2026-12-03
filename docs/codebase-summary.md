@@ -222,8 +222,6 @@ Behaviour-changing defects found while reading the code (not fixed, see the repo
 - `converters/cql_to_operation.py` `visitBetweenExpression`: a `between` expression raises
   `TypeError` (`ctx.expression(0)` with the TRICC profile contexts).
 - `models/base.py` `str(type(v)) == "bool"` is never true.
-- `visitors/xform_pd.py` `chf_clean_name(s, remove_dots=True)` shadows the function and would
-  raise; `get_tasksstrings` joins a group path and a dot-free name without a separator.
 - `strategies/input/drawio.py` `finalize` passes `project.pages` where `process_pages` expects
   the project (the `elif project.start_pages` branch).
 - `models/lang.py` `SingletonLangClass.__init__` resets `po_file` on every call.
