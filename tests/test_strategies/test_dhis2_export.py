@@ -111,6 +111,15 @@ def test_yes_no_with_written_options_is_boolean(metadata):
     assert _hide_condition(metadata, "fever_days") == "!(#{fever} == true)"
 
 
+def test_options_reference_their_option_set(metadata):
+    # DHIS2 2.42 keeps the link on the option: an update without it empties the option set
+    options = {option["id"]: option for option in metadata["options"]}
+    for option_set in metadata["optionSets"]:
+        for order, ref in enumerate(option_set["options"], start=1):
+            assert options[ref["id"]]["optionSet"] == {"id": option_set["id"]}
+            assert options[ref["id"]]["sortOrder"] == order
+
+
 def test_select_with_option_set_has_option_set_value(metadata):
     for de in metadata["dataElements"]:
         assert bool(de.get("optionSet")) == bool(de.get("optionSetValue")), de

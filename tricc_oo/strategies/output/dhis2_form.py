@@ -482,7 +482,10 @@ class DHIS2Strategy(BaseOutPutStrategy):
                                 "id": option_id,
                                 "name": self.get_display(option),
                                 "shortName": option.name[:50],
-                                "code": str(option.name).replace('\u00a0', ' ').strip()
+                                "code": str(option.name).replace('\u00a0', ' ').strip(),
+                                # the option owns the link: without it an update empties the set
+                                "optionSet": {"id": option_set_id},
+                                "sortOrder": len(option_set["options"]) + 1,
                             }
                             self.options[option_id] = option_def
 
