@@ -14,6 +14,7 @@ from tricc_oo.visitors.tricc import (
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
 import datetime
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
+from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.models.base import (
     not_clean, TriccOperation,
     TriccNull, TriccStatic, TriccReference
@@ -26,7 +27,8 @@ from tricc_oo.models.tricc import (
     TriccNodeCalculateBase,
     TriccNodeActivity,
     TriccNodeSelect,
-    TriccNodeSelectYesNo,
+    TriccNodeSelectMultiple,
+    TriccNodeNote,
 )
 from tricc_oo.models.calculate import TriccNodeDisplayCalculateBase
 from tricc_oo.models.ordered_set import OrderedSet
@@ -36,7 +38,12 @@ logger = logging.getLogger("default")
 # Namespace for deterministic UUIDs
 UUID_NAMESPACE = uuid.UUID('87654321-4321-8765-cba9-fed098765432')
 
+# option names of a yes / no question, exported as a BOOLEAN data element
+YESNO_TRUE_NAMES = {"true", "yes", "1", "y"}
+YESNO_FALSE_NAMES = {"false", "no", "0", "n"}
 
+
+@register_output_strategy("DHIS2Strategy")
 class DHIS2Strategy(BaseOutPutStrategy):
     processes = ["main"]
     # program rule expressions have no null literal: null is written false
@@ -87,6 +94,12 @@ class DHIS2Strategy(BaseOutPutStrategy):
         else:
             return ret
 
+    def program_id(self, name):
+        """UID of an object owned by the program (stage, section, stage data element, rule,
+        rule action, rule variable): two programs with the same questions share none of them.
+        Data elements, option sets and options are keyed by name only and shared."""
+        return self.generate_id(f"{self.program_metadata['id']}:{name}")
+
     def generate_id(self, name):
         """Generate DHIS2-compliant UID: 1 letter + 10 alphanumeric characters"""
         # Convert UUID to base62-like string and take first 11 chars, ensuring starts with letter
@@ -110,11 +123,112 @@ class DHIS2Strategy(BaseOutPutStrategy):
         return first_char + remaining_chars
 
     def get_option_value(self, option_name):
+        """The value stored for an answer: the option name is the option code."""
         if option_name == 'true':
             return TriccStatic(True)
         elif option_name == 'false':
             return TriccStatic(False)
-        return self.concept_map.get(option_name, option_name)
+        return option_name
+
+    @staticmethod
+    def is_boolean_select(node):
+        """A select whose options are a yes / no pair: a BOOLEAN data element, no option set."""
+        if not issubclass(node.__class__, TriccNodeSelect):
+            return False
+        options = [o for o in (getattr(node, 'options', None) or {}).values() if isinstance(o, TriccNodeSelectOption)]
+        if not options:
+            return False
+        names = {str(o.name).strip().lower() for o in options}
+        return names <= (YESNO_TRUE_NAMES | YESNO_FALSE_NAMES)
+
+    @staticmethod
+    def boolean_literal(answer):
+        """``'true'`` / ``'false'`` for a yes / no answer (option or code), else None."""
+        if isinstance(answer, TriccNodeSelectOption):
+            answer = answer.name
+        elif isinstance(answer, (TriccStatic, TriccReference)):
+            answer = answer.value
+        if isinstance(answer, bool):
+            return str(answer).lower()
+        if not isinstance(answer, str):
+            return None
+        answer = answer.strip().strip("'").lower()
+        if answer in YESNO_TRUE_NAMES:
+            return "true"
+        if answer in YESNO_FALSE_NAMES:
+            return "false"
+        return None
+
+    @staticmethod
+    def referenced_node(ref):
+        """The node behind an operand (a node or a reference to one), else None."""
+        if isinstance(ref, TriccReference):
+            ref = ref.value
+        return ref if isinstance(ref, TriccNodeBaseModel) else None
+
+    def org_units(self):
+        """tricc.yaml ``parameters.dhis2_org_units``: org unit UIDs the program is assigned to."""
+        value = (getattr(self.project, 'parameters', None) or {}).get('dhis2_org_units')
+        if isinstance(value, str):
+            value = [value]
+        return [str(v).strip() for v in (value or []) if str(v).strip()]
+
+    def is_compulsory(self, node):
+        """Whether ``required`` is a static true; a condition is a SETMANDATORYFIELD rule."""
+        from tricc_oo.converters.xml_to_tricc import _required_token_bool
+
+        required = getattr(node, 'required', None)
+        if isinstance(required, TriccStatic):
+            required = required.value
+        if required is None or isinstance(required, (bool, int, float, str)):
+            return bool(_required_token_bool(required))
+        return False
+
+    def show_condition(self, node):
+        """The relevance as a rule condition, None when the node is always shown."""
+        relevance = getattr(node, 'relevance', None)
+        if not relevance:
+            return None
+        condition = self.convert_expression_to_string(relevance)
+        return None if condition in (None, "", "true") else condition
+
+    def generate_required_rule(self, node, de_id):
+        """SETMANDATORYFIELD for a field required under a condition.
+
+        A conditional ``required``, or a required field with a relevance: Capture does not
+        hide a compulsory field, so such a field is not compulsory and is required by a rule
+        while it is shown.
+        """
+        required = getattr(node, 'required', None)
+        conditions = []
+        shown = self.show_condition(node)
+        if shown:
+            conditions.append(shown)
+        if isinstance(required, (TriccOperation, TriccReference)):
+            condition = self.convert_expression_to_string(required)
+            if not condition or condition == "false":
+                return
+            if condition != "true":
+                conditions.append(condition)
+        elif not (shown and self.is_compulsory(node)):
+            return
+        if not conditions:
+            return
+        rule_id = self.program_id(f"rule_{node.get_name()}_required")
+        action_id = self.generate_id(f"action_{rule_id}")
+        self.program_rule_actions.append({
+            "id": action_id,
+            "programRuleActionType": "SETMANDATORYFIELD",
+            "dataElement": {"id": de_id},
+            "programRule": {"id": rule_id},
+        })
+        self.program_rules.append({
+            "id": rule_id,
+            "name": f"Require `{self.get_export_name(node)}` when condition met",
+            "description": f"Require `{self.get_display(node)}` while it is shown and required",
+            "condition": " && ".join(f"({c})" if "||" in c else c for c in conditions),
+            "programRuleActions": [{"id": action_id}],
+        })
 
     def get_tricc_operation_expression(self, operation):
         return self.serialize_simplified(operation, self._tricc_operation_expression)
@@ -154,17 +268,32 @@ class DHIS2Strategy(BaseOutPutStrategy):
             )
 
     def get_display(self, node):
-        from tricc_oo.visitors.text_injection import serialize_injection_for_js_text
-
         if hasattr(node, 'label') and node.label:
             ret = node.label
         elif hasattr(node, 'name') and node.name:
             ret = node.name
         else:
             ret = str(node.id)
-        if not isinstance(ret, str):
-            ret = serialize_injection_for_js_text(ret)
-        return ret.replace('\u00a0', ' ').strip()
+        return self.display_text(ret)
+
+    def display_text(self, value):
+        """Plain text of a display value (label, hint, help); a node gives its own label."""
+        from tricc_oo.visitors.text_injection import serialize_injection_for_js_text
+
+        if value is None:
+            return ""
+        if isinstance(value, TriccNodeBaseModel):
+            return self.get_display(value)
+        if not isinstance(value, str):
+            value = serialize_injection_for_js_text(value)
+        return (value or "").replace('\u00a0', ' ').strip()
+
+    def get_description(self, node):
+        """``hint`` then ``help``: the data element description, shown by the (i) icon.
+
+        Joined by a dash: the Capture tooltip shows a line break as a space."""
+        texts = [self.display_text(getattr(node, attr, None)) for attr in ('hint', 'help')]
+        return " \u2014 ".join(t for t in texts if t)
 
     def execute(self):
         version = datetime.datetime.now().strftime("%Y%m%d%H%M")
@@ -186,6 +315,9 @@ class DHIS2Strategy(BaseOutPutStrategy):
         logger.info("print the export")
         self.export(self.project.start_pages, version=version)
 
+        logger.info("validate the output")
+        self.validate()
+
     def map_tricc_type_to_dhis2_value_type(self, node):
         mapping = {
             'text': 'TEXT',
@@ -199,35 +331,43 @@ class DHIS2Strategy(BaseOutPutStrategy):
             'yesno': 'BOOLEAN',
             'boolean': 'BOOLEAN',
             'not_available': 'BOOLEAN',
-            'note': 'LONG_TEXT'
         }
         return mapping.get(node.tricc_type, 'TEXT')
 
     def generate_base(self, node, processed_nodes, **kwargs):
         if generate_base(node, processed_nodes, **kwargs):
-            if getattr(node, 'name', '') not in ('true', 'false'):
+            # an option is a code, not a variable
+            if getattr(node, 'name', '') not in ('true', 'false') and not isinstance(node, TriccNodeSelectOption):
                 self.concept_map[node.name] = self.generate_id(self.get_export_name(node))
             return True
         return False
+
+    def has_data_element(self, node):
+        """Whether ``node`` is exported as a data element (``generate_export``); a note is text."""
+        return (
+            issubclass(node.__class__, TriccNodeDisplayModel)
+            and not isinstance(node, (TriccNodeSelectOption, TriccNodeNote))
+            and not issubclass(node.__class__, TriccNodeCalculateBase)
+        )
 
     def generate_relevance(self, node, processed_nodes, **kwargs):
         if not is_ready_to_process(node, processed_nodes, strict=True):
             return False
 
         if node not in processed_nodes:
-            relevance = None
-            if hasattr(node, 'relevance') and node.relevance:
-                relevance = node.relevance
-            if hasattr(node, 'expression') and node.expression:
-                relevance = node.expression
+            is_activity = isinstance(node, TriccNodeActivity)
+            # a HIDEFIELD action needs a data element: calculates are rule variables only
+            if not is_activity and not self.has_data_element(node):
+                return True
+            relevance = getattr(node, 'relevance', None)
             if relevance:
-                relevance_str = self.convert_expression_to_string(not_clean(relevance))
-                if relevance_str and relevance_str != 'false':
-                    # Create program rule action for hiding/showing based on relevance
-                    rule_id = self.generate_id(f"rule_{node.get_name()}_relevance")
+                # DHIS2 hides the field while the rule condition is true: the negated relevance
+                hide_condition = self.convert_expression_to_string(not_clean(relevance))
+                if hide_condition and hide_condition != 'false':
+                    rule_id = self.program_id(f"rule_{node.get_name()}_relevance")
                     action_id = self.generate_id(f"action_{rule_id}")
 
-                    if isinstance(node, TriccNodeActivity):
+                    if is_activity:
                         # For activities, use HIDESECTION action instead of HIDEFIELD
                         # Store activity reference for later section ID assignment
                         program_rule_action = {
@@ -237,7 +377,6 @@ class DHIS2Strategy(BaseOutPutStrategy):
                             "programRule": {"id": rule_id},
                         }
                     else:
-                        # For regular nodes, use HIDEFIELD action
                         program_rule_action = {
                             "id": action_id,
                             "programRuleActionType": "HIDEFIELD",
@@ -248,33 +387,56 @@ class DHIS2Strategy(BaseOutPutStrategy):
                         }
                     self.program_rule_actions.append(program_rule_action)
 
-                    # Create program rule referencing the action
-                    condition = self.simplify_expression(f"!({relevance_str})")  # Negate for hide when true
-                    condition = self.simplify_expression(condition)
                     self.program_rules.append({
                         "id": rule_id,
                         "name": f"Hide `{self.get_export_name(node)}` when condition met",
                         "description": f"Hide `{self.get_display(node)}` based on relevance",
-                        "condition": condition,
+                        "condition": hide_condition,
                         "programRuleActions": [{"id": action_id}]
                     })
         return True
 
+    def generate_note(self, node):
+        """A note is text, not a data element.
+
+        Shown under a condition: a ``DISPLAYTEXT`` program rule (feedback panel) with the
+        relevance as condition. Always shown: the description of the current section.
+        """
+        text = self.get_display(node)
+        if not text:
+            return
+        relevance = getattr(node, 'relevance', None)
+        show_condition = self.convert_expression_to_string(relevance) if relevance else "true"
+        if show_condition == "false":
+            return
+        if show_condition == "true":
+            section = self.sections.get(self.current_section)
+            if section is not None:
+                section["description"] = "\n".join(filter(None, [section.get("description"), text]))
+            return
+        rule_id = self.program_id(f"rule_{node.get_name()}_display")
+        action_id = self.generate_id(f"action_{rule_id}")
+        self.program_rule_actions.append({
+            "id": action_id,
+            "programRuleActionType": "DISPLAYTEXT",
+            "location": "feedback",
+            "content": text,
+            "programRule": {"id": rule_id},
+        })
+        self.program_rules.append({
+            "id": rule_id,
+            "name": f"Show `{self.get_export_name(node)}`",
+            "description": f"Show the note `{text[:200]}` based on relevance",
+            "condition": show_condition,
+            "programRuleActions": [{"id": action_id}],
+        })
+
     def generate_data_element(self, node):
-        if issubclass(node.__class__, TriccNodeDisplayModel) and not isinstance(node, TriccNodeSelectOption):
+        if self.has_data_element(node):
             de_id = self.generate_id(self.get_export_name(node))
 
-            # Check if this is a boolean question (yes/no with boolean options)
-            is_boolean_question = False
-            if hasattr(node, 'options') and node.options:
-                option_names = [
-                    str(self.get_export_name(opt)).lower()
-                    for opt in node.options.values()
-                    if isinstance(opt, TriccNodeSelectOption)]
-                # If options are only true/false or yes/no variants, treat as boolean
-                boolean_options = {'true', 'false', 'yes', 'no', '1', '0'}
-                if all(opt in boolean_options for opt in option_names):
-                    is_boolean_question = True
+            # a yes / no question is a BOOLEAN data element (stored true / false)
+            is_boolean_question = self.is_boolean_select(node)
 
             # Override valueType for boolean questions
             value_type = self.map_tricc_type_to_dhis2_value_type(node)
@@ -291,15 +453,16 @@ class DHIS2Strategy(BaseOutPutStrategy):
                 "domainType": "TRACKER",
                 "aggregationType": "NONE"
             }
-            if issubclass(node.__class__, TriccNodeSelect) and not isinstance(node, TriccNodeSelectYesNo):
-                data_element["optionSetValue"] = True
-
+            description = self.get_description(node)
+            if description:
+                data_element["description"] = description
             # Only create optionSet for non-boolean select questions
             if node.tricc_type in ['select_one', 'select_multiple'] and not is_boolean_question:
                 # Create optionSet for choices
                 if hasattr(node, 'options') and node.options:
                     option_set_id = self.generate_id(f"optionset_{node.name}")
                     data_element["optionSet"] = {"id": option_set_id}
+                    data_element["optionSetValue"] = True
 
                     # Create the actual optionSet definition
                     option_set = {
@@ -314,17 +477,15 @@ class DHIS2Strategy(BaseOutPutStrategy):
                     for key, option in node.options.items():
                         if isinstance(option, TriccNodeSelectOption):
                             option_id = self.generate_id(f"option_{node.name}_{option.name}")
-                            option_name = self.get_export_name(option)
-                            if isinstance(option_name, str):
-                                option_name = option_name.replace('\u00a0', ' ').strip()
-                            elif isinstance(option_name, (TriccStatic, TriccReference, TriccNull)):
-                                option_name = str(option_name.value)
-                            # Create separate option entityif
+                            # the code is the stored value: the option name, as in XLSForm
                             option_def = {
                                 "id": option_id,
                                 "name": self.get_display(option),
                                 "shortName": option.name[:50],
-                                "code": str(self.get_export_name(option))
+                                "code": str(option.name).replace('\u00a0', ' ').strip(),
+                                # the option owns the link: without it an update empties the set
+                                "optionSet": {"id": option_set_id},
+                                "sortOrder": len(option_set["options"]) + 1,
                             }
                             self.options[option_id] = option_def
 
@@ -336,13 +497,15 @@ class DHIS2Strategy(BaseOutPutStrategy):
             self.data_elements[node.name] = data_element
 
             # Create program rule variable for this data element
-            var_id = self.generate_id(f"var_{node.name}")
+            var_id = self.program_id(f"var_{node.name}")
             var_name = self.get_export_name(node)
             program_rule_variable = {
                 "id": var_id,
                 "name": var_name,
                 "programRuleVariableSourceType": "DATAELEMENT_CURRENT_EVENT",
                 "dataElement": {"id": de_id},
+                # the variable gives the option code (the stored value), not the option name
+                "useCodeForOptionSet": "optionSet" in data_element,
                 "program": {"id": self.program_metadata["id"]}
             }
             self.program_rule_variables.append(program_rule_variable)
@@ -355,7 +518,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
         if generate_calculate(node, processed_nodes, **kwargs):
             if issubclass(node.__class__, TriccNodeCalculateBase) and node.expression:
                 # Create program rule variable for the calculate
-                var_id = self.generate_id(self.get_export_name(node))
+                var_id = self.program_id(f"var_{self.get_export_name(node)}")
                 expression_str = self.convert_expression_to_string(node.expression)
 
                 # Determine data type from operation
@@ -399,7 +562,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
         process = ["main"]
 
         # Create program stage
-        stage_id = self.generate_id(self.get_export_name(activity))
+        stage_id = self.program_id(f"stage_{self.get_export_name(activity)}")
         program_stage = {
             "id": stage_id,
             "name": getattr(activity.root, 'label', 'Main Stage').replace('\u00a0', ' ').strip(),
@@ -489,7 +652,7 @@ class DHIS2Strategy(BaseOutPutStrategy):
             relevance_expression = self.get_tricc_operation_expression(relevance_expression)
 
         # Create section
-        section_id = self.generate_id(f"section_{name}")
+        section_id = self.program_id(f"section_{name}")
         section_name = name
         if cur_group and hasattr(cur_group, 'label') and cur_group.label:
             section_name = cur_group.label.replace('\u00a0', ' ').strip()
@@ -523,18 +686,22 @@ class DHIS2Strategy(BaseOutPutStrategy):
             return False
 
         if node not in processed_nodes:
+            if isinstance(node, TriccNodeNote):
+                self.generate_note(node)
             # Skip creating data elements for calculate nodes - they should only be program rule variables
-            if not issubclass(node.__class__, TriccNodeCalculateBase):
+            elif not issubclass(node.__class__, TriccNodeCalculateBase):
                 data_element = self.generate_data_element(node)
                 if data_element:
                     # Add to program stage
                     if self.program_metadata["programStages"]:
-                        psde_id = self.generate_id(f"psde_{node.name}")
+                        psde_id = self.program_id(f"psde_{node.name}")
                         psde = {
                             "id": psde_id,
                             "dataElement": {"id": data_element["id"]},
-                            "compulsory": bool(getattr(node, 'required', False))
+                            # a field with a relevance is required by a rule (a compulsory one is not hidden)
+                            "compulsory": self.is_compulsory(node) and not self.show_condition(node)
                         }
+                        self.generate_required_rule(node, data_element["id"])
                         self.program_metadata["programStages"][-1]["programStageDataElements"].append(psde)
 
                         # Add data element to current section
@@ -552,8 +719,8 @@ class DHIS2Strategy(BaseOutPutStrategy):
         for section in sorted(self.sections.values(), key=lambda x: x["sortOrder"]):
             section_id = section["id"]
             activity_ref = section.get("activity_ref")
-            # Remove empty sections
-            if not section.get("dataElements"):
+            # Remove empty sections (a section holding only a note text is kept)
+            if not section.get("dataElements") and not section.get("description"):
                 sections_to_remove.add(section_id)
 
             # Check for sections with same activity_ref
@@ -561,8 +728,12 @@ class DHIS2Strategy(BaseOutPutStrategy):
                 # Merge this section into the existing one
                 existing_section = self.sections[prev_section_id]
 
-                # Move data elements to existing section
+                # Move data elements and note text to existing section
                 existing_section["dataElements"].extend(section["dataElements"])
+                if section.get("description"):
+                    existing_section["description"] = "\n".join(
+                        filter(None, [existing_section.get("description"), section["description"]])
+                    )
 
                 # Mark this section for removal
                 sections_to_remove.add(section_id)
@@ -670,6 +841,14 @@ class DHIS2Strategy(BaseOutPutStrategy):
 
         # Build the program with references to other entities
         program_payload = dict(self.program_metadata)
+        org_units = self.org_units()
+        if org_units:
+            program_payload["organisationUnits"] = [{"id": uid} for uid in org_units]
+        else:
+            logger.warning(
+                "DHIS2: no org unit for the program (tricc.yaml parameters.dhis2_org_units): "
+                "assign the program to its org units in DHIS2 after the import"
+            )
         if program_rule_variables_payload:
             program_payload["programRuleVariables"] = [
                 {"id": var["id"]}
@@ -716,6 +895,32 @@ class DHIS2Strategy(BaseOutPutStrategy):
             json.dump(full_payload, f, indent=2)
         logger.info(f"Exported complete DHIS2 metadata to {metadata_file}")
 
+    def metadata_path(self) -> str:
+        """Path of the metadata file written by :meth:`export`."""
+        form_id = self.project.intervention_name() or "dhis2_program"
+        return os.path.join(self.output_path, form_id, f"{form_id}_metadata.json")
+
+    def validate(self) -> bool:
+        """Check that the metadata file exists and parses as JSON with a ``programs`` list.
+
+        No DHIS2 server is called: the import itself is the server-side check.
+        """
+        metadata_file = self.metadata_path()
+        if not os.path.exists(metadata_file):
+            logger.error(f"DHIS2 metadata file not found: {metadata_file}")
+            return False
+        try:
+            with open(metadata_file, encoding="utf-8") as f:
+                payload = json.load(f)
+        except (OSError, ValueError) as e:
+            logger.error(f"DHIS2 metadata validation failed: {e}")
+            return False
+        if not isinstance(payload.get("programs"), list) or not payload["programs"]:
+            logger.error(f"DHIS2 metadata has no programs: {metadata_file}")
+            return False
+        logger.info("DHIS2 metadata validation successful")
+        return True
+
     def get_tricc_operation_operand(self, r):
         if isinstance(r, TriccOperation):
             return self.get_tricc_operation_expression(r)
@@ -723,8 +928,11 @@ class DHIS2Strategy(BaseOutPutStrategy):
             # program rule expressions have no null literal: an unknown test is false
             return "false"
         elif isinstance(r, TriccReference):
-            # Use variable name from concept_map
-            node_id = self.concept_map.get(r.value.name, self.get_export_name(r.value))
+            # Use variable name from concept_map (a reference left unresolved names the node)
+            if isinstance(r.value, str):
+                node_id = self.concept_map.get(r.value, r.value)
+            else:
+                node_id = self.concept_map.get(r.value.name, self.get_export_name(r.value))
             return f"#{{{node_id}}}"
         elif isinstance(r, TriccStatic):
             if isinstance(r.value, bool):
@@ -780,11 +988,26 @@ class DHIS2Strategy(BaseOutPutStrategy):
         return expr
 
     # Operation methods for DHIS2 expressions
+    def boolean_answer_operands(self, ref_expressions, original_references):
+        """Operands of a comparison with a yes / no question: its answer written true / false."""
+        refs = list(original_references or [])
+        out = list(ref_expressions)
+        if len(refs) == 2 and len(out) == 2:
+            for i in (0, 1):
+                node = self.referenced_node(refs[i])
+                if node is not None and self.is_boolean_select(node):
+                    literal = self.boolean_literal(refs[1 - i])
+                    if literal is not None:
+                        out[1 - i] = literal
+        return out
+
     def tricc_operation_equal(self, ref_expressions, original_references=None):
-        return f"{ref_expressions[0]} == {ref_expressions[1]}"
+        left, right = self.boolean_answer_operands(ref_expressions, original_references)
+        return f"{left} == {right}"
 
     def tricc_operation_not_equal(self, ref_expressions, original_references=None):
-        return f"{ref_expressions[0]} != {ref_expressions[1]}"
+        left, right = self.boolean_answer_operands(ref_expressions, original_references)
+        return f"{left} != {right}"
 
     def tricc_operation_and(self, ref_expressions, original_references=None):
         if len(ref_expressions) == 1:
@@ -827,7 +1050,16 @@ class DHIS2Strategy(BaseOutPutStrategy):
         return f"{ref_expressions[0]} <= {ref_expressions[1]}"
 
     def tricc_operation_selected(self, ref_expressions, original_references=None):
-        # For DHIS2, check if value is selected in multi-select
+        refs = list(original_references or [])
+        node = self.referenced_node(refs[0]) if refs else None
+        if node is not None and self.is_boolean_select(node) and len(refs) > 1:
+            literal = self.boolean_literal(refs[1])
+            if literal is not None:
+                return f"{ref_expressions[0]} == {literal}"
+        if node is not None and not isinstance(node, TriccNodeSelectMultiple):
+            # one answer: the variable is the option code
+            return f"{ref_expressions[0]} == {ref_expressions[1]}"
+        # select_multiple (not exported as a multi-value field yet)
         return f"d2:countIfValue({ref_expressions[0]}, {ref_expressions[1]})>0"
 
     def tricc_operation_count(self, ref_expressions, original_references=None):

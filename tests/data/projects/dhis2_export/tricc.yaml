@@ -1,0 +1,15 @@
+# DHIS2 export defects (fix/20261203-dhis2-export-defects.md): rule polarity, select
+# conditions, rules on calculates, notes, help / hint, org units, compulsory fields.
+title: DHIS2 export
+input_strategy: YamlStrategy
+output_strategies:
+  - DHIS2Strategy
+parameters:
+  dhis2_org_units:
+    - TrBedOrgU01
+interventions:
+  - id: dhis2_export
+    name: dhis2_export
+    title: DHIS2 export
+    activity:
+      - activities/main.activity.yaml

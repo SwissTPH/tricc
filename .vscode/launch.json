@@ -52,10 +52,6 @@
           "value": "tests.test_build.TestBuildScript.test_build_with_cdss_strategy"
         },
         {
-          "label": "Spice Strategy Test",
-          "value": "tests.test_build.TestBuildScript.test_build_with_spice_strategy"
-        },
-        {
           "label": "Debug Level Test",
           "value": "tests.test_build.TestBuildScript.test_build_with_debug_level"
         },

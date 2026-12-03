@@ -12,6 +12,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version is the literal `false` is OR-ed with its earlier versions, like any boolean calculate,
   instead of replacing them (`coalesce(false, …)`).
 
+### Fixed
+- `DHIS2Strategy` is selectable by name (`-O DHIS2Strategy`) and validates its metadata file (#117)
+- DHIS2 export (#136): `HIDEFIELD` rules hide when the relevance is false (they were inverted)
+  and are no longer written for calculates (rejected at import); conditions on select answers
+  compare the option code, which is now the option name, and yes / no questions are `BOOLEAN`;
+  notes are `DISPLAYTEXT` rules or section descriptions instead of editable data elements;
+  `hint` / `help` are the data element description; options reference their option set (a
+  re-import emptied it); program-owned UIDs are scoped by program; a field is compulsory only
+  for a static `required` without relevance, otherwise a `SETMANDATORYFIELD` rule requires it
+
+### Added
+- `tricc.yaml` `parameters.dhis2_org_units`: org units the DHIS2 program is assigned to (#136)
+
+### Removed
+- The unmaintained Spice output (`SpiceStrategy`) and its capability package `@tricc/capabilities-spice` (#117)
+
 ## [1.6.31] - 2026-02-13
 
 ### Added
