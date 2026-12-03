@@ -136,11 +136,9 @@ Output strategies render them per target: XLSForm expressions (`xls_form.py`
 
 Input: `DrawioStrategy`, `YamlStrategy`. Output (registered with `@register_output_strategy`):
 `XLSFormStrategy`, `XLSFormCDSSStrategy`, `XLSFormCHTStrategy`, `XLSFormCHTHFStrategy`,
-`FHIRStrategy`, `OpenSRPStrategy`, `HTMLStrategy`, `OpenMRSStrategy`. The name
-`"BaseOutPutStrategy"` is registered too, but to the wrong object: the decorator in
-`base_output_strategy.py:10` sits on the helper function `_wrapped`, not on the class, so
-`get_output_strategy("BaseOutPutStrategy")` returns `_wrapped` and `list_output_strategies()`
-includes `_wrapped` (pre-existing, see §10). Test:
+`FHIRStrategy`, `OpenSRPStrategy`, `HTMLStrategy`, `OpenMRSStrategy`. The abstract bases
+(`BaseOutPutStrategy`, `BaseInputStrategy`) are not registered, and the three decorators raise
+`TypeError` when given anything but a class (`fix/20261203-base-output-registration.md`). Test:
 `TestSpecStrategy`. `DHIS2Strategy` is imported by `strategies/__init__.py` but never registered
 (`dhis2_form.py` has no `@register_output_strategy` decorator), so it cannot be selected by name; `SpiceStrategy`
 (`strategies/output/spice.py`) is neither imported nor registered.
@@ -221,9 +219,6 @@ Behaviour-changing defects found while reading the code (not fixed, see the repo
 - `strategies/output/xlsform_cht.py` `XLSFormCHTStrategy.validate`: `return jar_path` (:1091) sits
   inside the per-file loop, so only the first file is validated and `all_valid` is never returned;
   `BaseOutPutStrategy.execute` ignores the result of `validate()` anyway.
-- `strategies/output/base_output_strategy.py:10` `@register_output_strategy("BaseOutPutStrategy")`
-  decorates the helper `_wrapped` instead of the class (since commit 68fadb5 put `_wrapped` between
-  them): the name resolves to a function and `_wrapped` is listed as an output strategy.
 - `converters/cql_to_operation.py` `visitBetweenExpression`: a `between` expression raises
   `TypeError` (`ctx.expression(0)` with the TRICC profile contexts).
 - `models/base.py` `str(type(v)) == "bool"` is never true.
