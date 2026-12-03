@@ -90,7 +90,7 @@ New module `tricc_oo/models/simplify.py`, `simplify_operation(expr, null_values=
   / `or` follow Kleene (`null and false` = false, `null or true` = true). A separate class, not
   `TriccStatic(None)`, so a literal built without its value is never taken for null.
 - **Writing null.** Each output at the final serialization: CQL `null`, FHIRPath `{}`, HTML /
-  OpenMRS (JavaScript) `null`, DHIS2 `false` (no null literal in program rule expressions).
+  OpenMRS / CHT `context.expression` (JavaScript) `null`, DHIS2 `false` (no null literal in program rule expressions).
   XLSForm (XPath has no null): `''` as an argument of `coalesce` or of an operation that returns
   a text or a list (`concat`, …), else `false()`, including a whole relevance (an empty cell
   would mean "always relevant").

@@ -110,6 +110,9 @@ def test_each_output_writes_null():
     assert xls.get_tricc_operation_expression(op(T.AND, TriccNull(), TriccStatic(True))) == "0"
     assert FHIRStrategy.get_tricc_operation_operand(None, TriccNull()) == "null"
     assert FHIRStrategy.get_tricc_operation_operand_fhirpath(None, TriccNull()) == "{}"
+    from tricc_oo.serializers.js_expression import ChtJsExpressionRenderer
+
+    assert ChtJsExpressionRenderer().render(transform_cql_to_operation('"a" = null')) == "contact.a === null"
 
 
 def test_bounds_on_one_value():
