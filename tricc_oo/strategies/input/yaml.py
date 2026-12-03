@@ -63,6 +63,7 @@ from tricc_oo.strategies.registry import register_input_strategy
 
 # Core models
 from tricc_oo.models.tricc import (
+    TriccNodeCalculateBase,
     TriccIntervention,
     TriccNodeActivity,
     TriccSegment,
@@ -774,6 +775,13 @@ class YamlStrategy(BaseInputStrategy):
         if not getattr(root_node, "label", None):
             root_node.label = yaml_act.title
 
+        # ``process`` defaults to "main"; a called activity (activity_start) that does not
+        # declare one has none, so it is not taken for a start page
+        # (fix/20261203-yaml-called-activity-not-main.md)
+        process = yaml_act.process
+        if "process" not in yaml_act.model_fields_set and not isinstance(root_node, TriccNodeMainStart):
+            process = None
+
         # 2. Assemble the activity (segment when root is a main start) before ends,
         # so activity_end.__init__ can read activity.id.
         activity = node_container_for_root(
@@ -783,7 +791,7 @@ class YamlStrategy(BaseInputStrategy):
             name=activity_name,
             nodes=nodes,
             edges=edges,
-            process=yaml_act.process,
+            process=process,
         )
         for ynode in pending_ends:
             node = self._create_node(ynode, yaml_act, project, activity=activity)
@@ -815,7 +823,7 @@ class YamlStrategy(BaseInputStrategy):
         root_node.activity = activity
         root_node.group = activity
         if getattr(root_node, "process", None) is None:
-            root_node.process = yaml_act.process
+            root_node.process = process
         for node in nodes.values():
             node.activity = activity
             node.group = activity
@@ -1127,7 +1135,8 @@ class YamlStrategy(BaseInputStrategy):
             has_incoming = any(
                 e.target == node.id or e.target == node for e in activity.edges
             )
-            if not has_incoming and isinstance(node, TriccNodeCalculate):
+            # any calculate, populate reads included, as draw.io does (the root aside)
+            if not has_incoming and isinstance(node, TriccNodeCalculateBase) and node is not activity.root:
                 dangling.append(node)
         if dangling:
             activity.calculates.extend(dangling)
@@ -1139,7 +1148,12 @@ class YamlStrategy(BaseInputStrategy):
             return
 
         # process lives on the root node (start / activity_start), not on the activity itself
-        proc = getattr(root, "process", None) or getattr(activity, "process", None) or "main"
+        declared = getattr(root, "process", None) or getattr(activity, "process", None)
+        # a called activity (activity_start) that declares no process is not a start page,
+        # not "main" (fix/20261203-yaml-called-activity-not-main.md)
+        if declared is None and not isinstance(root, TriccNodeMainStart):
+            return
+        proc = declared or "main"
 
         if proc == "main" or proc is None:
             if "main" not in project.start_pages:

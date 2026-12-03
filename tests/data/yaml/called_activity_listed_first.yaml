@@ -1,0 +1,104 @@
+# A called activity (root activity_start, no process) listed before the process pages.
+# It is not a start page: the two process pages are chained (registration, then
+# history-and-physical) and both reach the form. A populate read drawn without an edge
+# on the registration page is walked, so the history question can read it. See
+# fix/20261203-yaml-called-activity-not-main.md.
+
+id: module_m
+title: "Module M"
+
+nodes:
+  - id: m_start
+    type: activity_start
+    label: "Module M"
+    name: module_m_start
+
+  - id: m_question
+    type: integer
+    name: m_question
+    label: "Question in module M"
+
+  - id: m_end
+    type: activity_end
+    name: module_m_end
+
+edges:
+  - id: m1
+    source: m_start
+    target: m_question
+  - id: m2
+    source: m_question
+    target: m_end
+
+---
+id: registration_page
+title: "Registration"
+process: registration
+
+nodes:
+  - id: r_start
+    type: start
+    form_id: called_first
+    label: "Registration"
+    name: start_registration
+
+  - id: r_question
+    type: integer
+    name: r_question
+    label: "Registration question"
+
+  - id: r_weight
+    type: populate
+    name: r_weight
+    label: "Weight on record"
+    context: encounter
+
+  - id: goto_m
+    type: goto
+    name: goto_m
+    label: "Registration calls module M"
+    link: module_m
+
+  - id: r_end
+    type: activity_end
+    name: end_registration
+
+edges:
+  - id: r1
+    source: r_start
+    target: r_question
+  - id: r2
+    source: r_question
+    target: goto_m
+  - id: r3
+    source: goto_m
+    target: r_end
+
+---
+id: history_page
+title: "History"
+process: history-and-physical
+
+nodes:
+  - id: h_start
+    type: start
+    label: "History"
+    name: start_history
+
+  - id: h_question
+    type: integer
+    name: h_question
+    label: "History question"
+    relevance: '"r_weight" > 0'
+
+  - id: h_end
+    type: end
+    name: end_history
+
+edges:
+  - id: h1
+    source: h_start
+    target: h_question
+  - id: h2
+    source: h_question
+    target: h_end
