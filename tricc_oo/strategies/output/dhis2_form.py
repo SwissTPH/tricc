@@ -27,7 +27,7 @@ from tricc_oo.models.tricc import (
     TriccNodeCalculateBase,
     TriccNodeActivity,
     TriccNodeSelect,
-    TriccNodeSelectYesNo,
+    TriccNodeSelectMultiple,
 )
 from tricc_oo.models.calculate import TriccNodeDisplayCalculateBase
 from tricc_oo.models.ordered_set import OrderedSet
@@ -36,6 +36,10 @@ logger = logging.getLogger("default")
 
 # Namespace for deterministic UUIDs
 UUID_NAMESPACE = uuid.UUID('87654321-4321-8765-cba9-fed098765432')
+
+# option names of a yes / no question, exported as a BOOLEAN data element
+YESNO_TRUE_NAMES = {"true", "yes", "1", "y"}
+YESNO_FALSE_NAMES = {"false", "no", "0", "n"}
 
 
 @register_output_strategy("DHIS2Strategy")
@@ -112,11 +116,48 @@ class DHIS2Strategy(BaseOutPutStrategy):
         return first_char + remaining_chars
 
     def get_option_value(self, option_name):
+        """The value stored for an answer: the option name is the option code."""
         if option_name == 'true':
             return TriccStatic(True)
         elif option_name == 'false':
             return TriccStatic(False)
-        return self.concept_map.get(option_name, option_name)
+        return option_name
+
+    @staticmethod
+    def is_boolean_select(node):
+        """A select whose options are a yes / no pair: a BOOLEAN data element, no option set."""
+        if not issubclass(node.__class__, TriccNodeSelect):
+            return False
+        options = [o for o in (getattr(node, 'options', None) or {}).values() if isinstance(o, TriccNodeSelectOption)]
+        if not options:
+            return False
+        names = {str(o.name).strip().lower() for o in options}
+        return names <= (YESNO_TRUE_NAMES | YESNO_FALSE_NAMES)
+
+    @staticmethod
+    def boolean_literal(answer):
+        """``'true'`` / ``'false'`` for a yes / no answer (option or code), else None."""
+        if isinstance(answer, TriccNodeSelectOption):
+            answer = answer.name
+        elif isinstance(answer, (TriccStatic, TriccReference)):
+            answer = answer.value
+        if isinstance(answer, bool):
+            return str(answer).lower()
+        if not isinstance(answer, str):
+            return None
+        answer = answer.strip().strip("'").lower()
+        if answer in YESNO_TRUE_NAMES:
+            return "true"
+        if answer in YESNO_FALSE_NAMES:
+            return "false"
+        return None
+
+    @staticmethod
+    def referenced_node(ref):
+        """The node behind an operand (a node or a reference to one), else None."""
+        if isinstance(ref, TriccReference):
+            ref = ref.value
+        return ref if isinstance(ref, TriccNodeBaseModel) else None
 
     def get_tricc_operation_expression(self, operation):
         return self.serialize_simplified(operation, self._tricc_operation_expression)
@@ -210,7 +251,8 @@ class DHIS2Strategy(BaseOutPutStrategy):
 
     def generate_base(self, node, processed_nodes, **kwargs):
         if generate_base(node, processed_nodes, **kwargs):
-            if getattr(node, 'name', '') not in ('true', 'false'):
+            # an option is a code, not a variable
+            if getattr(node, 'name', '') not in ('true', 'false') and not isinstance(node, TriccNodeSelectOption):
                 self.concept_map[node.name] = self.generate_id(self.get_export_name(node))
             return True
         return False
@@ -273,17 +315,8 @@ class DHIS2Strategy(BaseOutPutStrategy):
         if issubclass(node.__class__, TriccNodeDisplayModel) and not isinstance(node, TriccNodeSelectOption):
             de_id = self.generate_id(self.get_export_name(node))
 
-            # Check if this is a boolean question (yes/no with boolean options)
-            is_boolean_question = False
-            if hasattr(node, 'options') and node.options:
-                option_names = [
-                    str(self.get_export_name(opt)).lower()
-                    for opt in node.options.values()
-                    if isinstance(opt, TriccNodeSelectOption)]
-                # If options are only true/false or yes/no variants, treat as boolean
-                boolean_options = {'true', 'false', 'yes', 'no', '1', '0'}
-                if all(opt in boolean_options for opt in option_names):
-                    is_boolean_question = True
+            # a yes / no question is a BOOLEAN data element (stored true / false)
+            is_boolean_question = self.is_boolean_select(node)
 
             # Override valueType for boolean questions
             value_type = self.map_tricc_type_to_dhis2_value_type(node)
@@ -300,15 +333,13 @@ class DHIS2Strategy(BaseOutPutStrategy):
                 "domainType": "TRACKER",
                 "aggregationType": "NONE"
             }
-            if issubclass(node.__class__, TriccNodeSelect) and not isinstance(node, TriccNodeSelectYesNo):
-                data_element["optionSetValue"] = True
-
             # Only create optionSet for non-boolean select questions
             if node.tricc_type in ['select_one', 'select_multiple'] and not is_boolean_question:
                 # Create optionSet for choices
                 if hasattr(node, 'options') and node.options:
                     option_set_id = self.generate_id(f"optionset_{node.name}")
                     data_element["optionSet"] = {"id": option_set_id}
+                    data_element["optionSetValue"] = True
 
                     # Create the actual optionSet definition
                     option_set = {
@@ -323,17 +354,12 @@ class DHIS2Strategy(BaseOutPutStrategy):
                     for key, option in node.options.items():
                         if isinstance(option, TriccNodeSelectOption):
                             option_id = self.generate_id(f"option_{node.name}_{option.name}")
-                            option_name = self.get_export_name(option)
-                            if isinstance(option_name, str):
-                                option_name = option_name.replace('\u00a0', ' ').strip()
-                            elif isinstance(option_name, (TriccStatic, TriccReference, TriccNull)):
-                                option_name = str(option_name.value)
-                            # Create separate option entityif
+                            # the code is the stored value: the option name, as in XLSForm
                             option_def = {
                                 "id": option_id,
                                 "name": self.get_display(option),
                                 "shortName": option.name[:50],
-                                "code": str(self.get_export_name(option))
+                                "code": str(option.name).replace('\u00a0', ' ').strip()
                             }
                             self.options[option_id] = option_def
 
@@ -352,6 +378,8 @@ class DHIS2Strategy(BaseOutPutStrategy):
                 "name": var_name,
                 "programRuleVariableSourceType": "DATAELEMENT_CURRENT_EVENT",
                 "dataElement": {"id": de_id},
+                # the variable gives the option code (the stored value), not the option name
+                "useCodeForOptionSet": "optionSet" in data_element,
                 "program": {"id": self.program_metadata["id"]}
             }
             self.program_rule_variables.append(program_rule_variable)
@@ -815,11 +843,26 @@ class DHIS2Strategy(BaseOutPutStrategy):
         return expr
 
     # Operation methods for DHIS2 expressions
+    def boolean_answer_operands(self, ref_expressions, original_references):
+        """Operands of a comparison with a yes / no question: its answer written true / false."""
+        refs = list(original_references or [])
+        out = list(ref_expressions)
+        if len(refs) == 2 and len(out) == 2:
+            for i in (0, 1):
+                node = self.referenced_node(refs[i])
+                if node is not None and self.is_boolean_select(node):
+                    literal = self.boolean_literal(refs[1 - i])
+                    if literal is not None:
+                        out[1 - i] = literal
+        return out
+
     def tricc_operation_equal(self, ref_expressions, original_references=None):
-        return f"{ref_expressions[0]} == {ref_expressions[1]}"
+        left, right = self.boolean_answer_operands(ref_expressions, original_references)
+        return f"{left} == {right}"
 
     def tricc_operation_not_equal(self, ref_expressions, original_references=None):
-        return f"{ref_expressions[0]} != {ref_expressions[1]}"
+        left, right = self.boolean_answer_operands(ref_expressions, original_references)
+        return f"{left} != {right}"
 
     def tricc_operation_and(self, ref_expressions, original_references=None):
         if len(ref_expressions) == 1:
@@ -862,7 +905,16 @@ class DHIS2Strategy(BaseOutPutStrategy):
         return f"{ref_expressions[0]} <= {ref_expressions[1]}"
 
     def tricc_operation_selected(self, ref_expressions, original_references=None):
-        # For DHIS2, check if value is selected in multi-select
+        refs = list(original_references or [])
+        node = self.referenced_node(refs[0]) if refs else None
+        if node is not None and self.is_boolean_select(node) and len(refs) > 1:
+            literal = self.boolean_literal(refs[1])
+            if literal is not None:
+                return f"{ref_expressions[0]} == {literal}"
+        if node is not None and not isinstance(node, TriccNodeSelectMultiple):
+            # one answer: the variable is the option code
+            return f"{ref_expressions[0]} == {ref_expressions[1]}"
+        # select_multiple (not exported as a multi-value field yet)
         return f"d2:countIfValue({ref_expressions[0]}, {ref_expressions[1]})>0"
 
     def tricc_operation_count(self, ref_expressions, original_references=None):

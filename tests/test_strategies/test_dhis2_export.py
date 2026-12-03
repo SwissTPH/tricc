@@ -82,3 +82,35 @@ def test_no_hidefield_on_a_calculate(metadata):
         if action["programRuleActionType"] in ("HIDEFIELD", "SETMANDATORYFIELD"):
             assert action["dataElement"]["id"] in element_ids, action
     assert not any("is_heavy" in rule["name"] for rule in metadata.get("programRules", []))
+
+
+# (b) conditions on select answers use the stored option code -------------------------------
+
+
+def test_option_codes_are_the_option_names(metadata):
+    codes = {option["shortName"]: option["code"] for option in metadata["options"]}
+    assert codes == {"dry": "dry", "wet": "wet"}
+
+
+def test_option_set_variable_reads_the_code(metadata):
+    de_id = _data_element(metadata, "cough_kind")["id"]
+    variable = next(
+        v for v in metadata["programRuleVariables"] if v.get("dataElement", {}).get("id") == de_id
+    )
+    assert variable["useCodeForOptionSet"] is True
+
+
+def test_select_one_condition_compares_the_code(metadata):
+    assert _hide_condition(metadata, "wet_days") == "!(#{cough_kind} == 'wet')"
+
+
+def test_yes_no_with_written_options_is_boolean(metadata):
+    fever = _data_element(metadata, "fever")
+    assert fever["valueType"] == "BOOLEAN"
+    assert "optionSet" not in fever
+    assert _hide_condition(metadata, "fever_days") == "!(#{fever} == true)"
+
+
+def test_select_with_option_set_has_option_set_value(metadata):
+    for de in metadata["dataElements"]:
+        assert bool(de.get("optionSet")) == bool(de.get("optionSetValue")), de
