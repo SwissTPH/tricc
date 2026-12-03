@@ -14,6 +14,7 @@ from tricc_oo.visitors.tricc import (
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
 import datetime
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
+from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.models.base import (
     not_clean, TriccOperation,
     TriccNull, TriccStatic, TriccReference
@@ -37,6 +38,7 @@ logger = logging.getLogger("default")
 UUID_NAMESPACE = uuid.UUID('87654321-4321-8765-cba9-fed098765432')
 
 
+@register_output_strategy("DHIS2Strategy")
 class DHIS2Strategy(BaseOutPutStrategy):
     processes = ["main"]
     # program rule expressions have no null literal: null is written false
@@ -185,6 +187,9 @@ class DHIS2Strategy(BaseOutPutStrategy):
 
         logger.info("print the export")
         self.export(self.project.start_pages, version=version)
+
+        logger.info("validate the output")
+        self.validate()
 
     def map_tricc_type_to_dhis2_value_type(self, node):
         mapping = {
@@ -715,6 +720,32 @@ class DHIS2Strategy(BaseOutPutStrategy):
         with open(metadata_file, 'w') as f:
             json.dump(full_payload, f, indent=2)
         logger.info(f"Exported complete DHIS2 metadata to {metadata_file}")
+
+    def metadata_path(self) -> str:
+        """Path of the metadata file written by :meth:`export`."""
+        form_id = self.project.intervention_name() or "dhis2_program"
+        return os.path.join(self.output_path, form_id, f"{form_id}_metadata.json")
+
+    def validate(self) -> bool:
+        """Check that the metadata file exists and parses as JSON with a ``programs`` list.
+
+        No DHIS2 server is called: the import itself is the server-side check.
+        """
+        metadata_file = self.metadata_path()
+        if not os.path.exists(metadata_file):
+            logger.error(f"DHIS2 metadata file not found: {metadata_file}")
+            return False
+        try:
+            with open(metadata_file, encoding="utf-8") as f:
+                payload = json.load(f)
+        except (OSError, ValueError) as e:
+            logger.error(f"DHIS2 metadata validation failed: {e}")
+            return False
+        if not isinstance(payload.get("programs"), list) or not payload["programs"]:
+            logger.error(f"DHIS2 metadata has no programs: {metadata_file}")
+            return False
+        logger.info("DHIS2 metadata validation successful")
+        return True
 
     def get_tricc_operation_operand(self, r):
         if isinstance(r, TriccOperation):

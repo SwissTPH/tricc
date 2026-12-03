@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- `DHIS2Strategy` is selectable by name (`-O DHIS2Strategy`) and validates its metadata file (#117)
+
+### Removed
+- The unmaintained Spice output (`SpiceStrategy`) and its capability package `@tricc/capabilities-spice` (#117)
+
 ## [1.6.31] - 2026-02-13
 
 ### Added

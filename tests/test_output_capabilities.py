@@ -44,12 +44,9 @@ STATEMENTS, PACKAGE_JSON = _load_packages()
 
 def _strategy_class(name):
     import tricc_oo.strategies  # noqa: F401  (registers the built-in strategies)
-    from tricc_oo.strategies.output.dhis2_form import DHIS2Strategy
-    from tricc_oo.strategies.output.spice import SpiceStrategy
     from tricc_oo.strategies.registry import get_output_strategy
 
-    unregistered = {"DHIS2Strategy": DHIS2Strategy, "SpiceStrategy": SpiceStrategy}
-    return unregistered.get(name) or get_output_strategy(name)
+    return get_output_strategy(name)
 
 
 def _bare_instance(cls):

@@ -15,11 +15,9 @@ ships with tricc_oo in `tricc_oo/data/capabilities/`).
 | `@tricc/capabilities-html`         | `HTMLStrategy`         |                               |
 | `@tricc/capabilities-openmrs`      | `OpenMRSStrategy`      |                               |
 | `@tricc/capabilities-dhis2`        | `DHIS2Strategy`        |                               |
-| `@tricc/capabilities-spice`        | `SpiceStrategy`        |                               |
 
-`data_types` are declared, not probed. `DHIS2Strategy` and `SpiceStrategy` are not registered
-output strategies today (no `@register_output_strategy`), and `HTMLStrategy` cannot be
-instantiated (abstract `validate`); their statements describe their writers all the same.
+`data_types` are declared, not probed. `HTMLStrategy` cannot be instantiated (abstract
+`validate`); its statement describes its writer all the same.
 
 A statement names `TriccOperator` operators with the contexts where the output writes them
 (`form`; FHIR: `inline` = FHIRPath, `library` = CQL), catalogue functions
