@@ -89,8 +89,14 @@ New module `tricc_oo/models/simplify.py`, `simplify_operation(expr, null_values=
   `isfalse(null)`, `exists(null)` are false, `isnull(null)` is true; `not null` is null; `and`
   / `or` follow Kleene (`null and false` = false, `null or true` = true). A separate class, not
   `TriccStatic(None)`, so a literal built without its value is never taken for null.
+- **Tests on a literal.** `isnull` / `isnotnull` / `exists` / `notexists` fold on any literal
+  (`5 is null` → false), `istrue` / `isfalse` / `isnottrue` / `isnotfalse` on a boolean
+  (`false is true` → false). They never give null: `null is false` is false, in CQL too. Not
+  folded: the empty text `''` (a value in CQL, "not answered" in XLSForm). Example: a function
+  `IsAdult(age) := age is not null and age >= 18` inlined for `IsAdult(25)` becomes `true`.
 - **Writing null.** Each output at the final serialization: CQL `null`, FHIRPath `{}`, HTML /
-  OpenMRS / CHT `context.expression` (JavaScript) `null`, DHIS2 `false` (no null literal in program rule expressions).
+  OpenMRS / CHT `context.expression` (JavaScript) `null`, DHIS2 `false` (no null literal in
+  program rule expressions).
   XLSForm (XPath has no null): `''` as an argument of `coalesce` or of an operation that returns
   a text or a list (`concat`, …), else `false()`, including a whole relevance (an empty cell
   would mean "always relevant").

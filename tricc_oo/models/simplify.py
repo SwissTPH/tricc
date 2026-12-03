@@ -155,6 +155,36 @@ def _null_operand(expr):
     )
 
 
+def _fold_test(expr):
+    """The value of ``istrue`` / ``isfalse`` / ``isnull`` / ``exists`` / … on a literal, or None.
+
+    ``null`` gives its CQL value (``istrue(null)`` false, ``isnull(null)`` true). Any other
+    literal is not null; ``istrue`` / ``isfalse`` fold only on a boolean. The empty text ``''`` is
+    not folded: CQL reads it as a value, XLSForm as "not answered".
+    """
+    if expr.operator not in TESTS_ON_NULL or len(expr.reference) != 1:
+        return None
+    arg = expr.reference[0]
+    if _is_null(arg):
+        return TriccStatic(TESTS_ON_NULL[expr.operator])
+    if not isinstance(arg, TriccStatic) or not isinstance(arg.value, (str, int, float, bool)) or arg.value == "":
+        return None
+    operator = expr.operator
+    if operator in (TriccOperator.ISNULL, TriccOperator.NOTEXISTS):
+        return TriccStatic(False)
+    if operator in (TriccOperator.ISNOTNULL, TriccOperator.EXISTS):
+        return TriccStatic(True)
+    if not isinstance(arg.value, bool):
+        return None
+    tests = {
+        TriccOperator.ISTRUE: arg.value is True,
+        TriccOperator.ISFALSE: arg.value is False,
+        TriccOperator.ISNOTTRUE: arg.value is not True,
+        TriccOperator.ISNOTFALSE: arg.value is not False,
+    }
+    return TriccStatic(tests[operator])
+
+
 def _op(operator, reference):
     return TriccOperation(operator, list(reference))
 
@@ -183,8 +213,9 @@ class _Simplifier:
             _null_operand(r) for r in expr.reference
         ):
             return TriccNull()
-        if expr.operator in TESTS_ON_NULL and len(expr.reference) == 1 and _is_null(expr.reference[0]):
-            return TriccStatic(TESTS_ON_NULL[expr.operator])
+        folded = _fold_test(expr)
+        if folded is not None:
+            return folded
         if self._is_boolean(expr):
             return self.simplify_boolean(expr)
         if expr.operator in ARITHMETIC:
@@ -301,8 +332,9 @@ class _Simplifier:
                 return _op(NEGATED_TESTS[inner.operator], inner.reference)
             return _op(op, [inner])
         if op in NOT_NULL_TESTS or op in NEGATED_TESTS:
-            if len(expr.reference) == 1 and _is_null(expr.reference[0]):
-                return TriccStatic(TESTS_ON_NULL[op])
+            folded = _fold_test(expr)
+            if folded is not None:
+                return folded
             return self.simplify_arguments(expr)
         return self.simplify(expr)
 

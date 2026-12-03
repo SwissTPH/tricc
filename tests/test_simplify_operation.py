@@ -96,6 +96,38 @@ def test_null_propagates_through_values_and_tests_fold():
     assert simplify_operation(op(T.OR, op(T.ISNULL, null), istrue(a))) == TriccStatic(True)
 
 
+@pytest.mark.parametrize(
+    "cql, expected",
+    [
+        ("false is null", False),
+        ("5 is null", False),
+        ("'abc' is null", False),
+        ("5 is not null", True),
+        ("true is true", True),
+        ("false is false", True),
+        ("false is true", False),
+        ("true is false", False),
+        ("null is false", False),
+        ("null is null", True),
+    ],
+)
+def test_tests_on_a_literal_fold(cql, expected):
+    assert simplify_operation(transform_cql_to_operation(cql)) == TriccStatic(expected)
+
+
+def test_tests_on_a_literal_that_cannot_fold():
+    empty = op(T.ISNULL, TriccStatic(""))  # CQL: a value; XLSForm: not answered
+    assert simplify_operation(op(T.AND, empty, istrue(a))) == op(T.AND, empty, istrue(a))
+    number = op(T.ISTRUE, TriccStatic(5))  # istrue on a number: left to the output
+    assert simplify_operation(op(T.AND, number, istrue(a))) == op(T.AND, number, istrue(a))
+
+
+def test_a_function_called_with_a_literal_folds_away():
+    """IsAdult(age) := age is not null and age >= 18, inlined for IsAdult(25)."""
+    inlined = transform_cql_to_operation("25 is not null and 25 >= 18")
+    assert simplify_operation(op(T.AND, inlined, istrue(a))) == istrue(a)
+
+
 def test_each_output_writes_null():
     from tricc_oo.strategies.output.fhir_form import FHIRStrategy
     from tricc_oo.strategies.output.xls_form import XLSFormStrategy
