@@ -157,3 +157,48 @@ def test_a_missing_drug_table_says_how_to_add_it():
     assert "tables/diazepam.yaml" in message
     assert "decision_tables: [tables/*.yaml]" in message  # how to list them in tricc.yaml
     assert "first -i folder" in message  # where tricc.yaml is read; no CLI option for tables
+
+
+def _with_sex_select(project, codes):
+    """Add a ``p_sex`` select whose options answer ``codes`` (as draw.io content does)."""
+    select = SimpleNamespace(name="p_sex", options={})
+    select.options = {i: SimpleNamespace(name=code, select=select) for i, code in enumerate(codes)}
+    project.pages["measurements"].nodes["sex"] = select
+    return project
+
+
+def test_sex_codes_the_built_in_table_never_matches_are_named(caplog):
+    """UAT shape: ``p_sex`` answers CHE.A.DE17 / CHE.A.DE18, the WHO table reads 'male' / 'female'."""
+    project = _with_sex_select(
+        _project("Zscore('wfh', \"p_sex\", \"CHE.B6.DE10\", \"CHE.B6.DE07\")"), ["CHE.A.DE17", "CHE.A.DE18"]
+    )
+    with caplog.at_level(logging.WARNING, logger="default"):
+        check_project_tables(project)
+    codes = [w for w in _warnings(caplog) if w.startswith("W_DMN_INPUT_CODES")]
+    assert len(codes) == 1, _warnings(caplog)
+    message = codes[0]
+    assert "node 'WFH' (measurements)" in message and "'wfh'" in message
+    assert "'p_sex'" in message and "'CHE.A.DE17', 'CHE.A.DE18'" in message  # the codes found
+    assert "'male'" in message and "'female'" in message  # the codes expected
+    assert "always empty" in message
+    assert "tables/wfh.yaml" in message
+
+
+def test_sex_codes_male_female_give_no_code_warning(caplog):
+    project = _with_sex_select(_project("Zscore('wfh', \"p_sex\", \"h\", \"w\")"), ["male", "female"])
+    with caplog.at_level(logging.WARNING, logger="default"):
+        check_project_tables(project)
+    assert not [w for w in _warnings(caplog) if w.startswith("W_DMN_INPUT_CODES")]
+
+
+def test_sex_codes_are_not_checked_against_a_project_table(caplog):
+    own = DecisionTable(
+        id="wfh",
+        inputs=[TableColumn(name="sex"), TableColumn(name="x", type="decimal")],
+        outputs=[TableColumn(name=n, type="decimal") for n in ("l", "m", "s")],
+        rules=[["-", "-", "1", "2", "3"]],
+    )
+    project = _with_sex_select(_project("Zscore('wfh', \"p_sex\", \"h\", \"w\")", {"wfh": own}), ["CHE.A.DE17"])
+    with caplog.at_level(logging.WARNING, logger="default"):
+        check_project_tables(project)
+    assert not [w for w in _warnings(caplog) if w.startswith("W_DMN_INPUT_CODES")]

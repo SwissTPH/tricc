@@ -127,6 +127,66 @@ def builtin_table_warning(node: Any, table_id: str) -> str:
     )
 
 
+#: the sex codes the built-in WHO tables read (compared as text)
+BUILTIN_SEX_CODES = ("male", "female")
+
+
+def builtin_sex_codes_warning(node: Any, table_id: str, sex: str, codes: List[str]) -> str:
+    """The ``W_DMN_INPUT_CODES`` message: the select ``sex`` answers ``codes``, none a built-in sex code."""
+    found = ", ".join(repr(c) for c in codes)
+    expected = " / ".join(repr(c) for c in BUILTIN_SEX_CODES)
+    return (
+        f"W_DMN_INPUT_CODES: {_node_label(node)} calls the built-in WHO table {table_id!r} with sex {sex!r}, "
+        f"which answers {found}; the table expects {expected} (compared as text). No row matches, so this "
+        f"z-score is always empty. Make {sex!r} answer {expected}, or add tables/{table_id}.yaml with your "
+        "codes in the sex column and list it in tricc.yaml (decision_tables: [tables/*.yaml])."
+    )
+
+
+def _zscore_sex_arguments(node: Any) -> Iterable[Tuple[str, Any]]:
+    """``(table id, sex argument)`` of every ``Zscore`` / ``Izscore`` call in a node's expressions."""
+    for attribute in (*EXPRESSION_ATTRIBUTES, "reference"):
+        stack = [getattr(node, attribute, None)]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, list):
+                stack.extend(item)
+            elif isinstance(item, TriccOperation):
+                reference = list(item.reference or [])
+                stack.extend(reference)
+                if item.operator in _ZSCORE_OPERATORS and len(reference) == 4:
+                    try:
+                        _name, table_id, (sex, _x, _value) = _zscore_arguments(item.operator, reference)
+                    except DecisionTableError:
+                        continue
+                    yield table_id, sex
+
+
+def _warn_builtin_sex_codes(nodes: List[Any], builtin: Set[str]) -> None:
+    """``W_DMN_INPUT_CODES`` for a zscore on a built-in table whose sex select answers neither code.
+
+    Checked once per table and sex reference; a sex that is not a select of the project is not checked.
+    """
+    selects: Dict[str, List[str]] = {}
+    for node in nodes:
+        options = getattr(node, "options", None)
+        name = getattr(node, "name", None)
+        if isinstance(options, dict) and options and isinstance(name, str):
+            selects.setdefault(name, [str(getattr(o, "name", o)) for o in options.values()])
+    seen: Set[Tuple[str, str]] = set()
+    for node in nodes:
+        for table_id, sex in _zscore_sex_arguments(node):
+            if table_id not in builtin or not isinstance(sex, TriccReference) or not isinstance(sex.value, str):
+                continue
+            key = (table_id, sex.value)
+            codes = selects.get(sex.value)
+            if key in seen or codes is None:
+                continue
+            seen.add(key)
+            if not set(codes) & set(BUILTIN_SEX_CODES):
+                logger.warning(builtin_sex_codes_warning(node, table_id, sex.value, codes))
+
+
 def _call_name(op: TriccOperation, aliases: Dict[str, FunctionAlias]) -> Optional[str]:
     """The table function or alias name of a call, ``None`` when ``op`` is not one."""
     if not op.reference:
@@ -593,7 +653,9 @@ def check_project_tables(project: Any) -> Set[str]:
 
     Returns:
         The ids of the tables called. A table nobody calls is logged as a warning, and so is the
-        first call of a built-in table (``W_DMN_TABLE_BUILTIN``, naming the node).
+        first call of a built-in table (``W_DMN_TABLE_BUILTIN``, naming the node), and a z-score on a
+        built-in table whose sex select answers neither ``'male'`` nor ``'female'``
+        (``W_DMN_INPUT_CODES``, naming the codes found and expected).
     """
     if not getattr(project, "decision_tables", None):
         project.decision_tables = {}  # a dict of its own: built-in tables are added when called
@@ -607,6 +669,7 @@ def check_project_tables(project: Any) -> Set[str]:
         check_node_tables(node, tables, aliases, used)
         for table_id in sorted(set(tables) - before):  # a built-in table, added by its first call
             logger.warning(builtin_table_warning(node, table_id))
+    _warn_builtin_sex_codes(nodes, set(tables) - set(declared))
     for table_id in declared:
         if table_id not in used:
             logger.warning(f"decision table {table_id!r} is not called by any expression")

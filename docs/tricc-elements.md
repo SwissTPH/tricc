@@ -81,7 +81,12 @@ This page documents TRICC modeling elements and their meaning based on:
   `bfa` (`bmi`), `hcfa`, `acfa`, `tsfa`, `ssfa` (`x` the age in days), `wfl` / `wfh` (`x` the
   length / height in cm); sources in `tricc_oo/data/anthro/SOURCES.md`. A project table of the
   same id replaces a built-in one; using a built-in one is a `W_DMN_TABLE_BUILTIN` warning
-  naming the node. Every export computes them. See `feature/20261123-dmn-instance-lookup.md`,
+  naming the node. When the `sex` argument of such a call is a select whose options include
+  neither `male` nor `female` (for example `CHE.A.DE17` / `CHE.A.DE18`), no row ever matches and
+  the z-score is always empty: a `W_DMN_INPUT_CODES` warning names the codes found and the codes
+  expected. Make the select answer `male` / `female`, or add `tables/<id>.yaml` with the project's
+  codes in the `sex` column. Mapping project codes to table codes (`code_maps`) is proposed in
+  [tricc-frontend#59](https://github.com/SwissTPH/tricc-frontend/issues/59). Every export computes them. See `feature/20261123-dmn-instance-lookup.md`,
   `fix/20261203-dmn-builtin-zscore.md`.
 - `rhombus`: decision/condition gate using `reference` and labeled out-edges. The tested value
   is a `"quoted"` reference: a bare name is text in CQL. A legacy reference that is a bare name
