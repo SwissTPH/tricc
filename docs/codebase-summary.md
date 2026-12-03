@@ -221,8 +221,6 @@ Behaviour-changing defects found while reading the code (not fixed, see the repo
   `BaseOutPutStrategy.execute` ignores the result of `validate()` anyway.
 - `converters/cql_to_operation.py` `visitBetweenExpression`: a `between` expression raises
   `TypeError` (`ctx.expression(0)` with the TRICC profile contexts).
-- `strategies/input/drawio.py` `finalize` passes `project.pages` where `process_pages` expects
-  the project (the `elif project.start_pages` branch).
 - `visitors/tricc.py` mutable default arguments (`walktrhough_tricc_node_processed_stached`,
   `node_path=[]`); `is_ready_to_process(strict=...)` is never read.
 - Swallowed errors: `except Exception: pass` in `strategies/input/yaml.py`, `visitors/tricc.py`,
