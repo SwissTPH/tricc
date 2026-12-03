@@ -298,6 +298,7 @@ ODK_TRICC_TYPE_MAP = {
     "select_multiple": "select_multiple",
     "select_one": "select_one",
     "decimal": "decimal",
+    "quantity": "decimal",  #: the number; its unit is in the label
     "integer": "integer",
     "text": "text",
     "rhombus": "calculate",

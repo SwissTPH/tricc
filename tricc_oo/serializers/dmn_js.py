@@ -7,7 +7,9 @@ every table of the project (so the file is the same for every intervention of a 
 its cells already parsed, and the same semantics as ``tricc_oo.models.decision_table``:
 an empty input is "not entered", an ``integer`` input is rounded down, ``first`` / ``unique``
 give the first matching row's output (empty when none), ``rule_order`` the outputs of every
-matching row, space-separated (read by ``selected()`` / ``count-selected()``).
+matching row, space-separated (read by ``selected()`` / ``count-selected()``). A ``quantity``
+input arrives already in the column unit: the expansion converts the argument in the form
+(feature/20261127-decision-table-quantities.md).
 """
 
 from __future__ import annotations
@@ -73,7 +75,7 @@ function raw(arg) {
 function input(arg, type) {
   var v = raw(arg);
   if (v === null || v === "") return null;
-  if (type === "integer" || type === "decimal") {
+  if (type === "integer" || type === "decimal" || type === "quantity") {
     var n = typeof v === "number" ? v : parseFloat(v);
     if (isNaN(n)) return null;
     return type === "integer" ? Math.floor(n) : n;

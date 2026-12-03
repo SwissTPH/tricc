@@ -29,18 +29,31 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, Union
 
 import yaml
 
+from tricc_oo.models.ucum import UnitError, validate_unit
+from tricc_oo.models.ucum import convert as ucum_convert
+
 logger = logging.getLogger("default")
 
 HIT_POLICIES = ("first", "unique", "rule_order")
-TABLE_COLUMN_TYPES = ("string", "integer", "decimal", "boolean")
+TABLE_COLUMN_TYPES = ("string", "integer", "decimal", "boolean", "quantity")
 #: the table functions; ``DMN`` uses the table's hit policy, the others force one
 TABLE_FUNCTIONS = ("DMN", "DMNFirst", "DMNList")
 
 HitPolicy = Literal["first", "unique", "rule_order"]
-ColumnType = Literal["string", "integer", "decimal", "boolean"]
+ColumnType = Literal["string", "integer", "decimal", "boolean", "quantity"]
 CellValue = Union[float, int, str, bool]
-#: an input value; ``None`` is "not entered"
-InputValue = Optional[CellValue]
+
+
+@dataclass(frozen=True)
+class Quantity:
+    """A value with its UCUM unit (``11500 g``), for a ``quantity`` column."""
+
+    value: float
+    unit: str
+
+
+#: an input value; ``None`` is "not entered". A quantity is converted to the column unit first.
+InputValue = Optional[Union[CellValue, Quantity]]
 
 
 class DecisionTableError(ValueError):
@@ -72,6 +85,8 @@ class TableColumn:
     type: ColumnType = "string"
     concept: Optional[str] = None
     retrievals: List[str] = field(default_factory=list)
+    #: ``quantity`` columns: the UCUM unit the cells are written in (``kg``, ``mo``, ``mL``)
+    unit: Optional[str] = None
 
 
 @dataclass
@@ -171,7 +186,10 @@ def _decode_columns(value: Any, path: str, key: str) -> List[TableColumn]:
             raise DecisionTableError(
                 "E_DMN_SHAPE", f"{path}: column {name!r} retrievals must be a list of '#code'."
             )
-        columns.append(TableColumn(name=name, type=column_type, concept=concept, retrievals=list(retrievals)))
+        unit = None if rec.get("unit") is None else str(rec.get("unit"))
+        columns.append(
+            TableColumn(name=name, type=column_type, concept=concept, retrievals=list(retrievals), unit=unit)
+        )
     return columns
 
 
@@ -246,6 +264,8 @@ def encode_table(table: DecisionTable) -> str:
         out["type"] = c.type
         if c.retrievals:
             out["retrievals"] = list(c.retrievals)
+        if c.unit is not None:
+            out["unit"] = c.unit
         return out
 
     head: Dict[str, Any] = {"id": table.id}
@@ -305,7 +325,8 @@ def _number(text: str) -> Union[int, float]:
 
 
 def _is_numeric(column_type: str) -> bool:
-    return column_type in ("integer", "decimal")
+    """Number columns; a quantity's cells are numbers in the column unit."""
+    return column_type in ("integer", "decimal", "quantity")
 
 
 def _show(value: CellValue) -> str:
@@ -516,9 +537,38 @@ class CompiledTable:
     problems: List[TableProblem]
 
 
+def column_unit_problems(table: DecisionTable) -> List[TableProblem]:
+    """A quantity column needs a UCUM unit (``E_DMN_UNIT``); another column has none."""
+    problems: List[TableProblem] = []
+    for at, column in enumerate([*table.inputs, *table.outputs]):
+        if column.type == "quantity":
+            if not (column.unit or "").strip():
+                problems.append(
+                    TableProblem(
+                        "E_DMN_UNIT",
+                        f"Column {column.name!r} is a quantity without a unit. Give its UCUM unit (kg, mo, mL…).",
+                        column=at,
+                    )
+                )
+                continue
+            why = validate_unit(column.unit)
+            if why:
+                problems.append(TableProblem("E_DMN_UNIT", f"Column {column.name!r}: {why}", column=at))
+        elif column.unit is not None:
+            problems.append(
+                TableProblem(
+                    "E_DMN_UNIT",
+                    f"Column {column.name!r} has the unit {column.unit!r} but is {column.type}. Make it a quantity, "
+                    "or remove the unit.",
+                    column=at,
+                )
+            )
+    return problems
+
+
 def compile_table(table: DecisionTable) -> CompiledTable:
     """Parse every cell once. Problems are returned, never raised."""
-    problems: List[TableProblem] = []
+    problems: List[TableProblem] = column_unit_problems(table)
     width = len(table.inputs) + len(table.outputs)
     rows = []
     for r, rule in enumerate(table.rules):
@@ -684,11 +734,47 @@ def _overlaps(compiled: CompiledTable) -> List[TableProblem]:
 # ---------------------------------------------------------------- evaluate (tests, parity)
 
 
-def normalize_input(value: InputValue, column: TableColumn) -> InputValue:
-    """An input as the table tests it: a whole-number column rounds down first."""
+def as_quantity(value: Any) -> Optional[Quantity]:
+    """A ``Quantity``, or the ``{"value", "unit"}`` mapping of the shared vectors; else ``None``."""
+    if isinstance(value, Quantity):
+        return value
+    if isinstance(value, dict) and _is_number(value.get("value")) and isinstance(value.get("unit"), str):
+        return Quantity(value["value"], value["unit"])
+    return None
+
+
+def convert_input(value: InputValue, column: TableColumn) -> Tuple[InputValue, Optional[str]]:
+    """``(value as tested, problem)``: a quantity converted to the column unit (a plain number on a
+    quantity column is read in the column unit), then a whole-number column rounded down. A
+    quantity that cannot be converted is tested as "not entered", with the reason."""
+    quantity = as_quantity(value)
+    if quantity is not None:
+        if column.type == "quantity" and column.unit:
+            try:
+                value = ucum_convert(quantity.value, quantity.unit, column.unit)
+            except UnitError as exc:
+                read = f"{quantity.value} {quantity.unit}"
+                return None, f"{column.name!r} is in {column.unit}; {read} cannot be read: {exc}"
+        else:
+            value = quantity.value
     if column.type == "integer" and _is_number(value):
-        return math.floor(value)
-    return value
+        return math.floor(value), None
+    return value, None
+
+
+def normalize_input(value: InputValue, column: TableColumn) -> InputValue:
+    """An input as the table tests it (see ``convert_input``)."""
+    return convert_input(value, column)[0]
+
+
+def input_problems(table: DecisionTable, inputs: Sequence[InputValue]) -> List[TableProblem]:
+    """``E_DMN_UNIT`` for each input whose unit cannot be converted to its column's."""
+    out = []
+    for i, column in enumerate(table.inputs):
+        _, problem = convert_input(inputs[i] if i < len(inputs) else None, column)
+        if problem:
+            out.append(TableProblem("E_DMN_UNIT", problem, column=i))
+    return out
 
 
 def matching_rows(table: Union[DecisionTable, CompiledTable], inputs: Sequence[InputValue]) -> List[int]:

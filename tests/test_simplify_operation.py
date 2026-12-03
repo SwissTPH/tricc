@@ -237,7 +237,9 @@ def _run(expr, env):
     return run(expr, env)
 
 
-@pytest.mark.parametrize("case", TABLES["cases"], ids=lambda c: str(c["inputs"]))
+@pytest.mark.parametrize(
+    "case", [c for c in TABLES["cases"] if c["table"] == "diazepam"], ids=lambda c: str(c["inputs"])
+)
 def test_inline_dmn_expansion_is_simplified_and_gives_the_vector_result(case):
     """A table expanded at the call site is ordinary operators: simplified like the rest."""
     expanded = expand("DMN('diazepam', \"w\", \"a\")")

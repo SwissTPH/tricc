@@ -1,7 +1,8 @@
 """Registry of WHO XForY LMS tables, read by ``Zscore`` / ``Izscore`` as decision tables.
 
 feature/20261123-dmn-instance-lookup.md: each table is a built-in ``DecisionTable`` (inputs
-``sex``, ``x``; outputs ``l``, ``m``, ``s``), used when the project has no table of that id.
+``sex``, ``x``; outputs ``l``, ``m``, ``s``), used when the project has no table of that id
+(fix/20261203-dmn-builtin-zscore.md: every WHO child growth standard table; ``SOURCES.md``).
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ logger = logging.getLogger("default")
 
 _ANTHRO_DIR = Path(__file__).resolve().parent
 
-# Upper bound for last WFA age bin (days). WHO table ends at 1847 days (~5y).
+# Upper bound for the last age bin (days). The WHO tables end at 1847 (wfa) / 1832 days (~5y).
 _WFA_LAST_Y_MAX = 1855.0
 
 
@@ -42,22 +43,50 @@ def _load_json_table(filename: str) -> Dict[str, Any]:
 
 
 @lru_cache(maxsize=16)
-def _load_wfa_rows() -> tuple:
-    data = _load_json_table("wfa.json")
+def _load_rows(filename: str, by_age: bool) -> tuple:
+    """The rows of one WHO data file; an age table's last bin ends at ``_WFA_LAST_Y_MAX``."""
+    data = _load_json_table(filename)
     rows = merge_sex_ranges(
         data["male"],
         data["female"],
-        list_name="wfa",
-        last_y_max=_WFA_LAST_Y_MAX,
+        list_name=filename.rsplit(".", 1)[0],
+        last_y_max=_WFA_LAST_Y_MAX if by_age else None,
     )
     return tuple(rows)
 
 
+#: WHO child growth standards shipped with TRICC (SOURCES.md): table id -> (data file, x read)
+WHO_TABLES: Dict[str, tuple] = {
+    "wfa": ("wfa.json", "age in days"),
+    "wfl": ("wfl.json", "length in cm, 45-110"),
+    "wfh": ("wfh.json", "height in cm, 65-120"),
+    "lhfa": ("lhfa.json", "age in days"),
+    "bfa": ("bfa.json", "age in days"),
+    "hcfa": ("hcfa.json", "age in days"),
+    "acfa": ("acfa.json", "age in days, from 91"),
+    "tsfa": ("tsfa.json", "age in days, from 91"),
+    "ssfa": ("ssfa.json", "age in days, from 91"),
+}
+#: other ids of the same tables
+WHO_TABLE_ALIASES: Dict[str, str] = {"lfa": "lhfa", "hfa": "lhfa", "bmi": "bfa"}
+
+
+def _loader(filename: str, by_age: bool) -> Callable[[], List[Dict[str, Any]]]:
+    return lambda: [dict(r) for r in _load_rows(filename, by_age)]
+
+
 # Map table id → loader returning list of choice-oriented dicts.
 _LOADERS: Dict[str, Callable[[], List[Dict[str, Any]]]] = {
-    "wfa": lambda: list(_load_wfa_rows()),
-    # Future: wfl, wfh, lfa, bfa, acfa, hcfa, …
+    tid: _loader(filename, x.startswith("age")) for tid, (filename, x) in WHO_TABLES.items()
 }
+_LOADERS.update({alias: _LOADERS[tid] for alias, tid in WHO_TABLE_ALIASES.items()})
+
+
+def builtin_table_x(table_id: Any) -> Optional[str]:
+    """What the ``x`` input of built-in table ``table_id`` reads (``None`` when there is none)."""
+    tid = normalize_table_id(table_id)
+    entry = WHO_TABLES.get(WHO_TABLE_ALIASES.get(tid, tid))
+    return entry[1] if entry else None
 
 
 def get_supported_tables() -> Set[str]:
