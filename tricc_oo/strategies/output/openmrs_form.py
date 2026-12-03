@@ -31,6 +31,13 @@ from tricc_oo.models.ordered_set import OrderedSet
 
 logger = logging.getLogger("default")
 
+# uuid5 namespace of the form, encounter-type and concept UUIDs: keep it, or the UUIDs of
+# forms built earlier change
+UUID_NAMESPACE = uuid.UUID('12345678-1234-5678-9abc-def012345678')
+# CIEL answer concepts for yes / no
+CIEL_YES = "1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+CIEL_NO = "1066AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
 
 @register_output_strategy("OpenMRSStrategy")
 class OpenMRSStrategy(BaseOutPutStrategy):
@@ -179,10 +186,38 @@ class OpenMRSStrategy(BaseOutPutStrategy):
             return True
         return False
 
+    def generate_relevance(self, node, processed_nodes=None, **kwargs):
+        """No relevance pass: ``generate_question`` writes it as ``hide.hideWhenExpression``."""
+        return None
+
+    def validate(self):
+        """Check that the written form is JSON with a ``pages`` list (no OpenMRS server call)."""
+        form_id = self.project.intervention_name() or "openmrs_form"
+        path = os.path.join(self.output_path, f"{form_id}.json")
+        try:
+            with open(path, encoding="utf-8") as file:
+                form = json.load(file)
+        except (OSError, ValueError) as error:
+            logger.error(f"OpenMRS form {path} cannot be read: {error}")
+            return False
+        if not isinstance(form.get("pages"), list):
+            logger.error(f"OpenMRS form {path} has no pages")
+            return False
+        return True
+
+    @staticmethod
+    def clean_label(node):
+        """Label of a form field: no-break spaces replaced, trimmed; ``""`` when the node has none.
+
+        Calculate-like nodes (end, activity end, exclusive) have no label and become hidden
+        calculated fields, so nothing is shown for them.
+        """
+        return (getattr(node, 'label', None) or '').replace('\u00a0', ' ').strip()
+
     def generate_question(self, node):
         if issubclass(node.__class__, TriccNodeDisplayModel) and not isinstance(node, TriccNodeSelectOption):
             question = {
-                "label": getattr(node, 'label', '').replace('\u00a0', ' ').strip(),
+                "label": self.clean_label(node),
                 "type": "obs" if issubclass(node.__class__, TriccNodeInputModel) else 'control',
                 "questionOptions": {
                     "rendering": self.map_tricc_type_to_rendering(node),
@@ -245,7 +280,7 @@ class OpenMRSStrategy(BaseOutPutStrategy):
                 question = {
                     "id": self.get_export_name(node),
                     "type": "obs" if isinstance(node, TriccNodeDiagnosis) else "control",
-                    "label": getattr(node, 'label', '').replace('\u00a0', ' ').strip(),
+                    "label": self.clean_label(node),
                     "hide": {
                         "hideWhenExpression": "true"
                     },
