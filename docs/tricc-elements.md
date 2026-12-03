@@ -188,10 +188,11 @@ the project, the project being the `tricc.yaml` title) next to the forms. Upload
 `type: quantity` with a UCUM `unit` (`kg`, `mo`, `mL`); its cells are numbers in that unit.
 An argument in another unit of the same kind is converted before the tests: a quantity
 question in `g` (`unit_code`, UCUM system or none) to a `kg` column is read as
-`${weight_g}*0.001`, a literal `2 'a'` is folded as `24` months; a unit of another kind is
-`E_DMN_UNIT`. A plain number is read in the column unit. A quantity output gives a number in
-its unit; a quantity literal compared with it is converted (`DMN('t', …) >= 1500 'uL'` reads
-`>= 1.5` for a `mL` output). Units are checked and converted with the `ucumvert` UCUM
+`${weight_g}*0.001`; a unit of another kind is `E_DMN_UNIT`. A plain number is read in the
+column unit (`DMN('diazepam', null, 24)` for 24 months). A quantity output gives a number in
+its unit (`DMN('t', …) >= 1.5` for a `mL` output). A quantity literal (`2 'a'`, `1500 'uL'`)
+is outside the CQL profile (`E_CQL_PROFILE`). XLSForm writes a quantity question as a
+`decimal`. Units are checked and converted with the `ucumvert` UCUM
 library (wrapped by `tricc_oo/models/ucum.py`), which accepts any UCUM unit and gives the
 editor's results on the shared vectors.
 

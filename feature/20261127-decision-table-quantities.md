@@ -59,9 +59,10 @@ show or compare.
   `{"value", "unit"}`); `convert_input` converts it to the column unit, then an `integer`
   column floors; an input that cannot be converted is tested as "not entered" and reported
   by `input_problems` (`E_DMN_UNIT`).
-- **Quantity literals** (`cql_to_operation.visitQuantity`): `11500 'g'` and `3 days` give a
-  `TriccQuantity` (a `TriccStatic` with a `unit`; calendar words map to UCUM: `days` → `d`).
-  Only what tables need: other uses write the number.
+- **Quantity literals**: `TriccQuantity` (a `TriccStatic` with a `unit`) is converted by the
+  expansion below, but the CQL profile (`tricc_oo/lang/cql/tricc_cql.g4`, expression-languages)
+  refuses `11500 'g'` and `3 days` in a form (`E_CQL_PROFILE`), so an expression cannot write
+  one yet (implementation note 2026-12-03).
 - **Expansion** (`converters/decision_table.py`): before the `IFS` / `LIST_IF` expansion, each
   argument to a quantity column is put in the column unit:
   - a quantity literal is folded with conversion;
@@ -112,6 +113,19 @@ None.
   pre-existing gap for any quantity question used in arithmetic, not specific to tables.
 - `dmn.unit_assumed` (a plain number to a quantity column) is an editor warning only; the
   export reads the number in the column unit without logging.
+
+## Implementation notes (2026-12-03, port onto develop, #147)
+
+- `develop` binds table calls with `call_binding` and expands them when the node holding them
+  is instantiated (`visitors/calls.py`). The units go with the binder: `CallState.units`
+  (`question_units` of the project) is passed to `expand_decision_tables` →
+  `expand_bound_call`, which puts each argument in its column unit; the load check
+  (`check_table_calls`) raises `E_DMN_UNIT` on a passed argument.
+- Quantity literals: the CQL profile, approved after this spec, refuses them. The profile is
+  kept; `visitQuantity` stays refused and the tests build `TriccQuantity` directly. The
+  fixture project passes `24` (months) and compares the result with `1.5` (mL).
+- XLSForm now writes a quantity question as `decimal` (it was skipped with a warning), so the
+  conversion of a quantity question reaches ODK and CHT forms.
 
 ## Decisions
 
