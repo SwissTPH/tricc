@@ -1,0 +1,6 @@
+# A draw.io project folder (no interventions) that adds decision tables
+# (fix/20261203-drawio-folder-tricc-yaml.md): tricc.yaml is the project config,
+# tables/*.yaml are the tables, only dosing.drawio is read by DrawioStrategy.
+title: Draw.io decision tables
+decision_tables:
+  - tables/*.yaml

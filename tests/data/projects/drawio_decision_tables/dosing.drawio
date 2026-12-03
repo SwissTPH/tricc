@@ -1,0 +1,57 @@
+<mxfile host="tricc-tests">
+  <diagram name="Dosing" id="dosingPage0000000001">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <object odk_type="start" label="Dosing" name="start_dosing" id="ds-start-0000000001">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="integer" label="Age (months)" name="age_in_months" id="ds-age-00000000001">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="decimal" label="Weight (kg)" name="weight" id="ds-weight-000000001">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="calculate" label="Dose" name="dose" reference="DMN(&#39;diazepam&#39;, &quot;weight&quot;, &quot;age_in_months&quot;)" id="ds-dose-0000000001">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="calculate" label="Legacy dose" name="legacy_dose" reference="DrugDosage(&#39;diazepam&#39;, &quot;age_in_months&quot;, &quot;weight&quot;)" id="ds-legacy-000000001">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="note" label="Give ${dose} ml (legacy ${legacy_dose})" name="dose_note" id="ds-note-0000000001">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="end" label="End" name="end_dosing" id="ds-end-00000000001">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <mxCell id="ds-e1-000000000001" edge="1" parent="1" source="ds-start-0000000001" target="ds-age-00000000001" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ds-e2-000000000001" edge="1" parent="1" source="ds-age-00000000001" target="ds-weight-000000001" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ds-e3-000000000001" edge="1" parent="1" source="ds-weight-000000001" target="ds-note-0000000001" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ds-e4-000000000001" edge="1" parent="1" source="ds-note-0000000001" target="ds-end-00000000001" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
