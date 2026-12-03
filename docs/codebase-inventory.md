@@ -11,10 +11,13 @@ The per-file entries below describe the code **at the start of the pass** (line 
 it). What changed afterwards:
 
 - Removed (commits `Refactor: :fire:`): `converters/xpath_to_cql.py` (raised `NameError` on
-  import), `serializers/planuml.py`, `simplify_with_sympy` with its 4 helpers, `simple_and_join`,
+  import), `serializers/planuml.py`, `simple_and_join`,
   `XLSFormCDSSStrategy.add_tab_breaks_choice`, the duplicate `get_max_version` /
   `get_max_named_version`, and about 25 other unreferenced functions and methods; unused imports in
-  11 modules; the `sympy` and `babel` dependencies.
+  11 modules; the `babel` dependency.
+- Not removed but replaced (PR #130, `fix/20261202-simplify-operations.md`): `simplify_with_sympy`
+  and its 4 helpers gave way to `tricc_oo/models/simplify.py`, which now runs on every export;
+  `sympy` stays a dependency. The entries below that call it dead describe the old code.
 - Corrections to the entries below, found while writing the summary: the module-level `models/`
   imports from `converters/` are two leaf helper modules (`converters/utils`, `converters/duration`);
   `models/` also imports `converters/cql_to_operation` and the FEEL cell parser, but inside
