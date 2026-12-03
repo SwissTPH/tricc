@@ -221,7 +221,6 @@ Behaviour-changing defects found while reading the code (not fixed, see the repo
   `BaseOutPutStrategy.execute` ignores the result of `validate()` anyway.
 - `converters/cql_to_operation.py` `visitBetweenExpression`: a `between` expression raises
   `TypeError` (`ctx.expression(0)` with the TRICC profile contexts).
-- `models/base.py` `str(type(v)) == "bool"` is never true.
 - `strategies/input/drawio.py` `finalize` passes `project.pages` where `process_pages` expects
   the project (the `elif project.start_pages` branch).
 - `models/lang.py` `SingletonLangClass.__init__` resets `po_file` on every call.

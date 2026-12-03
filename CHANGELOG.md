@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- A `true` / `false` literal now has the `boolean` data type (#121). A calculate whose later
+  version is the literal `false` is OR-ed with its earlier versions, like any boolean calculate,
+  instead of replacing them (`coalesce(false, …)`).
+
 ## [1.6.31] - 2026-02-13
 
 ### Added
