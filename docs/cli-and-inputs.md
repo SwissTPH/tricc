@@ -309,6 +309,28 @@ before calling `get_output_strategy`).
 | `OpenSRPStrategy` | OpenSRP / FHIR-Core bundle |
 | `BaseOutPutStrategy` | Abstract base (not for CLI use) |
 
+### DHIS2 output
+
+`DHIS2Strategy` writes one metadata file, `<form>/<form>_metadata.json`, for
+`POST /api/metadata`: an event program (without registration) with one stage and its sections,
+data elements, option sets and program rules (`fix/20261203-dhis2-export-defects.md`).
+
+- A question is a data element; a yes / no question is a `BOOLEAN` one (no option set). An
+  option code is the option name, and the rule variables read the code.
+- A relevance is a `HIDEFIELD` rule whose condition is the negated relevance. A required
+  question with a relevance is not compulsory on the stage (Capture does not hide a compulsory
+  field): a `SETMANDATORYFIELD` rule requires it while it is shown. A conditional `required`
+  is a `SETMANDATORYFIELD` rule too. A calculate is a rule variable only.
+- `hint` and `help` are the data element `description` (the (i) icon next to the label).
+- A note is not a data element: under a condition it is a `DISPLAYTEXT` rule (Feedback panel),
+  always shown it is the description of its section.
+- `tricc.yaml` `parameters.dhis2_org_units` (a list of org unit UIDs) assigns the program;
+  without it the build warns and the program must be assigned in DHIS2 after the import.
+- Program-owned UIDs (stage, sections, rules, variables) derive from the program, so two
+  programs sharing questions can live on one server; data elements are shared by name.
+- The stage keeps DHIS2's default validation (`ON_COMPLETE`): required fields block
+  completing the event, not saving it as active.
+
 ## Test strategies (`-T`)
 
 A **test strategy** is a third kind of strategy, alongside input and output. It runs *after*

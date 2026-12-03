@@ -36,6 +36,10 @@ parameters:
   # languages:
   #   default: en
   #   available: [en, fr]
+  # DHIS2Strategy: UIDs of the org units the program is assigned to (they must exist in
+  # the target DHIS2). Omit to assign the program by hand after the import.
+  # dhis2_org_units:
+  #   - ImspTQPwCqd
 
 # Project CodeSystems (FHIR JSON): the central definition of concepts, loaded before
 # any activity and exported with the forms. Concepts an activity adds are merged in;

@@ -114,8 +114,9 @@ None.
 ## Appendix — DHIS2 test bed and the display of text that is not a data element
 
 Requested with the fix (2026-12-03): import the generated metadata in a real DHIS2, fill the
-program in the standard capture app, and compare how notes and help texts can be shown. Nothing
-below is implemented in this PR.
+program in the standard capture app, and compare how notes and help texts can be shown. The
+defects below and the recommendation were then fixed in the same PR:
+`fix/20261203-dhis2-export-defects.md`.
 
 ### Test bed
 
