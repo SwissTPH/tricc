@@ -58,7 +58,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: |
           set -euo pipefail
-          for id in xlsform xlsform-cdss xlsform-cht xlsform-cht-hf fhir opensrp html openmrs dhis2 spice; do
+          for id in xlsform xlsform-cdss xlsform-cht xlsform-cht-hf fhir opensrp html openmrs dhis2; do
             dir="capabilities/$id"
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")

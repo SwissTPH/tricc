@@ -605,6 +605,8 @@ class TriccIntervention(BaseModel):
     decision_table_max_inline_rows: int = 10
     # tricc.yaml simplify_expressions (fix/20261202-simplify-operations.md)
     simplify_expressions: bool = True
+    # tricc.yaml ``parameters`` (free settings read by the strategies, e.g. dhis2_org_units)
+    parameters: Dict[str, Any] = {}
     # Functions the tricc.yaml ``libraries`` declare, by name: FunctionSignature (return
     # type, arguments, CQL documentation tags such as @retrieve); see
     # tricc_oo.converters.cql_library.function_signature

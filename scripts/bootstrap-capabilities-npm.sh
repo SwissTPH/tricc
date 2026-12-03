@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../capabilities"
 
 ids=("$@")
-[ ${#ids[@]} -gt 0 ] || ids=(xlsform xlsform-cdss xlsform-cht xlsform-cht-hf fhir opensrp html openmrs dhis2 spice)
+[ ${#ids[@]} -gt 0 ] || ids=(xlsform xlsform-cdss xlsform-cht xlsform-cht-hf fhir opensrp html openmrs dhis2)
 
 for id in "${ids[@]}"; do
   name=$(node -p "require('./$id/package.json').name")

@@ -28,6 +28,7 @@ from tricc_oo.converters.capabilities import (
     report_issues,
 )
 from tricc_oo.converters.project_config import (
+    CONFIG_FILENAMES,
     enforce_tricc_version,
     find_project_root,
     load_project_config_for_input,
@@ -151,7 +152,55 @@ def build_grouped_jobs(
             jobs.append((intervention, groups))
         return jobs
     files = precollected_files if precollected_files is not None else collect_local_files(in_filepath)
+    files = select_input_files(files, input_strategy, project_files(in_filepath, project_config))
     return [(None, [(input_strategy, files)])]
+
+
+def project_files(in_filepath: str, project_config: TriccProjectConfig) -> Set[str]:
+    """Absolute paths of the local ``decision_tables`` files of ``tricc.yaml``: project files read
+    as tables, never as activities (fix/20261203-drawio-folder-tricc-yaml.md)."""
+    project_root = find_project_root(in_filepath)
+    patterns = [p for p in project_config.decision_tables if not (p or "").strip().startswith("https://")]
+    if not project_root or not patterns:
+        return set()
+    try:
+        return set(resolve_segment_globs(project_root, patterns, (".yaml", ".yml")))
+    except ValueError:  # a glob that matches nothing is reported when the tables are read
+        return set()
+
+
+def select_input_files(files: Sequence[str], input_strategy: str, skip: Set[str] = frozenset()) -> List[str]:
+    """The collected ``-i`` files the input strategy reads (a project without interventions).
+
+    ``tricc.yaml`` / ``tricc.yml`` and the files in ``skip`` (the decision tables) are project files
+    and are left out. A file with an extension the strategy does not read is left out with a
+    warning: mixing input strategies needs a tricc.yaml intervention with an ``activity`` mapping.
+    A strategy that declares no ``file_extensions`` gets every other file.
+
+    Args:
+        files: The collected files, in order.
+        input_strategy: The input strategy name.
+        skip: Absolute paths of project files that are not activities.
+
+    Returns:
+        The files to give ``input_strategy``, in order.
+    """
+    exts = tuple(e.lower() for e in valid_exts_for_strategy(input_strategy))
+    selected: List[str] = []
+    for path in files:
+        if os.path.basename(path).lower() in CONFIG_FILENAMES or os.path.abspath(path) in skip:
+            logger.debug("Project file, not an activity: %s", path)
+        elif exts and not path.lower().endswith(exts):
+            logger.warning(
+                "Skipping %s: %s reads %s files only (to mix input strategies, list the files per "
+                "strategy in a tricc.yaml intervention activity: {DrawioStrategy: [...], YamlStrategy: [...]})",
+                path,
+                input_strategy,
+                ", ".join(exts),
+            )
+        else:
+            selected.append(path)
+    return selected
 
 
 def _add_block_files(project_root, project_config, groups, dest_dir) -> None:

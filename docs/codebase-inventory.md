@@ -25,7 +25,7 @@ it). What changed afterwards:
   list: summary §2); the four
   ANTLR error listeners are not duplicates (two collect, one raises, they return different shapes),
   so they were left alone; `converters/xlsform/g4` is kept (a grammar with no importer now);
-  `DHIS2Strategy` and `SpiceStrategy` are not registered, and the `"BaseOutPutStrategy"` name is
+  `DHIS2Strategy` was not registered (fixed by #117, which also removed the orphan Spice output), and the `"BaseOutPutStrategy"` name is
   registered to the helper `_wrapped` (`base_output_strategy.py:10`), not to the class; `remove_dots` / `chf_clean_name` in
   `visitors/xform_pd.py` are not dead (`chf_clean_name` is used by `get_tasksstrings`).
 - Coverage after: **1984 passed, 146 skipped**; total 65% (34337 statements, 11872 missed);
@@ -206,7 +206,7 @@ Cross-cutting smells
 - Smells: hand-rolled JS parser (`_strip_comments` 42, `_array_literal` 71 depth 6) -- fragile but tested.
 
 ### data/ (package data)
-- `data/anthro/` : `registry.py` (124; `builtin_decision_table`, `get_choice_rows`, `is_supported_table`, `get_supported_tables`, `normalize_table_id`), `ranges.py` (84; `points_to_ranges` 61 lines, `merge_sex_ranges`), `wfa.json` (12.5 KB WHO weight-for-age points). Pattern: lazy JSON-backed registry producing `models.decision_table` objects. Inbound: converters/decision_table (lazy), project_config, strategies/input/yaml.py, tests. Coverage registry 96% (31, 64), ranges 89% (31, 48, 51). `get_supported_tables` is exported (`__init__`) but referenced only there (public API, not dead strictly, zero callers).
+- `data/anthro/` : `registry.py` (124; `builtin_decision_table`, `get_choice_rows`, `is_supported_table`, `get_supported_tables`, `normalize_table_id`), `ranges.py` (84; `points_to_ranges` 61 lines, `merge_sex_ranges`), `wfa.json` (12.5 KB WHO weight-for-age points) and the other WHO growth tables (`wfl`, `wfh`, `lhfa`, `bfa`, `hcfa`, `acfa`, `tsfa`, `ssfa`; `SOURCES.md`). Pattern: lazy JSON-backed registry producing `models.decision_table` objects. Inbound: converters/decision_table (lazy), project_config, strategies/input/yaml.py, tests. Coverage registry 96% (31, 64), ranges 89% (31, 48, 51). `get_supported_tables` is exported (`__init__`) but referenced only there (public API, not dead strictly, zero callers).
 - `data/capabilities/statement.schema.json` (4 KB): JSON schema loaded by `capabilities._schema`(111). Shipped via package-data (pyproject:52-53).
 - `converters/MC_README.md` (90 lines): stray doc on Medal Creator payload; referenced nowhere (grep) -- orphan doc in a code dir. Other converters/ subdirs (cql, feel, xlsform/g4, fhir) generated/out of scope.
 
@@ -369,7 +369,7 @@ Paths relative to the repo root. Coverage from /tmp/claude-1000/cov0.txt.
 
 ### Mechanisms (context)
 - **Registry** (`strategies/registry.py`): three module-level dicts `INPUT_STRATEGIES`, `OUTPUT_STRATEGIES`, `TEST_STRATEGIES` (registry.py:30-37) filled by decorators `@register_{input,output,test}_strategy("Name")`, which also `setdefault(cls.__name__)`. `get_*_strategy` accepts a name or a class (passthrough). Registration happens as an import side effect; `strategies/__init__.py:21-40` eagerly imports the built-ins. Nothing is discovered dynamically. Only `runner.py:46,346` plus tests call the getters.
-- **Output chain**: `BaseOutPutStrategy(abc.ABC)` (base_output_strategy.py:47), a template method `execute()` (:92) driving process_base -> relevance -> calculate -> export -> validate. Then `XLSFormStrategy` (xls_form.py:104), `XLSFormCDSSStrategy` (xlsform_cdss.py:42), `XLSFormCHTStrategy` (xlsform_cht.py:54), `XLSFormCHTHFStrategy` (xlsform_cht_hf.py:17). The other branches: `HTMLStrategy`, `OpenMRSStrategy`, `DHIS2Strategy`, `SpiceStrategy` (each directly on Base); `FHIRStrategy` -> `OpenSRPStrategy` (other agent). Expression dispatch is `getattr(self, f"tricc_operation_{op}")` (xls_form.py:546, openmrs_form.py:126, html_form.py:56), so the many `tricc_operation_*` methods have no direct callers and are not dead.
+- **Output chain**: `BaseOutPutStrategy(abc.ABC)` (base_output_strategy.py:47), a template method `execute()` (:92) driving process_base -> relevance -> calculate -> export -> validate. Then `XLSFormStrategy` (xls_form.py:104), `XLSFormCDSSStrategy` (xlsform_cdss.py:42), `XLSFormCHTStrategy` (xlsform_cht.py:54), `XLSFormCHTHFStrategy` (xlsform_cht_hf.py:17). The other branches: `HTMLStrategy`, `OpenMRSStrategy`, `DHIS2Strategy` (each directly on Base); `FHIRStrategy` -> `OpenSRPStrategy` (other agent). Expression dispatch is `getattr(self, f"tricc_operation_{op}")` (xls_form.py:546, openmrs_form.py:126, html_form.py:56), so the many `tricc_operation_*` methods have no direct callers and are not dead.
 - **Input contract** (`BaseInputStrategy`, base_input_strategy.py:24): `file_extensions` class attribute, `__init__(input_path)`, abstract `execute(in_filepath, media_path)` (:127, declared without `self`), and a building-block protocol `new_project / load(file_content, media_path, project) / finalize(project, media_path) / link_project / process_pages / linking_nodes`. `execute == new_project + load + finalize`, so mixed Drawio+Yaml projects can feed one `TriccIntervention`. The base also holds `load_terminology/libraries/decision_tables/write_terminology/attach_library_calculates`, which are not input-specific (see refactors).
 - **Test strategy** (third kind): `BaseTestStrategy` (strategies/test/base_test_strategy.py:42) runs after an output strategy. `TestSpecStrategy` is the only implementation.
 - **xls_form.py vs xlsform_cht.py are NOT duplicates**: 1116 lines each is a coincidence (48.6 KB vs 39.9 KB). CHT extends CDSS extends XLSForm. They overlap only in intentional overrides (export, generate_export, process_export, validate, retrieval_expression, get_empty_label, table_call_expression, tricc_operation_get_inherited_value).
@@ -386,7 +386,7 @@ Paths relative to the repo root. Coverage from /tmp/claude-1000/cov0.txt.
 
 ### strategies/__init__.py
 - Kind: adapter/bootstrap. Imports all strategies for decorator side effects. 100% covered.
-- Imports `DHIS2Strategy` (:35) although it is not registered. Does not import `spice` at all.
+- Imports `DHIS2Strategy` (:35), which was not registered until #117.
 - `__all__` lists only registry functions; the `# noqa: F401` classes are not exported.
 - Circular-import risk: it imports every strategy, and strategies import the registry from a submodule, which is safe only because registry imports nothing.
 
@@ -465,9 +465,7 @@ Paths relative to the repo root. Coverage from /tmp/claude-1000/cov0.txt.
 - `generate_question` :182 (80 lines), `activity_export` :269 (70). Near-clone of dhis2_form (see above).
 
 ### strategies/output/spice.py (SpiceStrategy)
-- Kind: strategy (exporter). 344 lines, 38% covered. Classes `spiceCondition`, `spiceOption`, `SpiceQuestion` (note the inconsistent casing at :33, :51).
-- Why low: **neither registered nor imported by strategies/__init__.py**. The only importer is tests/test_output_capabilities.py:48 (asserts it is unregistered). It is effectively orphaned except for the capabilities docs.
-- `logging` imported once but uses the `default` logger. Only 3 `tricc_operation_*`, so it has an incomplete operator set.
+- Removed by #117 (orphaned: never imported nor registered, no users).
 
 ### strategies/output/html_form.py (HTMLStrategy)
 - Kind: strategy (exporter), registered. 229 lines, 50% covered (65-149, 159-180 untested).
@@ -512,15 +510,15 @@ Paths relative to the repo root. Coverage from /tmp/claude-1000/cov0.txt.
 - tricc_oo/serializers/planuml.py:1-9. `print_plantuml` is a no-op stub with no references (confirmed dead, delete the file).
 - tricc_oo/strategies/output/xlsform_cdss.py:157-676. `add_tab_breaks_choice` is 520 lines; the only reference is the comment at xlsform_cht.py:64 (confirmed dead; drops the file from 676 to about 156 lines and lifts CDSS coverage to about 100%).
 - tricc_oo/strategies/registry.py:138-141 and :168-172. Duplicate `in` check that can never differ (unreachable).
-- Unused imports listed above: xls_form.py:14,15,21,26,41; xlsform_cht.py:8; drawio.py:2,24; serializers/xls_form.py:32; dhis2_form.py:17 (needed only if registration is added).
+- Unused imports listed above: xls_form.py:14,15,21,26,41; xlsform_cht.py:8; drawio.py:2,24; serializers/xls_form.py:32; dhis2_form.py:17 (used since #117).
 - Unused locals: serializers/xls_form.py:126; xlsform_cht.py:1051,1090; param_build.py:554 (`caller_env`); xlsform_cht_hf.py parameter names.
-- Not dead but orphaned: `SpiceStrategy` (spice.py, never imported by the package, only referenced in capabilities docs and one test) and `DHIS2Strategy` (imported, unregistered).
+- Not dead but orphaned: `DHIS2Strategy` (imported, unregistered; registered by #117). The orphan `SpiceStrategy` was removed by #117.
 
 #### Refactor candidates (ranked by value)
 1. Fix `XLSFormCHTStrategy.validate` (xlsform_cht.py:1025-1093): return `all_valid`, validate every file, drop the stray `return jar_path` (real bug; the CHT validation gate never fails the build).
 2. Fix XLSFormCHTHF `tricc_operation_age_*` signatures (xlsform_cht_hf.py:30-36) to accept `original_references=None`.
 3. Delete dead `add_tab_breaks_choice` (-520 lines) and `serializers/planuml.py`; remove the unused imports listed above (a mechanical flake8 cleanup).
-4. Decide the status of DHIS2/Spice/OpenMRS (registered? supported?). Either register them with tests or move them under `capabilities/`/mark experimental; they hold 1,996 lines at 28-38% coverage. Merge the dhis2/openmrs duplicated `tricc_operation_*` dispatch into a shared mixin (56 method names in common).
+4. Decide the status of DHIS2/OpenMRS (registered? supported?; #117 registered DHIS2 and removed Spice). Either register them with tests or move them under `capabilities/`/mark experimental; they hold 1,996 lines at 28-38% coverage. Merge the dhis2/openmrs duplicated `tricc_operation_*` dispatch into a shared mixin (56 method names in common).
 5. Split the god functions: `get_cht_input` (457 lines), `activity_export` xls_form.py:345 (164), `start_group` :105 (126), `generate_xls_form_export` :633 (125; 10 args), `_create_node` yaml.py:904 (124), `_build_activity` :730 (117), `export` cht :709 (125) / dhis2 :581 (133).
 6. Replace the YAML-to-Drawio `__new__`/`__get__` borrowing (yaml.py:1153-1173) with a shared mixin or base-class methods; make `BaseInputStrategy` a proper `abc.ABC` and fix the `execute` signature (:127).
 7. Replace swallowed `except Exception: pass` in yaml.py:1081, 1093, 1104 with logging or specific exceptions.

@@ -14,6 +14,7 @@ import glob
 import json
 import logging
 import math
+import re
 import os
 import shutil
 import subprocess
@@ -23,9 +24,9 @@ import pytest
 
 from tests.helpers import load_yaml_project
 from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
-from tricc_oo.converters.decision_table import expand_decision_tables
+from tricc_oo.converters.decision_table import expand_decision_tables, question_units
 from tricc_oo.converters.lang import load_lang_json
-from tricc_oo.models.base import TriccNull, TriccOperator, TriccReference, TriccStatic
+from tricc_oo.models.base import TriccNull, TriccOperator, TriccQuantity, TriccReference, TriccStatic
 from tricc_oo.models.decision_table import (
     DecisionTable,
     DecisionTableError,
@@ -35,11 +36,15 @@ from tricc_oo.models.decision_table import (
     decode_table,
     encode_table,
     evaluate_table,
+    input_problems,
+    normalize_input,
     parse_cell,
     read_table,
     table_problems,
 )
 from tricc_oo.models.project_config import TriccProjectConfig
+from tricc_oo.models.ucum import UnitError, round_unit, same_kind, validate_unit
+from tricc_oo.models.ucum import convert as ucum_convert
 from tricc_oo.runner import run_project_build
 from tricc_oo.serializers.dmn_js import build_dmn_js, library_name
 from tricc_oo.tools.drugs_js_to_tables import drug_tables, read_drugs_js, write_tables
@@ -62,6 +67,7 @@ CELLS = load_lang_json("feel/cells.json")["cases"]
 TABLES = _load("tables.json")
 DIAZEPAM = decode_table(TABLES["tables"]["diazepam"], "diazepam")
 TABLE_MAP = {"diazepam": DIAZEPAM}
+VECTOR_TABLES = {k: decode_table(v, k) for k, v in TABLES["tables"].items()}
 
 
 # ---------------------------------------------------------------- a tiny evaluator
@@ -103,6 +109,11 @@ def run(expr, env):
             TriccOperator.MORE: left > right,
             TriccOperator.MORE_OR_EQUAL: left >= right,
         }[op]
+    if op in (TriccOperator.MULTIPLIED, TriccOperator.PLUS):
+        values = [run(r, env) for r in refs]
+        if any(v is None for v in values):
+            return None
+        return math.prod(values) if op == TriccOperator.MULTIPLIED else sum(values)
     if op == TriccOperator.IFS:
         for item in refs:
             if not isinstance(item, list):
@@ -118,6 +129,36 @@ def run(expr, env):
 
 def expand(cql, tables=None, aliases=None, used=None):
     return expand_decision_tables(transform_cql_to_operation(cql), tables or TABLE_MAP, aliases, used)
+
+
+_QUANTITY = re.compile(r"(\d+(?:\.\d+)?) '([^']+)'")
+
+
+def parse(cql):
+    """``cql`` with its quantity literals (``11500 'g'``) as ``TriccQuantity``.
+
+    The TRICC CQL profile refuses a quantity literal in a form (``E_CQL_PROFILE``); the expansion
+    still converts one built by other means (feature/20261127-decision-table-quantities.md §3).
+    """
+    found = {}
+
+    def placeholder(m):
+        number = float(m.group(1))
+        found[f"__q{len(found)}"] = TriccQuantity(int(number) if number.is_integer() else number, m.group(2))
+        return f'"__q{len(found) - 1}"'
+
+    op = transform_cql_to_operation(_QUANTITY.sub(placeholder, cql))
+
+    def put(e):
+        if isinstance(e, TriccReference) and e.value in found:
+            return found[e.value]
+        if isinstance(e, list):
+            return [put(i) for i in e]
+        if hasattr(e, "reference") and isinstance(e.reference, list):
+            e.reference = [put(r) for r in e.reference]
+        return e
+
+    return put(op)
 
 
 # ---------------------------------------------------------------- shared vectors
@@ -145,19 +186,45 @@ def test_table_vectors(case):
     assert (first[0] if first else None) == case["first"]
     _, rows = evaluate_table(table, case["inputs"], "rule_order")
     assert [row[0] for row in rows] == case["list"]
+    assert [p.column for p in input_problems(table, case["inputs"])] == case.get("unit_errors", [])
+
+
+def _approx(value):
+    """A converted value computed in the form, as the vectors give it (12 significant digits)."""
+    if isinstance(value, list):
+        return [_approx(v) for v in value]
+    return round_unit(value) if isinstance(value, float) else value
 
 
 @pytest.mark.parametrize("case", TABLES["cases"], ids=lambda c: str(c["inputs"]))
 def test_expansion_gives_the_vector_result(case):
+    t = case["table"]
     weight, age = case["inputs"]
-    env = {"w": weight, "a": age}
-    assert run(expand("DMN('diazepam', \"w\", \"a\")"), env) == case["first"]
-    assert run(expand("DMNList('diazepam', \"w\", \"a\")"), env) == case["list"]
+    # a quantity input is a question in that unit: the expansion converts it in the form
+    env, units = {}, {}
+    for name, value in (("w", weight), ("a", age)):
+        if isinstance(value, dict):
+            env[name], units[name] = value["value"], value["unit"]
+        else:
+            env[name] = value
+    literal = lambda v: "null" if v is None else (f"{v['value']} '{v['unit']}'" if isinstance(v, dict) else str(v))  # noqa: E731,E501
+
+    def go(cql):
+        return expand_decision_tables(parse(cql), VECTOR_TABLES, None, None, units=units)
+
+    if case.get("unit_errors"):
+        # an argument that cannot be converted cannot be exported
+        for cql in (f"DMN('{t}', \"w\", \"a\")", f"DMN('{t}', {literal(weight)}, {literal(age)})"):
+            with pytest.raises(DecisionTableError) as exc:
+                go(cql)
+            assert exc.value.code == "E_DMN_UNIT"
+        return
+    assert _approx(run(go(f"DMN('{t}', \"w\", \"a\")"), env)) == case["first"]
+    assert _approx(run(go(f"DMNList('{t}', \"w\", \"a\")"), env)) == case["list"]
     # literals and null are folded at expansion: same result, no reference
-    literal = lambda v: "null" if v is None else str(v)  # noqa: E731
-    folded = expand(f"DMN('diazepam', {literal(weight)}, {literal(age)})")
+    folded = go(f"DMN('{t}', {literal(weight)}, {literal(age)})")
     assert (run(folded, {}) or None) == case["first"]  # no row: empty
-    assert run(expand(f"DMNList('diazepam', {literal(weight)}, {literal(age)})"), {}) == case["list"]
+    assert run(go(f"DMNList('{t}', {literal(weight)}, {literal(age)})"), {}) == case["list"]
 
 
 # ---------------------------------------------------------------- parsing
@@ -594,13 +661,22 @@ def run_library(source, calls, tmp_path):
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the library")
 def test_library_gives_the_vector_results(tmp_path):
-    source = build_dmn_js(TABLE_MAP, "Vectors")
-    cases = TABLES["cases"]
-    calls = [[c["table"], "first", "dose", c["inputs"]] for c in cases]
-    calls += [[c["table"], "rule_order", "dose", c["inputs"]] for c in cases]
+    source = build_dmn_js(VECTOR_TABLES, "Vectors")
+    # the form passes quantity arguments already converted to the column unit
+    cases = [c for c in TABLES["cases"] if not c.get("unit_errors")]
+
+    def args(c):
+        columns = VECTOR_TABLES[c["table"]].inputs
+        return [normalize_input(v, col) if isinstance(v, dict) else v for v, col in zip(c["inputs"], columns)]
+
+    def text(v):
+        return "" if v is None else str(v)
+
+    calls = [[c["table"], "first", "dose", args(c)] for c in cases]
+    calls += [[c["table"], "rule_order", "dose", args(c)] for c in cases]
     got = run_library(source, calls, tmp_path)
-    assert got[: len(cases)] == [c["first"] or "" for c in cases]
-    assert got[len(cases):] == [" ".join(c["list"]) for c in cases]
+    assert [text(g) for g in got[: len(cases)]] == [text(c["first"]) for c in cases]
+    assert got[len(cases):] == [" ".join(str(v) for v in c["list"]) for c in cases]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the library")
@@ -676,3 +752,147 @@ def test_tables_give_the_dose_drugs_js_gives(drugs):
                 got = run(call, {"w": weight, "a": age})
                 key = f"{table.id}|{'null' if weight is None else weight}|{age}"
                 assert (got or "") == expected[key], key
+
+
+# ---------------------------------------------------------------- quantities
+# feature/20261127-decision-table-quantities.md
+
+UNITS = _load("units.json")
+QUANTITY_PROJECT = os.path.join(HERE, "data", "projects", "decision_table_quantities")
+
+
+@pytest.mark.parametrize("unit", UNITS["valid"])
+def test_ucum_valid_vectors(unit):
+    assert validate_unit(unit) is None
+
+
+@pytest.mark.parametrize("case", UNITS["invalid"], ids=lambda c: repr(c["unit"]))
+def test_ucum_invalid_vectors(case):
+    # the editor also suggests a unit ("suggest"); the export only refuses
+    assert validate_unit(case["unit"]) is not None
+
+
+@pytest.mark.parametrize("case", UNITS["conversions"], ids=lambda c: f"{c['value']} {c['from']}->{c['to']}")
+def test_ucum_conversion_vectors(case):
+    assert ucum_convert(case["value"], case["from"], case["to"]) == case["result"]
+
+
+@pytest.mark.parametrize("case", UNITS["incommensurable"], ids=lambda c: f"{c['from']}->{c['to']}")
+def test_ucum_incommensurable_vectors(case):
+    assert not same_kind(case["from"], case["to"])
+    with pytest.raises(UnitError):
+        ucum_convert(1, case["from"], case["to"])
+
+
+def test_quantity_columns_round_trip_and_unit_checks():
+    text = encode_table(VECTOR_TABLES["diazepam_quantity"])
+    assert "    type: quantity\n    unit: kg\n" in text and "  - name: dose\n    type: quantity\n    unit: mL\n" in text
+    assert encode_table(read_table(text, "t.yaml")) == text
+    assert "unit:" not in encode_table(DIAZEPAM)
+    bad = decode_table(
+        {
+            "id": "t",
+            "inputs": [{"name": "w", "type": "quantity", "unit": "Kg"}, {"name": "a", "type": "quantity"}],
+            "outputs": [{"name": "d", "type": "string", "unit": "mL"}],
+            "rules": [["-", "-", "x"]],
+        }
+    )
+    problems = [(p.code, p.column) for p in table_problems(bad)]
+    assert problems == [("E_DMN_UNIT", 0), ("E_DMN_UNIT", 1), ("E_DMN_UNIT", 2)]
+
+
+def test_quantity_literals_are_outside_the_cql_profile():
+    # a quantity question carries its unit; the profile refuses a literal with a unit
+    assert transform_cql_to_operation("11500 'g'", quiet=True) is None
+    assert transform_cql_to_operation("3 days", quiet=True) is None
+
+
+def test_quantity_argument_is_converted_before_the_tests():
+    tables = {"diazepam": VECTOR_TABLES["diazepam_quantity"]}
+    op = expand_decision_tables(
+        parse("DMN('diazepam', \"weight_g\", 1 'a')"), tables, units={"weight_g": "g"}
+    )
+    assert run(op, {"weight_g": 11500}) == 1.2
+    assert run(op, {"weight_g": None}) == 1.2  # by age: 1 a is 12 mo
+    with pytest.raises(DecisionTableError) as exc:
+        expand_decision_tables(transform_cql_to_operation("DMN('diazepam', \"t\")"), tables, units={"t": "Cel"})
+    assert exc.value.code == "E_DMN_UNIT"
+
+
+def test_quantity_result_compared_with_a_quantity_literal():
+    tables = {"diazepam": VECTOR_TABLES["diazepam_quantity"]}
+    op = expand_decision_tables(parse("DMN('diazepam', \"w\") >= 1500 'uL'"), tables)
+    assert op.reference[1] == TriccStatic(value=1.5)
+    assert run(op, {"w": 11.5}) is False and run(op, {"w": 16}) is True
+    with pytest.raises(DecisionTableError):
+        expand_decision_tables(parse("DMN('diazepam', \"w\") > 1 'kg'"), tables)
+
+
+def test_kept_call_passes_quantities_in_the_column_unit():
+    tables = {"diazepam": VECTOR_TABLES["diazepam_quantity"]}
+    call = expand_decision_tables(
+        parse("DMN('diazepam', \"w\", 2 'a')"), tables, keep_calls=True, units={"w": "g"}
+    )
+    assert call.operator == TriccOperator.DMN_CALL
+    weight, age = call.reference[4:]
+    assert weight.operator == TriccOperator.MULTIPLIED and weight.reference[1] == TriccStatic(value=0.001)
+    assert age == TriccStatic(value=24)
+
+
+def test_question_units_read_ucum_codes():
+    class Q:
+        def __init__(self, name, **kw):
+            self.name, self.tricc_type = name, "quantity"
+            self.unit = kw.get("unit")
+            self.unit_code = kw.get("unit_code")
+            self.unit_system = kw.get("unit_system")
+
+    nodes = [
+        Q("a", unit_code="g", unit_system="http://unitsofmeasure.org"),
+        Q("b", unit="kg"),
+        Q("c", unit="degC"),  # not UCUM (Cel is): read as a plain number
+        Q("d", unit_code="lb", unit_system="http://example.org"),
+    ]
+    assert question_units(nodes) == {"a": "g", "b": "kg"}
+
+
+def test_quantity_project_converts_in_the_form(tmp_path):
+    logging.disable(logging.WARNING)
+    try:
+        assert run_project_build(QUANTITY_PROJECT, str(tmp_path / "out"), cli_output_strategy="XLSFormStrategy") == 0
+    finally:
+        logging.disable(logging.NOTSET)
+    calc = _calculations(tmp_path / "out")
+    assert calc["dose"].startswith("if(coalesce(${weight_g},'')*0.001>=20,2.5,")
+    assert calc["dose_by_age"] == "1.2"
+    assert calc["big_dose"].endswith(">=1.5)")
+
+
+def test_null_cell_reads_the_question_before_conversion():
+    table = decode_table(
+        {
+            "id": "t",
+            "inputs": [{"name": "w", "type": "quantity", "unit": "kg"}],
+            "outputs": [{"name": "o", "type": "string"}],
+            "rules": [["null", "none"], [">= 1", "some"]],
+        }
+    )
+    op = expand_decision_tables(transform_cql_to_operation("DMN('t', \"w\")"), {"t": table}, units={"w": "g"})
+    assert run(op, {"w": None}) == "none"
+    assert run(op, {"w": 2000}) == "some"
+    assert run(op, {"w": 500}) is None
+
+
+def test_instance_lookup_tests_empty_on_the_question(tmp_path):
+    project = tmp_path / "p"
+    shutil.copytree(QUANTITY_PROJECT, project)
+    with open(project / "tricc.yaml", "a", encoding="utf-8") as file:
+        file.write("decision_table_max_inline_rows: 0\n")
+    logging.disable(logging.WARNING)
+    try:
+        assert run_project_build(str(project), str(tmp_path / "out"), cli_output_strategy="XLSFormStrategy") == 0
+    finally:
+        logging.disable(logging.NOTSET)
+    dose = _calculations(tmp_path / "out")["dose"]
+    assert dose.startswith("instance('dmn_diazepam')/root/item[")
+    assert "if(${weight_g}='','',coalesce(${weight_g},'')*0.001)!=''" in dose

@@ -1,15 +1,65 @@
 {
-  "description": "Decision table results per hit policy. Shared with tricc_oo: keep both copies identical. inputs are in input-column order (null = not entered); first is the output of the first matching row (null when none), list the outputs of every matching row.",
+  "description": "Decision table results per hit policy. Shared with tricc_oo: keep both copies identical. inputs are in input-column order (null = not entered); first is the output of the first matching row (null when none), list the outputs of every matching row. A quantity input is {value, unit}, converted to the column unit before the tests (a plain number is read in the column unit); a quantity output is a number in the column unit. unit_errors lists the input columns whose unit cannot be converted (tested as not entered).",
   "tables": {
     "diazepam": {
       "id": "diazepam",
       "title": "Diazepam, rectal (ml)",
       "hit_policy": "first",
       "inputs": [
-        { "name": "weight", "concept": "CHE.B6.DE07", "type": "decimal" },
-        { "name": "age", "concept": "age_in_months", "type": "integer" }
+        {
+          "name": "weight",
+          "concept": "CHE.B6.DE07",
+          "type": "decimal"
+        },
+        {
+          "name": "age",
+          "concept": "age_in_months",
+          "type": "integer"
+        }
       ],
-      "outputs": [{ "name": "dose", "type": "string" }],
+      "outputs": [
+        {
+          "name": "dose",
+          "type": "string"
+        }
+      ],
+      "rules": [
+        [">= 20", "-", "2.5"],
+        ["[15..20)", "-", "1.7"],
+        ["[10..15)", "-", "1.2"],
+        ["[6..10)", "-", "0.75"],
+        ["[3..6)", "-", "0.4"],
+        ["-", ">= 36", "1.7"],
+        ["-", "[12..36)", "1.2"],
+        ["-", "[5..12)", "0.75"],
+        ["-", "[2..5)", "0.4"]
+      ]
+    },
+    "diazepam_quantity": {
+      "id": "diazepam_quantity",
+      "title": "Diazepam, rectal (ml)",
+      "hit_policy": "first",
+      "inputs": [
+        {
+          "name": "weight",
+          "concept": "CHE.B6.DE07",
+          "type": "quantity",
+          "unit": "kg"
+        },
+        {
+          "name": "age",
+          "concept": "age_in_months",
+          "type": "quantity",
+          "unit": "mo"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "dose",
+          "type": "quantity",
+          "unit": "mL"
+        }
+      ],
       "rules": [
         [">= 20", "-", "2.5"],
         ["[15..20)", "-", "1.7"],
@@ -31,9 +81,27 @@
       "first": "1.2",
       "list": ["1.2", "1.2"]
     },
-    { "table": "diazepam", "inputs": [null, 24], "matches": [6], "first": "1.2", "list": ["1.2"] },
-    { "table": "diazepam", "inputs": [2, 24], "matches": [6], "first": "1.2", "list": ["1.2"] },
-    { "table": "diazepam", "inputs": [null, 1], "matches": [], "first": null, "list": [] },
+    {
+      "table": "diazepam",
+      "inputs": [null, 24],
+      "matches": [6],
+      "first": "1.2",
+      "list": ["1.2"]
+    },
+    {
+      "table": "diazepam",
+      "inputs": [2, 24],
+      "matches": [6],
+      "first": "1.2",
+      "list": ["1.2"]
+    },
+    {
+      "table": "diazepam",
+      "inputs": [null, 1],
+      "matches": [],
+      "first": null,
+      "list": []
+    },
     {
       "table": "diazepam",
       "inputs": [25, 40],
@@ -48,6 +116,117 @@
       "first": "2.5",
       "list": ["2.5", "0.75"]
     },
-    { "table": "diazepam", "inputs": [null, 35.9], "matches": [6], "first": "1.2", "list": ["1.2"] }
+    {
+      "table": "diazepam",
+      "inputs": [null, 35.9],
+      "matches": [6],
+      "first": "1.2",
+      "list": ["1.2"]
+    },
+    {
+      "table": "diazepam_quantity",
+      "inputs": [
+        {
+          "value": 11500,
+          "unit": "g"
+        },
+        null
+      ],
+      "matches": [2],
+      "first": 1.2,
+      "list": [1.2]
+    },
+    {
+      "table": "diazepam_quantity",
+      "inputs": [
+        {
+          "value": 11.5,
+          "unit": "kg"
+        },
+        null
+      ],
+      "matches": [2],
+      "first": 1.2,
+      "list": [1.2]
+    },
+    {
+      "table": "diazepam_quantity",
+      "inputs": [11.5, null],
+      "matches": [2],
+      "first": 1.2,
+      "list": [1.2]
+    },
+    {
+      "table": "diazepam_quantity",
+      "inputs": [
+        null,
+        {
+          "value": 1,
+          "unit": "a"
+        }
+      ],
+      "matches": [6],
+      "first": 1.2,
+      "list": [1.2]
+    },
+    {
+      "table": "diazepam_quantity",
+      "inputs": [
+        null,
+        {
+          "value": 3,
+          "unit": "a"
+        }
+      ],
+      "matches": [5],
+      "first": 1.7,
+      "list": [1.7]
+    },
+    {
+      "table": "diazepam_quantity",
+      "inputs": [
+        null,
+        {
+          "value": 365,
+          "unit": "d"
+        }
+      ],
+      "matches": [7],
+      "first": 0.75,
+      "list": [0.75]
+    },
+    {
+      "table": "diazepam_quantity",
+      "inputs": [
+        {
+          "value": 20000,
+          "unit": "g"
+        },
+        {
+          "value": 40,
+          "unit": "mo"
+        }
+      ],
+      "matches": [0, 5],
+      "first": 2.5,
+      "list": [2.5, 1.7]
+    },
+    {
+      "table": "diazepam_quantity",
+      "inputs": [
+        {
+          "value": 37,
+          "unit": "Cel"
+        },
+        {
+          "value": 24,
+          "unit": "mo"
+        }
+      ],
+      "matches": [6],
+      "first": 1.2,
+      "list": [1.2],
+      "unit_errors": [0]
+    }
   ]
 }

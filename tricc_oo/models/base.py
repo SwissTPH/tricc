@@ -439,6 +439,31 @@ class TriccStatic(TriccValueMixin, BaseModel):
         return OrderedSet()
 
 
+class TriccQuantity(TriccStatic):
+    """A CQL quantity literal (``11500 'g'``, ``3 days``): a number with its UCUM unit.
+
+    Decision table calls convert it to the column unit (an argument) or to the result unit (a
+    value compared with a quantity result); elsewhere the strategies write its number.
+    """
+
+    unit: str
+
+    def __init__(self, value, unit: str = "1"):
+        BaseModel.__init__(self, value=value, unit=unit)
+
+    def __eq__(self, other):
+        return isinstance(other, TriccQuantity) and (self.value, self.unit) == (other.value, other.unit)
+
+    def __hash__(self):
+        return hash((self.value, self.unit))
+
+    def __copy__(self):
+        return TriccQuantity(self.value, self.unit)
+
+    def __str__(self):
+        return f"{self.value} '{self.unit}'"
+
+
 class TriccReference(TriccValueMixin, BaseModel):
     """A reference to a node or concept by name (a ``"quoted"`` CQL identifier)."""
 

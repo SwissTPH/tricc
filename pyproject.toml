@@ -7,7 +7,7 @@ name = "tricc-oo"
 version = "1.7.3"
 description = "Python library that converts CDSS L2 in L3"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
@@ -36,6 +36,8 @@ dependencies = [
     # capability statements are checked against their JSON Schema (feature/20261125-output-capabilities.md)
     "jsonschema",
     "Pillow",
+    # UCUM units in decision tables (feature/20261127-decision-table-quantities.md); pulls in pint and lark
+    "ucumvert==0.3.3",
 ]
 keywords = ["xlsform", "drawio", "authoring"]
 

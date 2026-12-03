@@ -76,10 +76,18 @@ This page documents TRICC modeling elements and their meaning based on:
 - `add`: arithmetic compute helper.
 - `count`: option/count compute helper.
 - Anthropometric operators: `Zscore(table, sex, x, y)` and `Izscore(table, sex, x, z)` read
-  the LMS parameters from a decision table (see "Decision tables"): `wfa` (weight-for-age,
-  `sex` `'male'` / `'female'`, `x` the age in days) ships with TRICC, and a project table of
-  the same id replaces it. Every export computes them. See
-  `feature/20261123-dmn-instance-lookup.md`.
+  the LMS parameters from a decision table (see "Decision tables"). The WHO child growth
+  standards ship with TRICC (`sex` `'male'` / `'female'`): `wfa`, `lhfa` (alias `lfa`, `hfa`),
+  `bfa` (`bmi`), `hcfa`, `acfa`, `tsfa`, `ssfa` (`x` the age in days), `wfl` / `wfh` (`x` the
+  length / height in cm); sources in `tricc_oo/data/anthro/SOURCES.md`. A project table of the
+  same id replaces a built-in one; using a built-in one is a `W_DMN_TABLE_BUILTIN` warning
+  naming the node. When the `sex` argument of such a call is a select whose options include
+  neither `male` nor `female` (for example `CHE.A.DE17` / `CHE.A.DE18`), no row ever matches and
+  the z-score is always empty: a `W_DMN_INPUT_CODES` warning names the codes found and the codes
+  expected. Make the select answer `male` / `female`, or add `tables/<id>.yaml` with the project's
+  codes in the `sex` column. Mapping project codes to table codes (`code_maps`) is proposed in
+  [tricc-frontend#59](https://github.com/SwissTPH/tricc-frontend/issues/59). Every export computes them. See `feature/20261123-dmn-instance-lookup.md`,
+  `fix/20261203-dmn-builtin-zscore.md`.
 - `rhombus`: decision/condition gate using `reference` and labeled out-edges. The tested value
   is a `"quoted"` reference: a bare name is text in CQL. A legacy reference that is a bare name
   alone (`weight` with the label `weight > 38?`) is read as `"weight"` with a warning; a reference
@@ -101,7 +109,8 @@ This page documents TRICC modeling elements and their meaning based on:
 A lookup such as a dosing table ("from 6 kg, give 0.75 ml") is a **decision table**: one
 `tables/<id>.yaml` file per table, listed in `tricc.yaml` (`decision_tables: [tables/*.yaml]`).
 The DrawTRICC table editor writes these files; `python -m tricc_oo.tools.drugs_js_to_tables`
-turns a CHT `drugs.js` into them. Specs: `feature/20261123-decision-tables.md`,
+turns a CHT `drugs.js` into them. A draw.io project folder may hold `tricc.yaml` and `tables/`
+next to its `.drawio` files: only the `.drawio` files are read as drawings. Specs: `feature/20261123-decision-tables.md`,
 `feature/20261123-dmn-named-overrides.md`, `feature/20261123-dmn-instance-lookup.md`.
 
 ```yaml
@@ -176,13 +185,27 @@ each field read once, and the build writes `extension-libs/dmn-<project>.js` (ev
 the project, the project being the `tricc.yaml` title) next to the forms. Upload it with
 `cht-conf upload-extension-libs`. It replaces `drugs.js`.
 
+**Quantities** (`feature/20261127-decision-table-quantities.md`). A column can be
+`type: quantity` with a UCUM `unit` (`kg`, `mo`, `mL`); its cells are numbers in that unit.
+An argument in another unit of the same kind is converted before the tests: a quantity
+question in `g` (`unit_code`, UCUM system or none) to a `kg` column is read as
+`${weight_g}*0.001`; a unit of another kind is `E_DMN_UNIT`. A plain number is read in the
+column unit (`DMN('diazepam', null, 24)` for 24 months). A quantity output gives a number in
+its unit (`DMN('t', …) >= 1.5` for a `mL` output). A quantity literal (`2 'a'`, `1500 'uL'`)
+is outside the CQL profile (`E_CQL_PROFILE`). XLSForm writes a quantity question as a
+`decimal`. Units are checked and converted with the `ucumvert` UCUM
+library (wrapped by `tricc_oo/models/ucum.py`), which accepts any UCUM unit and gives the
+editor's results on the shared vectors.
+
 **Errors** (shared with the editor): `E_DMN_CELL`, `E_DMN_TYPE`, `E_DMN_SHAPE`,
 `E_DMN_OVERLAP` (`unique` rows that can both match), `E_DMN_LIST_VALUE`, `E_DMN_LIST_OVERLAP`
 (ODK list mode: two values of one list cell that can both match, under `rule_order`),
 `E_DMN_TABLE_UNKNOWN`, `E_DMN_TABLE_NOT_STATIC`, `E_CALL_ARITY`, `E_CALL_ARG_UNKNOWN`,
 `E_CALL_ARG_TWICE` (shared with the calculate functions; were `E_DMN_ARITY`, `E_DMN_ARG_UNKNOWN`,
-`E_DMN_ARG_TWICE`), `E_ALIAS_UNKNOWN_INPUT`, `E_PARAM_RETRIEVAL_UNKNOWN`. A table no expression
-calls is a warning.
+`E_DMN_ARG_TWICE`), `E_ALIAS_UNKNOWN_INPUT`, `E_PARAM_RETRIEVAL_UNKNOWN`, `E_DMN_UNIT`. A table no expression
+calls is a warning. `E_DMN_TABLE_UNKNOWN` says how to add the table (for `DrugDosage`, the
+`drugs_js_to_tables` command); `tricc.yaml` is read from the first `-i` folder, there is no
+command-line option for tables.
 
 ## Calculate functions
 

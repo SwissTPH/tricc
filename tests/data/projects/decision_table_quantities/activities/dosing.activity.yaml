@@ -1,0 +1,21 @@
+id: dosing
+title: Dosing
+process: main
+nodes:
+  - {id: start, type: start, name: start_dosing, label: Dosing}
+  - {id: age, type: integer, name: age_in_months, label: Age (months)}
+  - {id: weight, type: quantity, name: weight_g, label: Weight (g), unit: g, unit_code: g}
+  # grams to the kg column: converted in the form
+  - {id: dose, type: calculate, name: dose, label: Dose, calculate: "DMN('diazepam', \"weight_g\")"}
+  # a plain number is read in the column unit (months); a quantity literal (2 'a') is outside the CQL profile
+  - {id: by_age, type: calculate, name: dose_by_age, label: Dose by age, calculate: "DMN('diazepam', null, 24)"}
+  # the result is a number in the output unit (mL)
+  - {id: big, type: calculate, name: big_dose, label: Big dose,
+     calculate: "DMN('diazepam', \"weight_g\") >= 1.5"}
+  - {id: note, type: note, name: dose_note, label: "Give ${dose} ml (by age ${dose_by_age}, big ${big_dose})"}
+  - {id: end, type: end, name: end_dosing, label: End}
+edges:
+  - {id: e1, source: start, target: age}
+  - {id: e2, source: age, target: weight}
+  - {id: e3, source: weight, target: note}
+  - {id: e4, source: note, target: end}

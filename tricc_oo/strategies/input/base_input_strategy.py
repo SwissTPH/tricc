@@ -150,6 +150,7 @@ class BaseInputStrategy:
             project.aliases = decode_aliases(project_config.aliases)
             project.decision_table_max_inline_rows = project_config.decision_table_max_inline_rows
             project.simplify_expressions = project_config.simplify_expressions
+            project.parameters = dict(project_config.parameters or {})
         project.config = intervention
         return project
 
