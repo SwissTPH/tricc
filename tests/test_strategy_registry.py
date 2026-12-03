@@ -3,7 +3,9 @@ import logging
 
 import pytest
 
-from tricc_oo.strategies import registry
+from tricc_oo.strategies import registry  # importing the package registers the built-ins
+from tricc_oo.strategies.input.base_input_strategy import BaseInputStrategy
+from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
 
 
 @pytest.fixture(autouse=True)
@@ -102,3 +104,31 @@ def test_input_extensions_follow_the_strategy_attribute():
     assert registry.input_extensions("WithExt") == (".a", ".b")
     assert registry.input_extensions("Without") == ()
     assert {".a", ".b"} <= set(registry.all_input_extensions())
+
+
+# ---------------------------------------------------------------- classes only (#118)
+
+
+@pytest.mark.parametrize("name,value", sorted(registry.list_output_strategies().items()))
+def test_every_output_strategy_is_a_strategy_class(name, value):
+    assert isinstance(value, type) and issubclass(value, BaseOutPutStrategy), name
+
+
+@pytest.mark.parametrize("name,value", sorted(registry.list_input_strategies().items()))
+def test_every_input_strategy_is_a_strategy_class(name, value):
+    assert isinstance(value, type) and issubclass(value, BaseInputStrategy), name
+
+
+def test_abstract_base_and_helpers_are_not_registered():
+    assert "_wrapped" not in registry.list_output_strategies()
+    with pytest.raises(ValueError):
+        registry.get_output_strategy("BaseOutPutStrategy")
+
+
+@pytest.mark.parametrize("kind, register, get, listing", KINDS)
+def test_registering_a_function_is_refused(kind, register, get, listing):
+    with pytest.raises(TypeError, match="NotAStrategy"):
+        @register("NotAStrategy")
+        def helper():
+            return None
+    assert "NotAStrategy" not in listing()

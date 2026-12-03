@@ -11,18 +11,22 @@ allowing to simulate a pause functionality.
 import pandas as pd
 
 
-def remove_dots(s):
+def _dots_to_underscores(s):
     return s.replace(".", "_")
 
 
 def chf_clean_name(s, remove_dots=False):
-    # Check if there is a dot in the string
+    """The field name as the CHT task script reads it.
+
+    - ``remove_dots``: the dots replaced with ``_`` (``a.b`` -> ``a_b``);
+    - a name with a dot: the bracket form ``["a.b"]``;
+    - otherwise the name unchanged.
+    """
     if remove_dots:
-        return remove_dots(s)
+        return _dots_to_underscores(s)
     elif "." in s:
         return f'["{s}"]'
     else:
-        # If no dot is present, return None or handle it as needed
         return s
 
 
@@ -82,7 +86,7 @@ def make_breakpoints(df, pausepoint, calculate_name=None, replace_dots=False):
     # SAVE THE INPUT NAMES
     hidden_names = list(df_input.loc[df_input["type"] == "hidden", "name"])
     if replace_dots:
-        df_input["name"] = df_input["name"].map(remove_dots)
+        df_input["name"] = df_input["name"].map(_dots_to_underscores)
     # Handle indexing and grouping
     df_input.index = df_input.index.map(str)
     hidden_ids = df_input.loc[df_input["type"] == "hidden"].index
@@ -95,9 +99,11 @@ def make_breakpoints(df, pausepoint, calculate_name=None, replace_dots=False):
     df_input.sort_index(inplace=True)
     df_input.reset_index(drop=True, inplace=True)
 
-    if remove_dots:
+    if replace_dots:
         # Precompute replacement dictionary
-        replacement_dict = {f"${old_name}": f"${remove_dots(old_name)}" for old_name in hidden_names if "." in old_name}
+        replacement_dict = {
+            f"${old_name}": f"${_dots_to_underscores(old_name)}" for old_name in hidden_names if "." in old_name
+        }
 
         # Apply replacements to entire DataFrame
         df_input = df_input.astype(str).replace(replacement_dict, regex=False)
@@ -160,7 +166,9 @@ def get_tasksstrings(hidden_names, df_survey):
             else:
                 fullpath = fullpath[:-1]
         if len(fullpath) > 0:
-            line = task_string_template.format(variableName=s, full_path=".".join(fullpath) + chf_clean_name(s))
+            path = ".".join(fullpath)
+            full_path = f'{path}["{s}"]' if "." in s else f"{path}.{s}"
+            line = task_string_template.format(variableName=s, full_path=full_path)
         else:
             line = task_string_template.format(variableName=s, full_path=chf_clean_name(s))
         task_strings[s] = line

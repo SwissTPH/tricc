@@ -2,6 +2,7 @@
 import gettext
 
 import pytest
+from polib import POFile
 
 from tricc_oo.models.lang import SingletonLangClass
 
@@ -21,11 +22,34 @@ def langs(monkeypatch):
     # the singleton keeps its state on the instance: isolate each test and restore it afterwards
     monkeypatch.setattr(instance, "languages", None)
     monkeypatch.setattr(instance, "entries", [])
+    monkeypatch.setattr(instance, "po_file", POFile())
     return instance
 
 
 def test_it_is_a_singleton():
     assert SingletonLangClass() is SingletonLangClass()
+
+
+def test_second_call_keeps_po_file():
+    """#122: a second ``SingletonLangClass()`` must not empty the catalogue."""
+    first = SingletonLangClass()
+    msgid = "issue-122 regression message"
+    first.get_trads(msgid)
+    assert msgid in [e.msgid for e in first.po_file]
+
+    second = SingletonLangClass()
+
+    assert second is first
+    assert msgid in [e.msgid for e in second.po_file]
+
+
+def test_message_seen_before_a_second_call_is_still_written():
+    """#122: the seen-message list and the catalogue stay in step across calls."""
+    msgid = "issue-122 seen once"
+    SingletonLangClass().get_trads(msgid)
+    lang = SingletonLangClass()
+    lang.get_trads(msgid)
+    assert msgid in [e.msgid for e in lang.po_file]
 
 
 def test_without_languages_the_text_is_returned_stripped(langs):
