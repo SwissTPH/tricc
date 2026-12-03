@@ -156,27 +156,14 @@ class DrawioStrategy(BaseInputStrategy):
                    drawio_calculates).run()
 
     def finalize(self, project, media_path):
+        """Write the project CodeSystems, then link the pages through ``link_project``.
+
+        A draw.io file without a project intervention is one intervention: ``link_project``
+        wraps its start pages in a generated main flow, like the YAML and mixed inputs.
+        """
         logger.info("# Create the graph from the start node")
         self.write_terminology(project, media_path)
-        app = self.execute_linked_process(project)
-        if app:
-            project.start_pages["main"] = app
-            project.pages[app.id] = app
-            self.attach_library_calculates(project, app)
-            self.process_pages(app, project)
-
-            return project
-        elif project.start_pages:
-            first = next(iter(project.start_pages.values()))
-            self.attach_library_calculates(project, first[0] if isinstance(first, list) and first else first)
-            for process in project.start_pages:
-                if isinstance(project.start_pages[process], list):
-                    for page_to_process in project.start_pages[process]:
-                        self.process_pages(page_to_process, project.pages)
-                else:
-                    self.process_pages(project.start_pages[process], project.pages)
-            return project
-        return None
+        return self.link_project(project)
 
     def linking_nodes(self, node, page, pages, processed_nodes=None, path=None):
         # New set per project. A mutable default survives the previous intervention,
@@ -375,7 +362,7 @@ class DrawioStrategy(BaseInputStrategy):
             link_in_list += list(filter(lambda x: (x.name == node.reference), page.nodes.values()))
             if len(link_in_list) > 0 and link_in_page is None:
                 link_in_page = page
-                
+
             if not link_in_list:
                 for page in pages.values():
                     link_in_list += list(filter(lambda x: (x.name == node.reference), page.nodes.values()))
