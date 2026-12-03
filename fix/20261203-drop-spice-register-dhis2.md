@@ -108,3 +108,76 @@ None.
 - 2026-12-03: OQ1 (npm): the package is **not** deprecated or unpublished from this PR; `npm deprecate @tricc/capabilities-spice "Spice output removed from tricc_oo"` is left to the user, once, if it is published (@delcroip).
 - 2026-12-03: OQ2 `validate`: recommendation accepted (file exists, parses as JSON, has a `programs` list; no DHIS2 server call).
 - 2026-12-03: OQ3 frontend: recommendation accepted (no frontend change).
+
+---
+
+## Appendix — DHIS2 test bed and the display of text that is not a data element
+
+Requested with the fix (2026-12-03): import the generated metadata in a real DHIS2, fill the
+program in the standard capture app, and compare how notes and help texts can be shown. Nothing
+below is implemented in this PR.
+
+### Test bed
+
+`dhis2/core:2.42.7` + `postgis/postgis:16-3.4` in Docker (compose project `tricc-dhis2`,
+`127.0.0.1:8095`), web Capture app 107.8.1. Fixture: start → integer with `help` / `hint` →
+`select_one` → `select_yesno` → rhombus → two notes (yes / no) → calculate. The test bed
+(compose file, fixture, scripts, screenshots) is kept outside the repo, under the workspace
+`.bug-analysis/dhis2-testbed/`.
+
+- `-O DHIS2Strategy` builds and `validate()` passes.
+- `POST /api/metadata?importMode=VALIDATE`: 29 of 30 objects valid. The one error: the
+  HIDEFIELD action generated for the calculate `is_heavy` points `dataElement` at a program rule
+  variable id (E4045 / E5002). Imported with `atomicMode=NONE`.
+- The export assigns the program to no organisation unit; one was created and assigned by hand.
+- In Capture the event form opens, is filled (date, weight, cough, symptom) and saved; the event
+  is stored with its data values. **The program can be filled.**
+
+Defects seen in the generated metadata (outside #117; proposed as follow-up issues):
+
+1. **HIDEFIELD rules are inverted.** The rule condition is the node's relevance, and DHIS2 hides
+   the field when the condition is true: the node is hidden exactly when it should show. On an
+   empty form the "Negative" note is already hidden.
+2. **Conditions on select answers never match.** `#{has_symptom} == true` is written for a
+   yes/no question exported as `TEXT` with an option set; the rule variable gives the option
+   *name* (`Yes`, `useCodeForOptionSet` false) and the stored value is the option *code*, which
+   is a generated UID (`tHnsoqUxhir`). A `DISPLAYTEXT` test rule fired only once its condition
+   was rewritten to `#{has_symptom} == 'Yes'`.
+3. HIDEFIELD on a calculate is rejected at import (above).
+4. **Notes are exported as `LONG_TEXT` data elements**: the note text is the label of an empty,
+   editable text area, and whatever is typed is stored as data. The current code has no path
+   that puts notes into section titles; section names come from activity / group labels only.
+5. `help` and `hint` are dropped (no `description` on the data element).
+6. Minor: `cough_kind` is compulsory although the fixture does not set `required`; the yes/no
+   data element has an option set but no `optionSetValue`.
+
+### Options for notes and help texts
+
+Checked in the web Capture app (screenshots in the test bed) unless marked otherwise. Android
+facts come from the DHIS2 Android docs ("Program rules supported in Android Capture app") where
+cited; nothing was run on Android.
+
+| Option | What the user sees (web Capture) | Conditional? | Android | Cost for TRICC |
+| ------ | -------------------------------- | ------------ | ------- | -------------- |
+| A. Note as `LONG_TEXT` data element (today) | Label + empty editable text box; typed text is saved | HIDEFIELD | Same (a field) | None now; pollutes the data model, misleading UI |
+| B. Note as a section name (the remembered hack) | Section header | HIDESECTION (supported on Android per docs) | Section header | One section per note, breaks the grouping of real questions, long notes make long headers |
+| C. Section `description` | Info line (ⓘ + text) under the section title, always visible | Only by hiding the whole section | Not verified | Small: one field on the section |
+| D. Data element `description` | ⓘ icon next to the label (tooltip) | With the field | Not verified | Small: fits `help` / `hint` |
+| E. Program rule `DISPLAYTEXT` (location `feedback`) | Text in the **Feedback** panel at the right of the form, appears / disappears with the condition | Yes, by design | Supported: event programs show it as the last element of the last section and in the Indicators tab | One rule + action per note; TRICC already writes rules (needs defects 1–2 fixed) |
+| F. Custom form (HTML `dataEntryForm` on the stage) | Free HTML between fields: note paragraphs, inline help, own layout; inputs bound by id `<stageId>-<dataElementId>-val` | Fields: yes (HIDEFIELD still applies). Free text: no (static, no script) | Not supported as far as known (Android draws section / default forms); not confirmed in the docs fetched | High: generate and keep in sync an HTML form per stage; required asterisks and section structure are lost; one HTML text, no per-locale translation |
+
+### Recommendation
+
+Do not build the custom form. It only helps the web app, its free text cannot react to answers,
+it gives up the Android app (a frequent DHIS2 field client) and translations, and it is a second
+renderer to maintain. Use the standard metadata instead:
+
+1. `help` / `hint` → data element `description` (D).
+2. Conditional notes (the usual TRICC case: a note behind a rhombus) → a `DISPLAYTEXT` program
+   rule with the note's relevance as condition (E); stop exporting notes as data elements.
+3. Unconditional notes at the start of an activity → the section `description` (C).
+4. Before any of this, fix defects 1–3 (rule polarity, option conditions, rules on
+   calculates); otherwise no conditional display works.
+
+A custom form can come later as an opt-in for web-only deployments, if a project needs a
+specific layout.
