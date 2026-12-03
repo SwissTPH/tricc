@@ -27,9 +27,15 @@ same CQL library set (`WeightForLength.cql`, `WeightForHeight.cql`, `LengthForAg
 `wfl` and `wfh` are identical to the CHT extension libraries `wfl.js` / `wfh.js` used by the
 Global almanach content, where they are present (its `wfh.js` lacks 42 female points).
 
-**Origin and licence.** WHO data (© World Health Organization), not covered by TRICC's MPL-2.0
-licence. The tables were prepared by @delcroip from the WHO Anthro reference data
-(https://github.com/WorldHealthOrganization/anthro), with WHO approval for their use in the scope of
-EMCARE. Age-based tables use days up to 60 days, then weeks for the first months, then months.
-Ask WHO before reusing them outside that scope. School-age tables (5–19 years) could be added from
-WHO AnthroPlus (https://github.com/WorldHealthOrganization/anthroplus).
+**Origin and licence.** The tables were prepared by @delcroip from the WHO Anthro R package
+(https://github.com/WorldHealthOrganization/anthro, WHO Child Growth Standards 2006), with WHO approval
+for their use in the scope of EMCARE. Age-based tables use days up to 60 days, then weeks for the
+first months, then months.
+
+The WHO Anthro package is licensed GPL-3, so these data files are distributed under **GPL-3.0**,
+as a separate work alongside TRICC's MPL-2.0 code (MPL-2.0 §3.3 allows this combination). The growth
+standards themselves are © World Health Organization; ask WHO before reusing them outside EMCARE.
+
+School-age tables (WHO 2007 reference, 5–19 years: BMI-for-age, height-for-age, weight-for-age to
+10 years) could be added from WHO AnthroPlus (https://github.com/WorldHealthOrganization/anthroplus,
+GPL-3 as well, `data-raw/growthstandards`).
