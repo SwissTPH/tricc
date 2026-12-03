@@ -6,16 +6,35 @@ intervention references becomes an **encounter read**: a ``TriccNodePopulate`` w
 ``context="encounter"`` named by the concept and hung on the start page, so it is the first
 version of the concept; a node of the intervention with the same name is a later version.
 See feature/20261125-requires-and-implied-retrievals.md §1, §2.
+
+What the required form computes without recording it is recomputed here (§5, #97): its
+calculates and populate reads are copied, marked ``recomputed``, and read what the record
+holds. A confirmed diagnosis ``final.<code>`` is read as the Condition ``<code>`` (proposed or
+confirmed).
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any, Iterable, List, Optional, Set
+import re
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 logger = logging.getLogger("default")
 
 E_REQUIRES_UNKNOWN = "E_REQUIRES_UNKNOWN"
+
+#: the diagnosis a form confirms (``visitors.tricc.get_diagnostic_node``)
+FINAL_PREFIX = "final."
+#: a rhombus on a select option is the reference ``"<select>[<option label>]"``
+_OPTION_SUFFIX = re.compile(r"\[[^\]]*\]$")
+#: node fields a recomputed copy does not take: its place in the required form's graph (the
+#: loaded ``expression`` still names its references, so it is kept)
+_GRAPH_FIELDS = {
+    "id", "activity", "group", "next_nodes", "prev_nodes", "expression_inputs",
+    "base_instance", "instance", "version", "path_len", "is_sequence_defined",
+}
+#: the node fields that hold an expression
+_EXPRESSION_FIELDS = ("expression", "expression_reference", "reference", "remote_reference")
 
 
 class TriccRequiresError(ValueError):
@@ -104,6 +123,38 @@ def provided_concepts(project) -> Set[str]:
     return found
 
 
+def recomputable_definitions(project) -> Dict[str, List[Any]]:
+    """What the loaded activities of ``project`` compute without recording it, by name.
+
+    The calculates the FHIR extraction does not record (``classify_extraction``) and the populate
+    reads (not the retrievals): a form requiring this one recomputes them (§5).
+    """
+    from tricc_oo.converters.fhir.concept_mapper import classify_extraction
+    from tricc_oo.converters.retrieval import is_retrieval_node
+    from tricc_oo.models.calculate import TriccNodeAdd, TriccNodeCalculate, TriccNodeCount, TriccNodePopulate
+
+    found: Dict[str, List[Any]] = {}
+    for page in (getattr(project, "pages", None) or {}).values():
+        for node in (getattr(page, "nodes", None) or {}).values():
+            name = getattr(node, "name", None)
+            if not name:
+                continue
+            if isinstance(node, TriccNodePopulate):
+                recompute = not is_retrieval_node(node)
+            else:
+                recompute = isinstance(node, (TriccNodeCalculate, TriccNodeAdd, TriccNodeCount)) and not (
+                    classify_extraction(node, getattr(project, "code_systems", None))
+                )
+            if recompute:
+                found.setdefault(name, []).append(node)
+    return found
+
+
+def option_concept(name: str) -> str:
+    """The select a ``"<select>[<option label>]"`` reference tests; ``name`` otherwise."""
+    return _OPTION_SUFFIX.sub("", name)
+
+
 def referenced_names(project) -> Set[str]:
     """Names the loaded pages and library calculates reference (not retrievals)."""
     from tricc_oo.converters.retrieval import expression_nodes, reference_values
@@ -115,26 +166,88 @@ def referenced_names(project) -> Set[str]:
 
 
 def build_required_reads(project) -> List[Any]:
-    """One encounter read per required concept the intervention references (once per project).
+    """The nodes that give this intervention what its required interventions produced.
 
-    Fills ``project.required_read_nodes``.
+    Once per project (fills ``project.required_read_nodes``), for each name the loaded pages
+    reference, then each name the copies reference:
+
+    - a required concept: an encounter read (§2);
+    - ``final.<code>`` of a required concept: an encounter read of the Condition ``<code>``;
+    - a calculate or populate read the required form does not record: its copies, marked
+      ``recomputed`` (§5).
+
+    A ``"<select>[<option>]"`` reference counts as its select.
     """
     if getattr(project, "required_read_nodes", None):
         return project.required_read_nodes
     required = set(getattr(project, "required_concepts", None) or ()) | set(
         getattr(project, "activity_requires", None) or ()
     )
-    if not required:
+    definitions = getattr(project, "required_definitions", None) or {}
+    if not required and not definitions:
         return []
-    used = sorted(required & referenced_names(project))
-    project.required_read_nodes = [build_encounter_read(code, project) for code in used]
-    if used:
-        logger.info(f"required concepts read from the encounter: {', '.join(used)}")
+    from tricc_oo.converters.retrieval import reference_values
+
+    reads, copies = [], []
+    pending, seen = sorted(referenced_names(project)), set()
+    while pending:
+        name = pending.pop(0)
+        if name in seen:
+            continue
+        seen.add(name)
+        concept = option_concept(name)
+        if concept != name:
+            pending.append(concept)
+        elif name in required:
+            reads.append(build_encounter_read(name, project))
+        elif name.startswith(FINAL_PREFIX) and name[len(FINAL_PREFIX):] in required:
+            reads.append(build_encounter_read(name[len(FINAL_PREFIX):], project, name=name))
+        elif name in definitions:
+            for index, node in enumerate(definitions[name]):
+                copy = recomputed_copy(node, index)
+                copies.append(copy)
+                found: Set[str] = set()
+                for attribute in _EXPRESSION_FIELDS:
+                    reference_values(getattr(copy, attribute, None), found)
+                pending.extend(sorted(n for n in found if not n.startswith("#")))
+    # the reads first: each is the first version of its concept
+    project.required_read_nodes = reads + copies
+    if reads:
+        logger.info(f"required concepts read from the encounter: {', '.join(n.name for n in reads)}")
+    if copies:
+        logger.info(f"recomputed from the required interventions: {', '.join(sorted({n.name for n in copies}))}")
     return project.required_read_nodes
 
 
-def build_encounter_read(code: str, project=None):
-    """The ``TriccNodePopulate`` (``context="encounter"``) reading ``code`` from the encounter."""
+def recomputed_copy(node: Any, index: int = 0) -> Any:
+    """A copy of a required form's calculate (or populate read), out of that form's graph.
+
+    It is marked ``recomputed``: FHIR populates it from CQL rather than a live FHIRPath.
+    """
+    from tricc_oo.converters.utils import generate_id
+
+    data = {}
+    for field in type(node).model_fields:
+        if field in _GRAPH_FIELDS:
+            continue
+        value = getattr(node, field, None)
+        if value is None:
+            continue
+        if isinstance(value, list):
+            value = [v.copy() if hasattr(v, "copy") and not isinstance(v, str) else v for v in value]
+        elif hasattr(value, "copy") and not isinstance(value, (str, dict, set)):
+            value = value.copy()
+        data[field] = value
+    copy = type(node)(id=generate_id(f"recompute:{node.name}:{index}"), **data)
+    copy.recomputed = True
+    return copy
+
+
+def build_encounter_read(code: str, project=None, name: Optional[str] = None):
+    """The ``TriccNodePopulate`` (``context="encounter"``) reading ``code`` from the encounter.
+
+    ``name``: the node name when it is not ``code`` (``final.<code>``).
+    """
     from tricc_oo.converters.datadictionnary import find_concept
     from tricc_oo.converters.retrieval import _data_type_to_item, _property_text
     from tricc_oo.converters.utils import generate_id
@@ -145,8 +258,8 @@ def build_encounter_read(code: str, project=None):
     if code_systems:
         concept = find_concept(code_systems, code, None)
     return TriccNodePopulate(
-        id=generate_id(f"requires:{code}"),
-        name=code,
+        id=generate_id(f"requires:{name or code}"),
+        name=name or code,
         label=(getattr(concept, "display", None) or code),
         context="encounter",
         source=code,

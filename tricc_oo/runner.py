@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import tricc_oo.strategies  # noqa: F401  — register built-in strategies
 from tricc_oo.converters.capabilities import (
@@ -299,6 +299,7 @@ def load_input_project(
     required_concepts: Sequence[str] = (),
     function_calls: bool = False,
     capability_statements: Sequence[ResolvedStatement] = (),
+    required_definitions: Optional[Dict[str, List[Any]]] = None,
 ):
     """Build the TriccIntervention from ``(strategy name, files, contents)`` groups.
 
@@ -313,6 +314,8 @@ def load_input_project(
     project.decision_table_calls = decision_table_calls
     # concepts the required interventions record (feature/20261125-requires-and-implied-retrievals.md §1)
     project.required_concepts = set(required_concepts)
+    # what they compute without recording it, recomputed here when referenced (§5)
+    project.required_definitions = dict(required_definitions or {})
     # the output strategy writes each calculate function once (FHIR Helper library)
     project.function_calls = function_calls
     BaseInputStrategy.load_terminology(project, terminology)
@@ -341,6 +344,8 @@ def required_intervention_concepts(
     terminology: Sources = (),
     libraries: Sources = (),
     cache: Optional[Dict[str, Set[str]]] = None,
+    definitions: Optional[Dict[str, List[Any]]] = None,
+    definitions_cache: Optional[Dict[str, Dict[str, List[Any]]]] = None,
 ) -> Set[str]:
     """Concepts recorded by the interventions ``intervention`` requires.
 
@@ -355,15 +360,19 @@ def required_intervention_concepts(
         terminology: Project CodeSystems, ``[(path, json text)]``.
         libraries: Project CQL libraries, ``[(path, cql text)]``.
         cache: Concepts already collected, by intervention id (filled).
+        definitions: Filled with what the required interventions compute without recording
+            it, by name (``requires.recomputable_definitions``, §5).
+        definitions_cache: Those definitions already collected, by intervention id (filled).
 
     Returns:
         The union of the concepts the required interventions record.
     """
-    from tricc_oo.converters.requires import provided_concepts
+    from tricc_oo.converters.requires import provided_concepts, recomputable_definitions
 
     if intervention is None or not intervention.requires:
         return set()
     cache = {} if cache is None else cache
+    definitions_cache = {} if definitions_cache is None else definitions_cache
     by_id = {item.id: (item, groups) for item, groups in jobs if item is not None}
     found: Set[str] = set()
     for required in intervention.requires:
@@ -376,7 +385,11 @@ def required_intervention_concepts(
                 for name, files in groups:
                     get_input_strategy(name)(list(files)).load(read_input_file_contents(files), media_path, project)
             cache[required] = provided_concepts(project)
+            definitions_cache[required] = recomputable_definitions(project)
         found |= cache[required]
+        if definitions is not None:
+            for name, nodes in definitions_cache.get(required, {}).items():
+                definitions.setdefault(name, []).extend(nodes)
     return found
 
 
@@ -420,6 +433,7 @@ def run_grouped_export(
     decision_tables: Sources = (),
     required_concepts: Sequence[str] = (),
     capability_statements: Sequence[ResolvedStatement] = (),
+    required_definitions: Optional[Dict[str, List[Any]]] = None,
 ):
     os.makedirs(out_dir, exist_ok=True)
     media_path = os.path.join(out_dir, "media-tmp")
@@ -436,6 +450,7 @@ def run_grouped_export(
         required_concepts=required_concepts,
         function_calls=bool(getattr(OutputStrategyCls, "function_calls", False)),
         capability_statements=capability_statements,
+        required_definitions=required_definitions,
     )
     output_strategy = OutputStrategyCls(project, out_dir)
     logger.info("Using strategy %s", OutputStrategyCls.__name__)
@@ -491,6 +506,7 @@ def run_project_build(
     has_interventions = bool(project_config.interventions)
     any_loaded = False
     provided: Dict[str, Set[str]] = {}
+    recomputable: Dict[str, Dict[str, List[Any]]] = {}
     for strategy_name in output_strategies:
         built = {}
         for intervention, job_groups in jobs:
@@ -507,6 +523,10 @@ def run_project_build(
                 has_interventions=has_interventions,
                 n_strategies=n_strategies,
             )
+            definitions: Dict[str, List[Any]] = {}
+            required = required_intervention_concepts(
+                project_config, jobs, intervention, terminology, libraries, provided, definitions, recomputable
+            )
             try:
                 output_strategy = run_grouped_export(
                     groups,
@@ -518,9 +538,8 @@ def run_project_build(
                     terminology=terminology,
                     libraries=libraries,
                     decision_tables=decision_tables,
-                    required_concepts=required_intervention_concepts(
-                        project_config, jobs, intervention, terminology, libraries, provided
-                    ),
+                    required_concepts=required,
+                    required_definitions=definitions,
                     # the project is the same for every output: check it once per intervention
                     capability_statements=statements if strategy_name == output_strategies[0] else (),
                 )

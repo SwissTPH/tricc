@@ -29,6 +29,9 @@ class TriccNodeCalculateBase(TriccNodeBaseModel):
     last: bool = None
     datatype: str = "boolean"
     priority: Union[float, int, None] = None
+    # copied from a required intervention that does not record it: recomputed from the record
+    # (tricc_oo.converters.requires, feature/20261125-requires-and-implied-retrievals.md §5)
+    recomputed: bool = False
 
     # to use the enum value of the TriccNodeType
     class Config:
@@ -589,6 +592,9 @@ class TriccIntervention(BaseModel):
     required_concepts: Set[str] = set()
     activity_requires: Set[str] = set()
     required_read_nodes: List[Any] = []
+    # what the required interventions compute without recording it, by name (set by the
+    # runner): copied and recomputed when referenced (§5)
+    required_definitions: Dict[str, List[Any]] = {}
     # legacy form_id values already reported by intervention_name()
     ignored_form_ids: Set[str] = set()
     # Calculates from the tricc.yaml ``libraries`` (CQL defines); attached to the main

@@ -2169,7 +2169,9 @@ class FHIRStrategy(BaseOutPutStrategy):
             # If at least one reference is captured here, prefer the live-recalculating
             # calculatedExpression; otherwise fall back to a one-time CQL initialExpression.
             references = self._collect_calculate_references(expression)
-            captured_in_questionnaire = any(
+            # a value the required intervention computed is populated once from the record, by
+            # CQL (feature/20261125-requires-and-implied-retrievals.md §5)
+            captured_in_questionnaire = not getattr(node, "recomputed", False) and any(
                 not isinstance(ref, TriccReference)
                 and self._find_item_by_link_id(q.get("item", []), get_export_name(ref)) is not None
                 for ref in references
