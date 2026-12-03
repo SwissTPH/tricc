@@ -2,6 +2,7 @@
 
 from tricc_oo.data.anthro.registry import (
     builtin_decision_table,
+    builtin_table_x,
     get_choice_rows,
     get_supported_tables,
     is_supported_table,
@@ -10,6 +11,7 @@ from tricc_oo.data.anthro.registry import (
 
 __all__ = [
     "builtin_decision_table",
+    "builtin_table_x",
     "get_choice_rows",
     "get_supported_tables",
     "is_supported_table",

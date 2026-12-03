@@ -88,6 +88,45 @@ def resolve_table(table_id: str, tables: Dict[str, DecisionTable]) -> Optional[D
     return table
 
 
+#: tricc.yaml is read from the project root, the first ``-i`` folder: no CLI option for tables
+_ADD_TABLE = (
+    "Add tables/{id}.yaml to the project and list it in tricc.yaml (decision_tables: [tables/*.yaml]); "
+    "tricc.yaml is read from the first -i folder (the tricc command and tests/build.py have no option "
+    "for tables)."
+)
+
+
+def unknown_table_message(name: str, table_id: str, tables: Dict[str, DecisionTable]) -> str:
+    """The ``E_DMN_TABLE_UNKNOWN`` message of a call ``name`` to a table nobody defines: how to add it."""
+    from tricc_oo.data.anthro import get_supported_tables
+
+    known = ", ".join(sorted(tables)) or "none"
+    message = f"{name}: no decision table {table_id!r} (tables: {known}). " + _ADD_TABLE.format(id=table_id)
+    if name in ("Zscore", "Izscore"):
+        builtin = ", ".join(sorted(get_supported_tables()))
+        return message + f" The WHO growth tables built into TRICC are: {builtin}."
+    if name == "DrugDosage":
+        return message + (
+            " To generate the drug tables from a CHT drugs.js: python -m tricc_oo.tools.drugs_js_to_tables "
+            "drugs.js tables/ [--weight-concept CHE.B6.DE07] [--age-concept age_in_months] "
+            f"(writes tables/<drug>.yaml, {table_id}.yaml among them when drugs.js has {table_id!r})."
+        )
+    return message + " The DrawTRICC table editor writes these files."
+
+
+def builtin_table_warning(node: Any, table_id: str) -> str:
+    """The ``W_DMN_TABLE_BUILTIN`` message: ``node`` calls built-in table ``table_id``."""
+    from tricc_oo.data.anthro import builtin_table_x
+
+    return (
+        f"W_DMN_TABLE_BUILTIN: {_node_label(node)} calls decision table {table_id!r}, which the project does "
+        f"not define: the WHO growth table {table_id!r} built into TRICC is used (inputs sex 'male' / 'female' "
+        f"and x = {builtin_table_x(table_id)}; outputs l, m, s). To override it, add tables/{table_id}.yaml "
+        "with the same inputs and outputs and list it in tricc.yaml (decision_tables: [tables/*.yaml]): "
+        "a project table with the same id wins."
+    )
+
+
 def _call_name(op: TriccOperation, aliases: Dict[str, FunctionAlias]) -> Optional[str]:
     """The table function or alias name of a call, ``None`` when ``op`` is not one."""
     if not op.reference:
@@ -241,12 +280,20 @@ def _zscore_arguments(operator, args) -> Tuple[str, str, List[Any]]:
     return name, table_arg.value.strip().strip("'\""), list(args[1:])
 
 
+def _zscore_table(operator, args, tables) -> Tuple[str, List[Any]]:
+    """``(table id, [sex, x, value])`` of a zscore call whose table exists (the project's or built in)."""
+    name, table_id, rest = _zscore_arguments(operator, args)
+    if resolve_table(table_id, tables) is None:
+        raise DecisionTableError("E_DMN_TABLE_UNKNOWN", unknown_table_message(name, table_id, tables))
+    return table_id, rest
+
+
 def _expand_zscore(operator, args, tables, aliases, used, keep_calls, binder=None) -> TriccOperation:
     """The WHO LMS formula, each of l, m, s a table lookup.
 
     ``Zscore``: ``((y / m)^l - 1) / (s * l)``; ``Izscore``: ``m * (z * s * l + 1)^(1 / l)``.
     """
-    _, table_id, (sex, x, value) = _zscore_arguments(operator, args)
+    table_id, (sex, x, value) = _zscore_table(operator, args, tables)
     lms = [
         expand_call(
             "DMNFirst", [TriccStatic(value=f"{table_id}.{out}"), sex, x], tables, aliases, used, keep_calls, binder
@@ -312,12 +359,7 @@ def bind_table_call(
     table_id, _, output = table_arg.value.partition(".")
     table = resolve_table(table_id, tables)
     if table is None:
-        known = ", ".join(sorted(tables)) or "none"
-        raise DecisionTableError(
-            "E_DMN_TABLE_UNKNOWN",
-            f"{name}: no decision table {table_id!r} (tables: {known}). List tables/<id>.yaml files under "
-            "decision_tables in tricc.yaml; python -m tricc_oo.tools.drugs_js_to_tables converts a CHT drugs.js.",
-        )
+        raise DecisionTableError("E_DMN_TABLE_UNKNOWN", unknown_table_message(name, table_id, tables))
     if used is not None:
         used.add(table_id)
     out_at = table.output_index(output or None)
@@ -490,7 +532,7 @@ def check_table_calls(
         reference = list(item.reference or [])
         stack.extend(reference)
         if item.operator in _ZSCORE_OPERATORS:
-            _, table_id, (sex, x, _value) = _zscore_arguments(item.operator, reference)
+            table_id, (sex, x, _value) = _zscore_table(item.operator, reference, tables)
             for out in ("l", "m", "s"):
                 bind_table_call("DMNFirst", [TriccStatic(value=f"{table_id}.{out}"), sex, x], tables, known, used)
             continue
@@ -550,7 +592,8 @@ def check_project_tables(project: Any) -> Set[str]:
     is instantiated (feature/20261125-calculate-functions.md §2.2).
 
     Returns:
-        The ids of the tables called. A table nobody calls is logged as a warning.
+        The ids of the tables called. A table nobody calls is logged as a warning, and so is the
+        first call of a built-in table (``W_DMN_TABLE_BUILTIN``, naming the node).
     """
     if not getattr(project, "decision_tables", None):
         project.decision_tables = {}  # a dict of its own: built-in tables are added when called
@@ -560,7 +603,10 @@ def check_project_tables(project: Any) -> Set[str]:
     used: Set[str] = set()
     nodes = list(iter_activity_nodes(list(project.pages.values()) + list(project.library_calculates or [])))
     for node in nodes:
+        before = set(tables)
         check_node_tables(node, tables, aliases, used)
+        for table_id in sorted(set(tables) - before):  # a built-in table, added by its first call
+            logger.warning(builtin_table_warning(node, table_id))
     for table_id in declared:
         if table_id not in used:
             logger.warning(f"decision table {table_id!r} is not called by any expression")

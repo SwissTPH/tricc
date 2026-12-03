@@ -76,10 +76,13 @@ This page documents TRICC modeling elements and their meaning based on:
 - `add`: arithmetic compute helper.
 - `count`: option/count compute helper.
 - Anthropometric operators: `Zscore(table, sex, x, y)` and `Izscore(table, sex, x, z)` read
-  the LMS parameters from a decision table (see "Decision tables"): `wfa` (weight-for-age,
-  `sex` `'male'` / `'female'`, `x` the age in days) ships with TRICC, and a project table of
-  the same id replaces it. Every export computes them. See
-  `feature/20261123-dmn-instance-lookup.md`.
+  the LMS parameters from a decision table (see "Decision tables"). The WHO child growth
+  standards ship with TRICC (`sex` `'male'` / `'female'`): `wfa`, `lhfa` (alias `lfa`, `hfa`),
+  `bfa` (`bmi`), `hcfa`, `acfa`, `tsfa`, `ssfa` (`x` the age in days), `wfl` / `wfh` (`x` the
+  length / height in cm); sources in `tricc_oo/data/anthro/SOURCES.md`. A project table of the
+  same id replaces a built-in one; using a built-in one is a `W_DMN_TABLE_BUILTIN` warning
+  naming the node. Every export computes them. See `feature/20261123-dmn-instance-lookup.md`,
+  `fix/20261203-dmn-builtin-zscore.md`.
 - `rhombus`: decision/condition gate using `reference` and labeled out-edges. The tested value
   is a `"quoted"` reference: a bare name is text in CQL. A legacy reference that is a bare name
   alone (`weight` with the label `weight > 38?`) is read as `"weight"` with a warning; a reference
@@ -182,7 +185,9 @@ the project, the project being the `tricc.yaml` title) next to the forms. Upload
 `E_DMN_TABLE_UNKNOWN`, `E_DMN_TABLE_NOT_STATIC`, `E_CALL_ARITY`, `E_CALL_ARG_UNKNOWN`,
 `E_CALL_ARG_TWICE` (shared with the calculate functions; were `E_DMN_ARITY`, `E_DMN_ARG_UNKNOWN`,
 `E_DMN_ARG_TWICE`), `E_ALIAS_UNKNOWN_INPUT`, `E_PARAM_RETRIEVAL_UNKNOWN`. A table no expression
-calls is a warning.
+calls is a warning. `E_DMN_TABLE_UNKNOWN` says how to add the table (for `DrugDosage`, the
+`drugs_js_to_tables` command); `tricc.yaml` is read from the first `-i` folder, there is no
+command-line option for tables.
 
 ## Calculate functions
 
