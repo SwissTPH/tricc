@@ -39,6 +39,8 @@ nodes:
   - {id: q_weight_check, type: integer, name: weight_check, label: "Weight checked twice", relevance: "\"weight\" > 30"}
   - {id: q_wet_days, type: integer, name: wet_days, label: "Days with a productive cough", relevance: "'wet' in \"cough_kind\""}
   - {id: q_fever_days, type: integer, name: fever_days, label: "Days with fever", relevance: "'yes' in \"fever\""}
+  # required under a condition: SETMANDATORYFIELD
+  - {id: q_temp, type: decimal, name: temperature, label: "Temperature", required: "\"weight\" > 30"}
   - {id: end, type: end, label: End}
 
 edges:
@@ -55,5 +57,6 @@ edges:
   - {source: q_fever, target: q_weight_check, value: follow}
   - {source: q_weight_check, target: q_wet_days}
   - {source: q_wet_days, target: q_fever_days}
-  - {source: q_fever_days, target: calc_heavy}
+  - {source: q_fever_days, target: q_temp}
+  - {source: q_temp, target: calc_heavy}
   - {source: calc_heavy, target: end}

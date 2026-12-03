@@ -160,6 +160,48 @@ class DHIS2Strategy(BaseOutPutStrategy):
             ref = ref.value
         return ref if isinstance(ref, TriccNodeBaseModel) else None
 
+    def org_units(self):
+        """tricc.yaml ``parameters.dhis2_org_units``: org unit UIDs the program is assigned to."""
+        value = (getattr(self.project, 'parameters', None) or {}).get('dhis2_org_units')
+        if isinstance(value, str):
+            value = [value]
+        return [str(v).strip() for v in (value or []) if str(v).strip()]
+
+    def is_compulsory(self, node):
+        """Whether ``required`` is a static true; a condition is a SETMANDATORYFIELD rule."""
+        from tricc_oo.converters.xml_to_tricc import _required_token_bool
+
+        required = getattr(node, 'required', None)
+        if isinstance(required, TriccStatic):
+            required = required.value
+        if required is None or isinstance(required, (bool, int, float, str)):
+            return bool(_required_token_bool(required))
+        return False
+
+    def generate_required_rule(self, node, de_id):
+        """A conditional ``required``: SETMANDATORYFIELD while the condition is true."""
+        required = getattr(node, 'required', None)
+        if not isinstance(required, (TriccOperation, TriccReference)):
+            return
+        condition = self.convert_expression_to_string(required)
+        if not condition or condition == "false":
+            return
+        rule_id = self.generate_id(f"rule_{node.get_name()}_required")
+        action_id = self.generate_id(f"action_{rule_id}")
+        self.program_rule_actions.append({
+            "id": action_id,
+            "programRuleActionType": "SETMANDATORYFIELD",
+            "dataElement": {"id": de_id},
+            "programRule": {"id": rule_id},
+        })
+        self.program_rules.append({
+            "id": rule_id,
+            "name": f"Require `{self.get_export_name(node)}` when condition met",
+            "description": f"Require `{self.get_display(node)}` based on its required condition",
+            "condition": condition,
+            "programRuleActions": [{"id": action_id}],
+        })
+
     def get_tricc_operation_expression(self, operation):
         return self.serialize_simplified(operation, self._tricc_operation_expression)
 
@@ -625,8 +667,9 @@ class DHIS2Strategy(BaseOutPutStrategy):
                         psde = {
                             "id": psde_id,
                             "dataElement": {"id": data_element["id"]},
-                            "compulsory": bool(getattr(node, 'required', False))
+                            "compulsory": self.is_compulsory(node)
                         }
+                        self.generate_required_rule(node, data_element["id"])
                         self.program_metadata["programStages"][-1]["programStageDataElements"].append(psde)
 
                         # Add data element to current section
@@ -766,6 +809,14 @@ class DHIS2Strategy(BaseOutPutStrategy):
 
         # Build the program with references to other entities
         program_payload = dict(self.program_metadata)
+        org_units = self.org_units()
+        if org_units:
+            program_payload["organisationUnits"] = [{"id": uid} for uid in org_units]
+        else:
+            logger.warning(
+                "DHIS2: no org unit for the program (tricc.yaml parameters.dhis2_org_units): "
+                "assign the program to its org units in DHIS2 after the import"
+            )
         if program_rule_variables_payload:
             program_payload["programRuleVariables"] = [
                 {"id": var["id"]}
@@ -845,8 +896,11 @@ class DHIS2Strategy(BaseOutPutStrategy):
             # program rule expressions have no null literal: an unknown test is false
             return "false"
         elif isinstance(r, TriccReference):
-            # Use variable name from concept_map
-            node_id = self.concept_map.get(r.value.name, self.get_export_name(r.value))
+            # Use variable name from concept_map (a reference left unresolved names the node)
+            if isinstance(r.value, str):
+                node_id = self.concept_map.get(r.value, r.value)
+            else:
+                node_id = self.concept_map.get(r.value.name, self.get_export_name(r.value))
             return f"#{{{node_id}}}"
         elif isinstance(r, TriccStatic):
             if isinstance(r.value, bool):

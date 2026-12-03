@@ -152,3 +152,42 @@ def test_static_note_is_the_section_description(metadata):
 def test_help_and_hint_are_the_data_element_description(metadata):
     weight = _data_element(metadata, "weight")
     assert weight["description"] == "e.g. 12.5 \u2014 Enter the weight in kilograms"
+
+
+# (f) org units, compulsory -----------------------------------------------------------------
+
+
+def test_program_org_units_from_tricc_yaml(metadata):
+    assert metadata["programs"][0]["organisationUnits"] == [{"id": "TrBedOrgU01"}]
+
+
+def test_program_without_org_units_warns():
+    with tempfile.TemporaryDirectory() as tmp:
+        project = os.path.join(tmp, "dhis2_export")
+        shutil.copytree(PROJECT, project)
+        config = os.path.join(project, "tricc.yaml")
+        with open(config, encoding="utf-8") as file:
+            text = file.read()
+        text = text.replace("parameters:\n  dhis2_org_units:\n    - TrBedOrgU01\n", "")
+        with open(config, "w", encoding="utf-8") as file:
+            file.write(text)
+        metadata, log = _build(project)
+    assert "organisationUnits" not in metadata["programs"][0]
+    assert "dhis2_org_units" in log
+
+
+def _compulsory(metadata, name):
+    de_id = _data_element(metadata, name)["id"]
+    (stage,) = metadata["programStages"]
+    return next(p["compulsory"] for p in stage["programStageDataElements"] if p["dataElement"]["id"] == de_id)
+
+
+def test_required_false_is_not_compulsory(metadata):
+    assert _compulsory(metadata, "comment") is False
+    assert _compulsory(metadata, "weight") is True
+
+
+def test_conditional_required_is_a_setmandatoryfield_rule(metadata):
+    assert _compulsory(metadata, "temperature") is False
+    pairs = _rules_for_element(metadata, "temperature", "SETMANDATORYFIELD")
+    assert [rule["condition"] for rule, _ in pairs] == ["#{weight} > 30"]
