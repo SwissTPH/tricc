@@ -187,10 +187,23 @@ def test_required_false_is_not_compulsory(metadata):
     assert _compulsory(metadata, "weight") is True
 
 
+def _mandatory_conditions(metadata, name):
+    return [rule["condition"] for rule, _ in _rules_for_element(metadata, name, "SETMANDATORYFIELD")]
+
+
 def test_conditional_required_is_a_setmandatoryfield_rule(metadata):
+    # required "weight" > 30, shown when fever (the relevance it inherits from fever_days)
     assert _compulsory(metadata, "temperature") is False
-    pairs = _rules_for_element(metadata, "temperature", "SETMANDATORYFIELD")
-    assert [rule["condition"] for rule, _ in pairs] == ["#{weight} > 30"]
+    assert _mandatory_conditions(metadata, "temperature") == ["#{fever} == true && #{weight} > 30"]
+
+
+def test_required_field_with_a_relevance_is_not_compulsory(metadata):
+    # Capture does not hide a compulsory field: required while shown, through a rule
+    assert _compulsory(metadata, "weight_check") is False
+    assert _mandatory_conditions(metadata, "weight_check") == ["#{weight} > 30"]
+    assert _mandatory_conditions(metadata, "wet_days") == ["#{cough_kind} == 'wet'"]
+    assert _compulsory(metadata, "cough_kind") is True
+    assert _mandatory_conditions(metadata, "cough_kind") == []
 
 
 # program-owned UIDs ------------------------------------------------------------------------

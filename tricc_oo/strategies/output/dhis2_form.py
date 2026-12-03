@@ -184,13 +184,35 @@ class DHIS2Strategy(BaseOutPutStrategy):
             return bool(_required_token_bool(required))
         return False
 
+    def show_condition(self, node):
+        """The relevance as a rule condition, None when the node is always shown."""
+        relevance = getattr(node, 'relevance', None)
+        if not relevance:
+            return None
+        condition = self.convert_expression_to_string(relevance)
+        return None if condition in (None, "", "true") else condition
+
     def generate_required_rule(self, node, de_id):
-        """A conditional ``required``: SETMANDATORYFIELD while the condition is true."""
+        """SETMANDATORYFIELD for a field required under a condition.
+
+        A conditional ``required``, or a required field with a relevance: Capture does not
+        hide a compulsory field, so such a field is not compulsory and is required by a rule
+        while it is shown.
+        """
         required = getattr(node, 'required', None)
-        if not isinstance(required, (TriccOperation, TriccReference)):
+        conditions = []
+        shown = self.show_condition(node)
+        if shown:
+            conditions.append(shown)
+        if isinstance(required, (TriccOperation, TriccReference)):
+            condition = self.convert_expression_to_string(required)
+            if not condition or condition == "false":
+                return
+            if condition != "true":
+                conditions.append(condition)
+        elif not (shown and self.is_compulsory(node)):
             return
-        condition = self.convert_expression_to_string(required)
-        if not condition or condition == "false":
+        if not conditions:
             return
         rule_id = self.program_id(f"rule_{node.get_name()}_required")
         action_id = self.generate_id(f"action_{rule_id}")
@@ -203,8 +225,8 @@ class DHIS2Strategy(BaseOutPutStrategy):
         self.program_rules.append({
             "id": rule_id,
             "name": f"Require `{self.get_export_name(node)}` when condition met",
-            "description": f"Require `{self.get_display(node)}` based on its required condition",
-            "condition": condition,
+            "description": f"Require `{self.get_display(node)}` while it is shown and required",
+            "condition": " && ".join(f"({c})" if "||" in c else c for c in conditions),
             "programRuleActions": [{"id": action_id}],
         })
 
@@ -673,7 +695,8 @@ class DHIS2Strategy(BaseOutPutStrategy):
                         psde = {
                             "id": psde_id,
                             "dataElement": {"id": data_element["id"]},
-                            "compulsory": self.is_compulsory(node)
+                            # a field with a relevance is required by a rule (a compulsory one is not hidden)
+                            "compulsory": self.is_compulsory(node) and not self.show_condition(node)
                         }
                         self.generate_required_rule(node, data_element["id"])
                         self.program_metadata["programStages"][-1]["programStageDataElements"].append(psde)
