@@ -34,6 +34,16 @@ def test_nodes_after_each_flow_node_reach_the_form():
     assert {"rate", "after_wait", "after_bridge", "after_link", "after_continue"} <= names
 
 
+def test_continue_with_is_read_as_create_task(caplog):
+    doc = yaml.safe_load(open(FIXTURE, encoding="utf-8"))
+    for node in doc["nodes"]:
+        if node["type"] == "create_task":
+            node["type"] = "continue_with"
+    activity = YamlStrategy(FIXTURE)._build_activity(YamlActivity(**doc), TriccIntervention())
+    assert "cw" in activity.nodes
+    assert "W_CONTINUE_WITH_DEPRECATED" in caplog.text
+
+
 def test_unknown_node_type_is_an_error():
     doc = yaml.safe_load(open(FIXTURE, encoding="utf-8"))
     doc["nodes"].append({"id": "x", "type": "teleport", "name": "x"})

@@ -1,4 +1,5 @@
-# The flow nodes of the editor's format: wait, bridge, link_in / link_out, continue_with.
+# The flow nodes of the editor's format: wait, bridge, link_in / link_out, create_task
+# (continue_with is its deprecated alias).
 # Each one was dropped on YAML load with its edges, cutting the flow after it. See
 # fix/20261203-yaml-flow-node-types.md.
 
@@ -52,16 +53,16 @@ nodes:
     name: after_link
     label: "After the link"
 
-  # a pass-through for now
+  # a pass-through for now (tricc-frontend RFC #105)
   - id: cw
-    type: continue_with
+    type: create_task
     intervention: later
     condition: '"rate" > 0'
     delay: P1D
   - id: after_continue
     type: integer
     name: after_continue
-    label: "After continue with"
+    label: "After create task"
 
   - id: e
     type: end

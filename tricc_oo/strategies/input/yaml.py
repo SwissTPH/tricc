@@ -219,7 +219,9 @@ CALL_TYPES = ("block", "goto")
 TYPE_ALIASES = {"snippet_start": "block_start", "snippet": "block"}
 
 # Nodes whose label is not display text (it is the parse context of their expression).
-NO_CONCEPT_TEXT_TYPES = {"calculate", "rhombus", "wait", "bridge", "link_in", "link_out", "continue_with"}
+NO_CONCEPT_TEXT_TYPES = {
+    "calculate", "rhombus", "wait", "bridge", "link_in", "link_out", "create_task", "continue_with",
+}
 TEXT_FIELD_USES = {"label": "display", "hint": "hint", "help": "help"}
 
 
@@ -434,14 +436,18 @@ NODE_TYPE_MAP: Dict[str, Dict[str, Any]] = {
         "attrs": ["label", "name", "reference"],
         "tricc_type": TriccNodeType.link_out,
     },
-    # a follow-up started from this point of the flow: read as a merge point for now, the
-    # follow-up is built from the intervention start (tricc.yaml ``start: on: follow_up``)
-    "continue_with": {
+    # creates a task for another intervention when the flow reaches it (tricc-frontend RFC #105):
+    # read as a merge point for now, no task is built from it yet; the follow-up comes from the
+    # intervention start (tricc.yaml ``start: on: follow_up``)
+    "create_task": {
         "model": TriccNodeBridge,
         "attrs": ["label", "name"],
         "tricc_type": TriccNodeType.bridge,
     },
 }
+
+#: deprecated node types still read, by their new name
+NODE_TYPE_ALIASES = {"continue_with": "create_task"}
 
 #: link nodes name their target; their ``reference`` is not an expression
 NO_EXPRESSION_MODELS = (TriccNodeLinkIn, TriccNodeLinkOut, TriccNodeBridge)
@@ -963,14 +969,20 @@ class YamlStrategy(BaseInputStrategy):
         self, ynode: YamlNode, yaml_act: YamlActivity, project: TriccIntervention, activity=None
     ) -> Optional[Any]:
         """Create a concrete Tricc* node instance from a YamlNode definition."""
-        type_info = NODE_TYPE_MAP.get(ynode.type)
+        node_type = NODE_TYPE_ALIASES.get(ynode.type, ynode.type)
+        type_info = NODE_TYPE_MAP.get(node_type)
         if not type_info:
             return None
-        if ynode.type == "continue_with":
+        if node_type != ynode.type:
             logger.warning(
-                f"W_CONTINUE_WITH: activity {yaml_act.id!r}, node {ynode.id!r}: continue_with is read as a "
-                "merge point; no follow-up is built from it (use the intervention start, tricc.yaml "
-                "start: on: follow_up)"
+                f"W_CONTINUE_WITH_DEPRECATED: activity {yaml_act.id!r}, node {ynode.id!r}: {ynode.type} is "
+                f"deprecated, write {node_type}"
+            )
+        if node_type == "create_task":
+            logger.warning(
+                f"W_CREATE_TASK: activity {yaml_act.id!r}, node {ynode.id!r}: create_task is read as a merge "
+                "point; no task is built from it yet (the follow-up comes from the intervention start, "
+                "tricc.yaml start: on: follow_up)"
             )
 
         model_cls: Type[Any] = type_info["model"]
