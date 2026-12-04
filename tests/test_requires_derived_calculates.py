@@ -124,22 +124,8 @@ def test_no_classification_page_without_a_proposed_classification(tmp_path):
     assert not [n for n in rows.index if n.startswith("tricc_manual_diag") and "select" in rows.loc[n, "type"]]
 
 
-# stand-ins for the CHT app's stph-extras / nools-extras: copy every listed key found at any depth
-_STPH_EXTRAS = """
-function find(fields, key) {
-  for (const [k, v] of Object.entries(fields || {})) {
-    if (k === key) return v;
-    if (v && typeof v === 'object') { const f = find(v, key); if (f !== undefined) return f; }
-  }
-}
-function injectDataFromForm(ctx, prefix, list, forms, reports) {
-  reports.filter(r => forms.includes(r.form)).forEach(r => list.forEach(k => {
-    const v = find(r.fields, k); if (v !== undefined && v !== null) ctx[prefix + k] = v;
-  }));
-}
-module.exports = {injectDataFromForm, isFormArrayHasSourceId: () => false};
-"""
-_NOOLS_EXTRAS = "module.exports = {getField: (r, p) => p.split('.').reduce((o, k) => o && o[k], r.fields)};"
+# the CHT app helpers the generated task module loads (Global ALMANACH L4)
+CHT_HELPERS = os.path.join(os.path.dirname(__file__), "data", "cht")
 
 
 def test_cht_task_carries_the_required_values_into_the_contact_inputs(tmp_path):
@@ -156,8 +142,8 @@ def test_cht_task_carries_the_required_values_into_the_contact_inputs(tmp_path):
     js = tmp_path / "js"
     js.mkdir()
     shutil.copy(task, js / "after.js")
-    (js / "stph-extras.js").write_text(_STPH_EXTRAS, encoding="utf-8")
-    (js / "nools-extras.js").write_text(_NOOLS_EXTRAS, encoding="utf-8")
+    for helper in ("stph-extras.js", "nools-extras.js"):
+        shutil.copy(os.path.join(CHT_HELPERS, helper), js / helper)
     (js / "run.js").write_text(
         "const m = require('./after.js'); const content = {};\n"
         "m.afterContent(content, {_id: 'c1', name: 'Baby'}, {_id: 'r1', form: 'first', contact: {_id: 'c1'},\n"

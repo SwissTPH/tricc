@@ -149,8 +149,9 @@ version; the first form is unchanged; `young_infant` is rebuilt from `p_age_mont
 `final.dx_young` from `pre_final.dx_young` and `tricc.manual.diag`. OpenSRP: `Calc_young_infant`
 reads `Helper."@p_age_months…" < 2` and is the `young_infant` item's `initialExpression`.
 
-Also: the CHT task module lists `REQUIRED_DATA` and, run with node, fills `content.contact` from a
-nested report; OpenSRP writes the carried values in the later form's segment (`dispense-medications`).
+Also: the CHT task module lists `REQUIRED_DATA` and, run with node next to the CHT app helpers
+(`tests/data/cht/stph-extras.js`, `nools-extras.js`, copied from Global ALMANACH L4), fills
+`content.contact` from a nested report; OpenSRP writes the carried values in the later form's segment (`dispense-medications`).
 
 Global ALMANACH: the four forms build in CHT and OpenSRP (each `child_after_test` segment holds the
 values it reads, e.g. `age_in_months` in the five that read it; the task modules list 166 / 56
