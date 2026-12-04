@@ -345,6 +345,7 @@ def required_intervention_concepts(
     libraries: Sources = (),
     cache: Optional[Dict[str, Set[str]]] = None,
     derived: Optional[Dict[str, Dict[str, List[Any]]]] = None,
+    decision_tables: Sources = (),
 ) -> Set[str]:
     """Concepts recorded by the interventions ``intervention`` requires.
 
@@ -360,12 +361,21 @@ def required_intervention_concepts(
         libraries: Project CQL libraries, ``[(path, cql text)]``.
         cache: Concepts already collected, by intervention id (filled).
         derived: Calculates they compute without persisting, by intervention id then name
-            (filled; feature/20261204-requires-derived-calculates.md).
+            (filled; feature/20261204-requires-derived-calculates.md). A calculate drawn without an
+            expression is rebuilt from the walked intervention as a derived populate.
+        decision_tables: Project decision tables, for that walk.
 
     Returns:
         The union of the concepts the required interventions record.
     """
-    from tricc_oo.converters.requires import derived_calculates, provided_concepts
+    from tricc_oo.converters.requires import (
+        derived_calculates,
+        flow_calculate_names,
+        generated_calculates,
+        provided_concepts,
+        rebuild_flow_calculates,
+        walked_provided_concepts,
+    )
 
     if intervention is None or not intervention.requires:
         return set()
@@ -384,8 +394,43 @@ def required_intervention_concepts(
                     get_input_strategy(name)(list(files)).load(read_input_file_contents(files), media_path, project)
             cache[required] = provided_concepts(project)
             derived[required] = derived_calculates(project)
+            # what the walk generates and what the flow computes (feature/20261204-requires-derived-calculates.md)
+            walked = _walk_required(project_config, config, groups, terminology, libraries, decision_tables)
+            if walked is not None:
+                cache[required] |= walked_provided_concepts(walked)
+                derived[required].update(generated_calculates(walked, set(derived[required]) | cache[required]))
+                flow = flow_calculate_names(derived[required])
+                derived[required].update(
+                    {name: [node] for name, node in rebuild_flow_calculates(walked, flow).items()}
+                )
         found |= cache[required]
     return found
+
+
+def _walk_required(project_config, config, groups, terminology, libraries, decision_tables):
+    """The required intervention, linked and walked, or None when it does not build (logged).
+
+    Its walk gives the calculates it generates and the reach expression of those it gets from its
+    flow (feature/20261204-requires-derived-calculates.md).
+    """
+    logger.info("walk the required intervention %s", config.id)
+    try:
+        with tempfile.TemporaryDirectory() as media_path:
+            walked = load_input_project(
+                [(name, files, read_input_file_contents(files)) for name, files in groups],
+                media_path,
+                project_config,
+                config,
+                terminology=terminology,
+                libraries=libraries,
+                decision_tables=decision_tables,
+            )
+    except (Exception, SystemExit) as exc:  # the walk exits on a stall
+        logger.warning(
+            f"{config.id} does not build ({exc!r}): what it generates or gets from its flow is not carried over"
+        )
+        return None
+    return walked
 
 
 def required_intervention_derived(
@@ -546,7 +591,8 @@ def run_project_build(
                     libraries=libraries,
                     decision_tables=decision_tables,
                     required_concepts=required_intervention_concepts(
-                        project_config, jobs, intervention, terminology, libraries, provided, derived
+                        project_config, jobs, intervention, terminology, libraries, provided, derived,
+                        decision_tables,
                     ),
                     required_derived=required_intervention_derived(intervention, derived),
                     # the project is the same for every output: check it once per intervention

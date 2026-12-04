@@ -1,16 +1,60 @@
+# The later form reads age_in_days, young_infant and the confirmed classification dx_young.
 id: results
 name: results
 title: Test results
 process: main
 nodes:
-  - {id: t-s, type: start}
-  - {id: t-rr, type: integer, name: rr, label: "Respiratory rate"}
-  - {id: t-r, type: rhombus, label: "Fast breathing (young)?", reference: '"rr" >= 60 and "age_in_days" < 60'}
-  - {id: t-n, type: note, name: fast_breathing, label: "Fast breathing"}
-  - {id: t-e, type: end, name: end_results}
+- id: t-s
+  type: start
+- id: t-rr
+  type: integer
+  name: rr
+  label: Respiratory rate
+- id: t-r
+  type: rhombus
+  label: Fast breathing (young)?
+  reference: '"rr" >= 60 and "age_in_days" < 60'
+- id: t-n
+  type: note
+  name: fast_breathing
+  label: Fast breathing
+- id: t-yi
+  type: note
+  name: young_infant_note
+  label: Use the young infant chart
+  relevance: '"young_infant" is true'
+- id: t-e
+  type: end
+  name: end_results
+- id: t-dx
+  type: diagnosis
+  name: dx_young
+  label: Young infant
+- id: t-dxn
+  type: note
+  name: dx_young_note
+  label: Confirmed young infant
 edges:
-  - {id: e1, source: t-s, target: t-rr}
-  - {id: e2, source: t-rr, target: t-r}
-  - {id: e3, source: t-r, target: t-n, value: "Yes"}
-  - {id: e4, source: t-r, target: t-e, value: "No"}
-  - {id: e5, source: t-n, target: t-e}
+- id: e1
+  source: t-s
+  target: t-rr
+- id: e2
+  source: t-rr
+  target: t-r
+- id: e3
+  source: t-r
+  target: t-n
+  value: 'Yes'
+- id: e4
+  source: t-r
+  target: t-e
+  value: 'No'
+- id: e5
+  source: t-n
+  target: t-yi
+- id: e6
+  source: t-yi
+  target: t-e
+- id: e7
+  source: t-dx
+  target: t-dxn

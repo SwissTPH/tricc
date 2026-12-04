@@ -1,16 +1,78 @@
+# The first form: age answers, calculates computed from them (not persisted), a calculate it
+# gets from its flow (young_infant) and a classification (dx_young, with its anchor).
 id: registration
 name: registration
 title: Registration
-process: main
+process: registration
 nodes:
-  - {id: r-s, type: start}
-  - {id: r-age, type: integer, name: p_age_months, label: "Age (months)"}
-  - {id: r-weeks, type: integer, name: p_age_weeks, label: "Age (weeks)"}
-  # computed, not persisted (no concept type); the second reads the first
-  - {id: r-m, type: calculate, name: age_in_months, label: "Age in months", calculate: 'coalesce("p_age_months", "p_age_weeks" / 4.3)'}
-  - {id: r-d, type: calculate, name: age_in_days, label: "Age in days", calculate: '"age_in_months" * 30'}
-  - {id: r-e, type: end, name: end_registration}
+- id: r-s
+  type: start
+- id: r-age
+  type: integer
+  name: p_age_months
+  label: Age (months)
+- id: r-weeks
+  type: integer
+  name: p_age_weeks
+  label: Age (weeks)
+- id: r-m
+  type: calculate
+  name: age_in_months
+  label: Age in months
+  calculate: coalesce("p_age_months", "p_age_weeks" / 4.3)
+- id: r-d
+  type: calculate
+  name: age_in_days
+  label: Age in days
+  calculate: '"age_in_months" * 30'
+- id: r-young
+  type: rhombus
+  label: Young infant?
+  reference: '"p_age_months" < 2'
+- id: r-yi
+  type: calculate
+  name: young_infant
+  label: Young infant
+- id: r-e
+  type: end
+  name: end_registration
+- id: r-dx
+  type: proposed_diagnosis
+  name: dx_young
+  label: 'Young infant: use the young infant chart'
+- id: r-anchor
+  type: diagnosis
+  name: dx_young
+  label: Young infant
+- id: r-advice
+  type: note
+  name: young_advice
+  label: Refer to the young infant chart
 edges:
-  - {id: e1, source: r-s, target: r-age}
-  - {id: e2, source: r-age, target: r-weeks}
-  - {id: e3, source: r-weeks, target: r-e}
+- id: e1
+  source: r-s
+  target: r-age
+- id: e2
+  source: r-age
+  target: r-weeks
+- id: e3
+  source: r-weeks
+  target: r-young
+- id: e4
+  source: r-young
+  target: r-yi
+  value: 'Yes'
+- id: e5
+  source: r-young
+  target: r-e
+  value: 'No'
+- id: e6
+  source: r-yi
+  target: r-e
+- id: e7
+  source: r-young
+  target: r-dx
+  value: 'Yes'
+- id: e8
+  source: r-anchor
+  target: r-advice

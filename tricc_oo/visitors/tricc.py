@@ -514,9 +514,11 @@ def load_calculate(
                 get_version_inheritance(node, all_prev_versions, processed_nodes)
 
             if isinstance(node, TriccNodePopulate):
-                from tricc_oo.converters.fhir.populate_helper import resolve_populate_reference
+                from tricc_oo.converters.fhir.populate_helper import is_derived_populate, resolve_populate_reference
 
-                node.expression_reference = TriccStatic(resolve_populate_reference(node))
+                # a derived populate is computed from its expression, not read
+                if not is_derived_populate(node):
+                    node.expression_reference = TriccStatic(resolve_populate_reference(node))
                 node.is_sequence_defined = True
 
             generate_calculates(node, calculates, used_calculates, processed_nodes=processed_nodes, process=process)

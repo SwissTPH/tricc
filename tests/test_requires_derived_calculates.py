@@ -11,7 +11,6 @@ import os
 import shutil
 
 import pandas as pd
-import pytest
 import yaml
 
 from tricc_oo.runner import run_project_build
@@ -57,23 +56,19 @@ def test_the_required_form_is_unchanged(tmp_path):
     assert "${age_in_months}" in rows.loc["age_in_days", "calculation"]
 
 
-def test_a_calculate_computed_from_the_flow_is_reported(tmp_path, caplog):
-    def flow_calculate(root):
-        first = root / "activities" / "registration.activity.yaml"
-        data = yaml.safe_load(first.read_text(encoding="utf-8"))
-        data["nodes"].append({"id": "r-t", "type": "calculate", "name": "test_ordered"})
-        data["edges"].append({"id": "e9", "source": "r-weeks", "target": "r-t"})
-        first.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-        after = root / "activities" / "results.activity.yaml"
-        data = yaml.safe_load(after.read_text(encoding="utf-8"))
-        node = next(n for n in data["nodes"] if n["id"] == "t-n")
-        node["relevance"] = '"test_ordered" is true'
-        after.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+def test_a_calculate_computed_from_the_flow_is_rebuilt_from_the_inputs(tmp_path):
+    rows = _survey(tmp_path)
+    # the first form's reach condition, written with the values read from the encounter
+    assert rows.loc["young_infant", "type"] == "calculate"
+    assert "${load_p_age_months}" in rows.loc["young_infant", "calculation"]
+    assert "<2" in rows.loc["young_infant", "calculation"].replace(" ", "")
+    assert "${young_infant}" in rows.loc["young_infant_note", "relevance"]
 
-    root = tmp_path / "project"
-    shutil.copytree(FIXTURE, root)
-    flow_calculate(root)
-    # the reader still waits (nothing gives the value): the build stops, after the warning
-    with pytest.raises(SystemExit):
-        run_project_build(str(root), str(root / "out"))
-    assert "W_REQUIRES_FLOW_CALCULATE: test_ordered" in caplog.text
+
+def test_a_generated_calculate_is_computed_again(tmp_path):
+    rows = _survey(tmp_path)
+    # final.<code> is built while linking the first form: from the accept / reject answer and the
+    # manual classifications, both read from the encounter
+    assert rows.loc["load_pre_final_dx_young", "calculation"] == "../inputs/contact/pre_final_dx_young"
+    assert "${load_pre_final_dx_young}" in rows.loc["final_dx_young", "calculation"]
+    assert "${final_dx_young}" in rows.loc["anchor_dx_young", "calculation"]
