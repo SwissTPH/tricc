@@ -59,3 +59,42 @@ def test_version_is_a_build_time_literal(edge_labels):
     assert re.fullmatch(r"'\d{12}'", version), version
     # the form record carries the same build version
     assert form["version"] == version.strip("'")
+
+
+# --- #143: conditions on a select compare with the answer concept UUID -------------------------
+
+UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+A{20,}"
+
+
+def answers(question, label):
+    return {a["label"]: a["concept"] for a in question["questionOptions"]["answers"]}[label]
+
+
+def test_select_one_condition_uses_the_answer_concept(edge_labels):
+    form, _ = edge_labels
+    questions = by_id(form)
+    no = answers(questions["cough"], "No")
+    weight = questions["weight"]["hide"]["hideWhenExpression"]
+    # select_one: one value, compared with ===, which does not throw while the field is empty
+    assert f"cough === '{no}'" in weight, weight
+    assert "includes('no')" not in weight
+
+
+def test_select_multiple_condition_uses_the_answer_concept(edge_labels):
+    form, _ = edge_labels
+    questions = by_id(form)
+    rash = answers(questions["signs"], "Rash")
+    pain = answers(questions["signs"], "Pain")
+    assert f"(signs ?? []).includes('{rash}')" in questions["rash_size"]["hide"]["hideWhenExpression"]
+    # calculated fields: the option name is no longer quoted (the engine read 'rash' as the field id)
+    calculations = {q["id"]: q["questionOptions"]["calculate"]["calculateExpression"] for q in all_questions(form)
+                    if "calculate" in q.get("questionOptions", {})}
+    assert calculations["rash"] == f"((signs ?? []).includes('{rash}'))"
+    assert calculations["pain"] == f"((signs ?? []).includes('{pain}'))"
+
+
+def test_every_quoted_select_value_is_a_concept(edge_labels):
+    form, _ = edge_labels
+    text = json.dumps(form)
+    for literal in re.findall(r"(?:includes\(|=== )'([^']*)'", text):
+        assert re.fullmatch(UUID, literal) or re.fullmatch(r"\d{12}", literal), literal

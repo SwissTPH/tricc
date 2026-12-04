@@ -23,6 +23,7 @@ from tricc_oo.models.tricc import (
     TriccNodeInputModel,
     TriccNodeBaseModel,
     TriccNodeSelect,
+    TriccNodeSelectOne,
     TriccNodeDisplayModel,
 )
 
@@ -100,6 +101,42 @@ class OpenMRSStrategy(BaseOutPutStrategy):
         elif option_name == 'false':
             return TriccStatic(False)
         return self.concept_map.get(option_name, option_name)
+
+    def answer_concept(self, option_name):
+        """Concept UUID of an answer: the value the O3 form engine stores when it is chosen.
+
+        ``true`` / ``false`` (yes/no) are the CIEL answers; other options have their uuid5 concept.
+        """
+        concept_val = self.get_option_value(option_name)
+        if concept_val == TriccStatic(False):
+            return CIEL_NO
+        if concept_val == TriccStatic(True):
+            return CIEL_YES
+        return concept_val
+
+    def select_answer_literal(self, select, value, value_expr):
+        """Quoted answer concept for ``value`` compared with the select ``select``.
+
+        Conditions refer to an option by its name (``TriccStatic('no')`` or the option node); the
+        field's value is the answer concept UUID, so that is what the expression must compare with.
+        Anything that is not an option name is returned as written (``value_expr``).
+        """
+        if isinstance(value, TriccNodeSelectOption):
+            name = value.name
+        elif isinstance(value, TriccStatic) and isinstance(value.value, str):
+            name = value.value
+        else:
+            return value_expr
+        options = getattr(select, 'options', None) or {}
+        option = next((o for o in options.values() if o.name == name), None)
+        if option is None and options:
+            logger.warning(f"OpenMRS: {name!r} is not an option of {get_export_name(select)}")
+        return f"'{self.answer_concept(option.name if option else name)}'"
+
+    @staticmethod
+    def _select_of(original_references):
+        select = original_references[0] if original_references else None
+        return select if isinstance(select, TriccNodeSelect) else None
 
     def get_tricc_operation_expression(self, operation):
         # Similar to HTML, but for JSON, perhaps convert to string expressions
@@ -240,17 +277,10 @@ class OpenMRSStrategy(BaseOutPutStrategy):
                     answers = []
                     for opt in node.options.values():
                         display = getattr(opt, 'label', opt.name)
-                        # All options now use UUIDs
-                        concept_val = self.get_option_value(opt.name)
-                        if concept_val == TriccStatic(False):
-                            concept_val = CIEL_NO
-                            # labelFalse = display
-                        if concept_val == TriccStatic(True):
-                            concept_val = CIEL_YES
-                            # labelTrue = display
+                        # All options use UUIDs: the same value the conditions compare with
                         answers.append({
                             "label": display,
-                            "concept": concept_val,
+                            "concept": self.answer_concept(opt.name),
                             })
                     question["questionOptions"]["answers"] = answers
                 else:
@@ -465,6 +495,10 @@ class OpenMRSStrategy(BaseOutPutStrategy):
             return f"{self._boolean(ref_expressions, '===', CIEL_YES, 'true')}"
         elif ref_expressions[1] == TriccStatic(False) or ref_expressions[1] is False or ref_expressions[1] == 'false':
             return f"{self._boolean(ref_expressions, '===', CIEL_NO, 'false')}"
+        select = self._select_of(original_references)
+        if select is not None:
+            return f"{ref_expressions[0]} === " + self.select_answer_literal(
+                select, original_references[1], ref_expressions[1])
         return f"{ref_expressions[0]} === {ref_expressions[1]}"
 
     def tricc_operation_not_equal(self, ref_expressions, original_references=None):
@@ -472,6 +506,10 @@ class OpenMRSStrategy(BaseOutPutStrategy):
             return f"!{self._boolean(ref_expressions, '===', CIEL_YES, 'true')}"
         elif ref_expressions[1] == TriccStatic(False) or ref_expressions[1] is False or ref_expressions[1] == 'false':
             return f"!{self._boolean(ref_expressions, '===', CIEL_NO, 'false')}"
+        select = self._select_of(original_references)
+        if select is not None:
+            return f"{ref_expressions[0]} !== " + self.select_answer_literal(
+                select, original_references[1], ref_expressions[1])
         return f"{ref_expressions[0]} !== {ref_expressions[1]}"
 
     def tricc_operation_and(self, ref_expressions, original_references=None):
@@ -515,11 +553,23 @@ class OpenMRSStrategy(BaseOutPutStrategy):
         return f"{ref_expressions[0]} <= {ref_expressions[1]}"
 
     def tricc_operation_selected(self, ref_expressions, original_references=None):
-        # For choice questions, returns true if the second reference (value) is included in the first (field)
-        return f"({ref_expressions[0]}.includes({ref_expressions[1]}))"
+        """True when the answer (second reference) is chosen in the select (first reference).
+
+        The engine stores the answer concept UUID: a string for select_one, a list for
+        select_multiple, ``undefined`` / ``null`` while nothing is chosen. ``===`` and
+        ``(x ?? []).includes`` do not throw on an empty field.
+        """
+        select = self._select_of(original_references)
+        field = ref_expressions[0]
+        value = ref_expressions[1]
+        if select is not None:
+            value = self.select_answer_literal(select, original_references[1], value)
+            if isinstance(select, TriccNodeSelectOne):
+                return f"({field} === {value})"
+        return f"(({field} ?? []).includes({value}))"
 
     def tricc_operation_count(self, ref_expressions, original_references=None):
-        return f"{ref_expressions[0]}.length"
+        return f"({ref_expressions[0]} ?? []).length"
 
     def tricc_operation_multiplied(self, ref_expressions, original_references=None):
         return "*".join(ref_expressions)
