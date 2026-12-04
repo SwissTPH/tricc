@@ -1,16 +1,28 @@
 name: publish-capabilities
 
-# Publish the capability statements (capabilities/<strategy>/) to npmjs under @tricc, parents
-# before children (`extends`). A version already on npm is skipped, so bump the package's
-# version and CHANGELOG.md to publish a change. npm trusted publishing (OIDC, no token): each
-# package trusts this repo and this file (`npm trust github <pkg> --repo SwissTPH/tricc
-# --file publish-capabilities.yml`); provenance is added by npm.
+# Publish the npm packages of this repository under @tricc: @tricc/lang (tricc_oo/lang/), the
+# capability statements (capabilities/<strategy>/, parents before children, `extends`) and
+# @tricc/test-data (tests/). A version already on npm is skipped, so bump the package's version
+# and CHANGELOG.md to publish a change (scripts/check-npm-packages.mjs enforces it on PRs).
+# npm trusted publishing (OIDC, no token): each package trusts this repo and this file
+# (`npm trust github <pkg> --repo SwissTPH/tricc --file publish-capabilities.yml`); provenance is
+# added by npm. The file keeps its name so the trust of the published packages still holds.
 on:
   push:
     branches:
       - develop
     paths:
       - "capabilities/**"
+      - "tricc_oo/lang/**"
+      - "tests/package.json"
+      - "tests/README.md"
+      - "tests/CHANGELOG.md"
+      - "tests/data/projects/calculate_functions/**"
+      - "tests/data/projects/capabilities/**"
+      - "tests/data/retrieval_cql_vectors.json"
+      - "tests/data/decision_tables/**"
+      - "tests/text/fixtures/**"
+      - "scripts/check-npm-packages.mjs"
       - ".github/workflows/publish-capabilities.yml"
   workflow_dispatch:
     inputs:
@@ -40,11 +52,12 @@ jobs:
           python-version: "3.11"
           cache: pip
 
-      - name: Check the statements against the writers
+      - name: Check the packages against the code
         run: |
           python -m pip install --upgrade pip
           pip install -e . pytest
-          python -m pytest tests/test_output_capabilities.py -q
+          python -m pytest -q tests/test_output_capabilities.py tests/test_npm_packages.py \
+            tests/test_lang_package.py tests/test_lang_catalogue.py tests/test_feel_cells.py
 
       # npm >= 11.5.1 for trusted publishing.
       - name: Setup Node
@@ -53,13 +66,21 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
+      # every packed file is tracked by git (no test output), lang VERSION = package.json
+      - name: Check the package manifests
+        run: node scripts/check-npm-packages.mjs
+
       - name: Publish
         env:
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: |
           set -euo pipefail
+          dirs="tricc_oo/lang"
           for id in xlsform xlsform-cdss xlsform-cht xlsform-cht-hf fhir opensrp html openmrs dhis2; do
-            dir="capabilities/$id"
+            dirs="$dirs capabilities/$id"
+          done
+          dirs="$dirs tests"
+          for dir in $dirs; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             if [ "$(npm view "$name@$version" version 2>/dev/null)" = "$version" ]; then
