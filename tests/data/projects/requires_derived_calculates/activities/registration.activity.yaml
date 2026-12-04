@@ -19,7 +19,7 @@ nodes:
   type: calculate
   name: age_in_months
   label: Age in months
-  calculate: coalesce("p_age_months", "p_age_weeks" / 4.3)
+  calculate: Coalesce("p_age_months", "p_age_weeks" / 4.3)
 - id: r-d
   type: calculate
   name: age_in_days

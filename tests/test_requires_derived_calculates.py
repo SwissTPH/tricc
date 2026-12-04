@@ -72,3 +72,33 @@ def test_a_generated_calculate_is_computed_again(tmp_path):
     assert rows.loc["load_pre_final_dx_young", "calculation"] == "../inputs/contact/pre_final_dx_young"
     assert "${load_pre_final_dx_young}" in rows.loc["final_dx_young", "calculation"]
     assert "${final_dx_young}" in rows.loc["anchor_dx_young", "calculation"]
+
+
+def test_fhir_computes_a_rebuilt_calculate_in_the_populate_layer(tmp_path):
+    import json
+
+    root = tmp_path / "project"
+    shutil.copytree(FIXTURE, root)
+    assert run_project_build(str(root), str(root / "out"), cli_output_strategy="OpenSRPStrategy") == 0
+    (main,) = glob.glob(str(root / "out" / "**" / "after-main.cql"), recursive=True)
+    (helper,) = glob.glob(str(root / "out" / "**" / "after-Helper.cql"), recursive=True)
+    # the form folder is out/<strategy>/after/after: ** matches it twice
+    (questionnaire,) = set(
+        glob.glob(str(root / "out" / "**" / "after" / "**" / "Questionnaire-questionnaire-main.json"), recursive=True)
+    )
+    # a CQL define over the encounter read, computed once at $populate
+    define = next(line for line in open(main, encoding="utf-8") if line.startswith("define Calc_young_infant:"))
+    assert 'Helper."@p_age_months' in define and "< 2" in define
+    assert "GetPatientValue('young_infant')" not in open(helper, encoding="utf-8").read()
+
+    def items(nodes):
+        for item in nodes:
+            yield item
+            yield from items(item.get("item", []))
+
+    item = next(i for i in items(json.load(open(questionnaire))["item"]) if i["linkId"] == "young_infant")
+    assert item["type"] == "boolean"
+    assert any(
+        e["url"].endswith("initialExpression") and e["valueExpression"]["expression"] == "Calc_young_infant"
+        for e in item["extension"]
+    )

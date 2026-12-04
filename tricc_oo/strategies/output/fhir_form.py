@@ -59,6 +59,7 @@ from tricc_oo.converters.fhir.populate_helper import (
     ENCOUNTER_CONTEXT,
     HISTORY_CONTEXT,
     cql_helper_populate_block,
+    is_derived_populate,
     populate_reads_multiple,
     populate_source_concept,
     populate_value_type,
@@ -346,6 +347,12 @@ def _only_helper_reads(expression: str) -> bool:
         if match.group(0) not in _CQL_KEYWORDS and not call and not member:
             return False
     return True
+
+
+def _read_populate(node) -> bool:
+    """A populate read from outside the form (not a derived one, computed from the reads:
+    feature/20261204-requires-derived-calculates.md)."""
+    return isinstance(node, TriccNodePopulate) and not is_derived_populate(node)
 
 
 @register_output_strategy("FHIRStrategy")
@@ -770,7 +777,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         if fhir_type == "choice" and self._is_yesno_boolean_select(node):
             fhir_type = "boolean"
 
-        if isinstance(node, TriccNodePopulate):
+        if _read_populate(node):
             # The item is seeded with an `initial` built from this node's CQL
             # accessor, so its type has to match the value that comes back.
             declared_type = populate_fhir_item_type(node)
@@ -2111,6 +2118,21 @@ class FHIRStrategy(BaseOutPutStrategy):
             if not q:
                 return True
 
+            if is_derived_populate(node) and node.expression is not None:
+                # computed from the encounter reads, once at $populate: the populate layer
+                # (feature/20261204-requires-derived-calculates.md)
+                item = self._find_item_by_link_id(q.get("item", []), link_id)
+                try:
+                    cql_expr = self.convert_expression_to_cql(node.expression)
+                except Exception as e:
+                    logger.warning(f"derived populate {link_id}: no CQL for its expression ({e})")
+                    return True
+                if item is not None:
+                    self._apply_calculate_item_type(item, node.expression)
+                self._attach_cql_initial_expression(
+                    segment, item, calc_name, cql_expr, source_type=self._cql_expression_type(node.expression)
+                )
+                return True
             if isinstance(node, TriccNodePopulate):
                 multiple = self._populate_is_multiple(node)
                 source_type = "string" if multiple else populate_value_type(node)
@@ -2884,7 +2906,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             return str(r)
         elif isinstance(r, TriccNodeSelectOption):
             return quoted_literal(r.name)
-        elif isinstance(r, TriccNodePopulate):
+        elif _read_populate(r):
             return self._populate_reference(r)
         elif issubclass(r.__class__, TriccNodeBaseModel):
             return self._cql_node_reference(r)
@@ -3546,7 +3568,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             return False
         if isinstance(operand, TriccOperation):
             return False if operand.get_datatype() in ("number", "date", "list") else None
-        if isinstance(operand, TriccNodeBaseModel) and not isinstance(operand, TriccNodePopulate):
+        if isinstance(operand, TriccNodeBaseModel) and not _read_populate(operand):
             item = self._find_item_anywhere(get_export_name(operand))
             item_type = (item or {}).get("type")
             return None if item_type in (None, "string", "text") else False
@@ -3565,7 +3587,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             return isinstance(operand.value, bool)
         if isinstance(operand, TriccOperation):
             return self._expression_returns_boolean(operand, _seen)
-        if isinstance(operand, TriccNodeBaseModel) and not isinstance(operand, TriccNodePopulate):
+        if isinstance(operand, TriccNodeBaseModel) and not _read_populate(operand):
             seen = set(_seen or ())
             if id(operand) in seen:
                 return False
@@ -3980,7 +4002,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         expr = ref_expressions[0]
         if (
             isinstance(operand, TriccNodeBaseModel)
-            and not isinstance(operand, TriccNodePopulate)
+            and not _read_populate(operand)
             and self._cql_reference_item_type(operand) == "string"
         ):
             # The operand is read through its own define (see _cql_node_reference)

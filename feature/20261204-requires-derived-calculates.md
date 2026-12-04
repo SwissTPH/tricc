@@ -2,7 +2,7 @@
 
 | Field             | Value |
 | ----------------- | ----- |
-| **Status**        | Implemented (approved 2026-12-04, in conversation; issue / PR to open) |
+| **Status**        | Implemented (approved 2026-12-04, in conversation; phases 1 (XLSForm / CHT) and 2 (FHIR / OpenSRP); issue / PR to open) |
 | **Branch target** | `feature/requires-derived-calculates` → `develop` (on `feature/version-inheritance-at-export`) |
 | **Scope**         | `converters/requires` (`derived_calculates`, `generated_calculates`, `rebuild_flow_calculates`, `build_derived_copy`, `build_required_reads`, `referenced_names`), `runner` (`required_intervention_concepts`, `_walk_required`, `required_intervention_derived`, `run_grouped_export`, `load_input_project`), `models` (`TriccIntervention.required_derived`), `converters/fhir/populate_helper` (`DERIVED_CONTEXT`), `visitors/tricc` (`load_calculate`), `XLSFormStrategy` → `XLSFormCDSSStrategy` → `XLSFormCHTStrategy` (phase 1), `FHIRStrategy` → `OpenSRPStrategy` (phase 2) |
 | **Related**       | `feature/20261125-requires-and-implied-retrievals.md` (§1, §2: a required intervention provides its inputs and persisted calculates, read from the encounter as the first version; this adds the calculates it does not persist). `feature/20261204-version-inheritance-at-export.md` (the Global ALMANACH forms reach the after-test forms with it). |
@@ -94,8 +94,12 @@ saying why.
 - XLSForm / CDSS / CHT (phase 1): not a form input (`export_inputs`); written as a `calculate` row
   from its expression, `number(…)` for a boolean, like a calculate (`generate_xls_form_export`,
   `get_xfrom_trad`).
-- FHIR / OpenSRP (phase 2): a CQL define over the encounter-read defines in the Helper library, set
-  as the item's `initialExpression` (the populate layer).
+- FHIR / OpenSRP (phase 2): `FHIRStrategy.generate_calculate` converts its expression to CQL
+  (`convert_expression_to_cql`) as the main library's `Calc_<name>` define, over the Helper's
+  encounter-read defines, and sets it as the item's `initialExpression` (computed once at
+  `$populate`: the populate layer); the item is typed from the expression (a hidden `boolean` for a
+  flow calculate). A reference to it, and the boolean / item-type checks on operands, treat it as a
+  computed node (`_read_populate` is false), so readers use its `Calc_` define, not a Helper read.
 
 ### 2. Validation and errors
 
@@ -113,11 +117,12 @@ saying why.
 reads `age_in_days`, the flow calculate `young_infant` and the classification `dx_young`): the
 chain is computed again from the encounter reads (CHT); a drawing in the later form is a later
 version; the first form is unchanged; `young_infant` is rebuilt from `p_age_months`;
-`final.dx_young` from `pre_final.dx_young` and `tricc.manual.diag`.
+`final.dx_young` from `pre_final.dx_young` and `tricc.manual.diag`. OpenSRP: `Calc_young_infant`
+reads `Helper."@p_age_months…" < 2` and is the `young_infant` item's `initialExpression`.
 
 Global ALMANACH (`child_after_test`): every name it reads now resolves (ages, z-scores, `ds_vitA`,
-the 14 flow calculates such as `test_malaria`, `final.CHE.B23.*`); the build then stops on its own
-treatment pages waiting for each other (out of scope).
+the 14 flow calculates such as `test_malaria`, `final.CHE.B23.*`), in CHT and OpenSRP; the build then
+stops on its own treatment pages waiting for each other (out of scope).
 
 ---
 
