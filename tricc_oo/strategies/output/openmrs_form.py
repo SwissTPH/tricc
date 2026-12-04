@@ -75,7 +75,6 @@ class OpenMRSStrategy(BaseOutPutStrategy):
         self.concept_map = {}
         self.calculated_fields = []  # Store calculated fields to add to first section of each page
         self.calculated_fields_added = set()  # Track which pages have had calculated fields added
-        self.inject_version()
 
     def get_export_name(self, r):
         if isinstance(r, TriccNodeSelectOption):
@@ -141,6 +140,7 @@ class OpenMRSStrategy(BaseOutPutStrategy):
     def execute(self):
         version = datetime.datetime.now().strftime("%Y%m%d%H%M")
         logger.info(f"build version: {version}")
+        self.inject_version(version)
         if "main" in self.project.start_pages:
             self.process_base(self.project.start_pages, pages=self.project.pages, version=version)
         else:
@@ -731,8 +731,13 @@ class OpenMRSStrategy(BaseOutPutStrategy):
             self.form_data["pages"].append(page)
             logger.debug("Created calculation page")
 
-    def inject_version(self):
-        # Add hidden version field using version() function
+    def inject_version(self, version):
+        """Store the build version on the form and in a hidden ``version`` field.
+
+        The O3 form engine has no ``version()`` function, so the version is written as a
+        string literal at build time (as XLSForm writes it in ``settings``).
+        """
+        self.form_data["version"] = version
         question = {
             "id": "version",
             "type": "control",
@@ -742,9 +747,9 @@ class OpenMRSStrategy(BaseOutPutStrategy):
             },
             "questionOptions": {
                 "calculate": {
-                    "calculateExpression": "version()"
+                    "calculateExpression": f"'{version}'"
                 }
             }
         }
         # Collect calculated fields to add to first section of each page
-        self.calculated_fields.append(question)
+        self.calculated_fields.insert(0, question)
