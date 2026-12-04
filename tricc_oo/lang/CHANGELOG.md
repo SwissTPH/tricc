@@ -1,7 +1,22 @@
 # tricc-lang changelog
 
 The version in `VERSION` covers the whole folder; it is bumped on any change to any file in it,
-an upstream grammar update included.
+an upstream grammar update included. `package.json` carries the same version
+(`tests/test_npm_packages.py` checks it); the package is published to npm as `@tricc/lang`.
+
+## 1.1.0 (2026-12-04)
+
+Changes since 1.0.0 as pinned by tricc-frontend (tricc `12ef4e00`); the first two were made
+under `1.0.0` without a bump.
+
+- `functions.json`: `Retrieve(code, window?, field?)` (`reads: history`, not foldable).
+- `feel/cells.json`: 2 string-cell vectors with an escaped quote (`'it\'s'`,
+  `'it\'s "x"'`).
+- `statement.schema.json`: the capability statement JSON Schema joins the package (moved from
+  `tricc_oo/data/capabilities/`; content unchanged), so one package serves the grammars, the
+  catalogue and the schema the statements' `lang` range refers to.
+- `package.json`: the folder is the npm package `@tricc/lang` (MPL-2.0, no dependencies).
+- Grammars, `errors.json` and `meaning.json` unchanged.
 
 ## 1.0.0 (2026-11-25)
 
