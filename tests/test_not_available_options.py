@@ -1,12 +1,17 @@
 """Tests for not_available title + multiple reason options (ODK/CHT).
 
-See feature/20260902-not-available-title-options.md.
+See feature/20260902-not-available-title-options.md and
+fix/20261204-not-available-single-option.md.
 """
 
+import glob
 import unittest
+
+import pytest
 
 from lxml import etree
 
+from tricc_oo.cli import main as cli_main
 from tricc_oo.converters.drawio_type_map import TYPE_MAP
 from tricc_oo.converters.xml_to_tricc import add_tricc_base_node
 from tricc_oo.models.base import TriccNodeType
@@ -36,7 +41,7 @@ def _parse_not_available(diagram_xml, object_id="n1"):
 
 
 class TestNotAvailableDrawioParse(unittest.TestCase):
-    def test_no_children_does_not_invent_an_option(self):
+    def test_no_children_box_text_is_the_one_option(self):
         node = _parse_not_available(
             """
             <diagram id="d1">
@@ -47,8 +52,11 @@ class TestNotAvailableDrawioParse(unittest.TestCase):
             </diagram>
             """
         )
-        self.assertEqual(node.label, "Weight estimation")
-        self.assertEqual(node.options, {})
+        # the box text is the option, stored as 1; the question has no text of its own
+        self.assertIsNone(node.label)
+        self.assertEqual(len(node.options), 1)
+        self.assertEqual(node.options[0].name, "1")
+        self.assertEqual(node.options[0].label, "Weight estimation")
 
     def test_child_options_keep_title(self):
         node = _parse_not_available(
@@ -111,12 +119,43 @@ class TestNotAvailableYaml(unittest.TestCase):
         self.assertEqual(node.options[0].name, "unstable")
         self.assertEqual(node.options[1].name, "noscale")
 
-    def test_legacy_yaml_keeps_authored_label_when_options_omitted(self):
-        # YAML has no synthetic NO_LABEL path; omitting options just leaves an empty list.
-        # Draw.io is the legacy authoring surface. This fixture still loads.
+    def test_legacy_yaml_box_text_is_the_one_option(self):
         project = load_yaml_project("tests/data/yaml/not_available_legacy.yaml")
         activity = project.pages["not_available_legacy"]
         node = get_node_by_name(activity, "weight_na")
         self.assertIsInstance(node, TriccNodeSelectNotAvailable)
-        self.assertEqual(node.label, "Not stable enough, Weight cannot be measured")
-        self.assertEqual(len(node.options), 0)
+        self.assertIsNone(node.label)
+        self.assertEqual(len(node.options), 1)
+        self.assertEqual(node.options[0].name, "1")
+        self.assertEqual(node.options[0].label, "Not stable enough, Weight cannot be measured")
+
+    def test_yaml_parent_is_the_question_before(self):
+        project = load_yaml_project("tests/data/yaml/not_available_legacy.yaml")
+        activity = project.pages["not_available_legacy"]
+        node = get_node_by_name(activity, "weight_na")
+        self.assertEqual(node.parent.name, "weight")
+
+
+@pytest.mark.parametrize("fixture", ["not_available_legacy", "not_available_titled"])
+def test_cht_form_has_the_choices_and_the_coupling(tmp_path, fixture):
+    import pandas as pd
+
+    out = tmp_path / "out"
+    assert (
+        cli_main(
+            ["-i", f"tests/data/yaml/{fixture}.yaml", "-o", str(out), "-I", "YamlStrategy", "-O", "XLSFormCHTStrategy"]
+        )
+        == 0
+    )
+    (form,) = glob.glob(str(out / "**" / "*.xlsx"), recursive=True)
+    survey = pd.read_excel(form, sheet_name="survey", dtype=str).fillna("")
+    choices = pd.read_excel(form, sheet_name="choices", dtype=str).fillna("")
+    row = survey[survey["name"] == "weight_na"].iloc[0]
+    assert row["type"] == "select_one weight_na"
+    assert len(choices[choices["list_name"] == "weight_na"]) >= 1
+    # offered only while the weight is empty
+    assert row["relevance"] == "coalesce(${weight},'')=''"
+    assert row["constraint"] == "coalesce(${weight},'')=''"
+    if fixture == "not_available_legacy":
+        assert row["label"] == "NO_LABEL"
+        assert list(choices[choices["list_name"] == "weight_na"]["value"]) == ["1"]

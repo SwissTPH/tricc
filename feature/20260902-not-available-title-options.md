@@ -26,7 +26,8 @@ Authors can now draw it like a single-choice question:
 - **Header** — the title shown on the form (for example “Weight estimation”).
 - **Rows** — one or more reasons (for example “Not stable enough”, “No scale”).
 
-Only those rows are exported. A box with no `select_option` children has no radio options.
+Only those rows are exported. A box with no `select_option` children has its text as the one option
+(since 2026-12-04, `fix/20261204-not-available-single-option.md`).
 
 ## 2. Who is affected
 
@@ -42,7 +43,8 @@ does not change.
 ## 4. Limitations
 
 - **ODK/CHT presentation.** Other export formats are not the target of this change.
-- **No invented option.** Boxes without `select_option` rows export no radios.
+- ~~**No invented option.** Boxes without `select_option` rows export no radios.~~ Reversed by
+  `fix/20261204-not-available-single-option.md`: the box text is the one option `1`.
 - The control remains a single-choice list: one reason at a time.
 
 ---

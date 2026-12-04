@@ -1,4 +1,5 @@
-# Legacy single-cell not_available: shape text is the one option, title is NO_LABEL.
+# Legacy single-cell not_available: the box text is the one option (stored as 1), the
+# question has no text (NO_LABEL in CHT). The box opts out of the question before it (weight).
 
 id: not_available_legacy
 title: Not available legacy
