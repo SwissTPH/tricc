@@ -41,14 +41,15 @@ saying why.
   last vitamin A) works: the answer read from the visit knows the question's options.
 - A later form that only uses classifications of the form it requires (no classification of its
   own) gets no "classifications" page.
+- CHT: the task that opens the later form (built for `start: on: follow_up`) copies the values it
+  requires from the first form's report into the contact inputs the form reads.
+- FHIR / OpenSRP: each value carried over is in every section (segment) of the later form that
+  reads it.
 - When the required form draws the same calculate with several formulas, the last one is used
   (`W_REQUIRES_DERIVED_VERSIONS`).
 
 ### Out of scope
 
-- FHIR / OpenSRP with several segments: the values carried over are hung on the start page and are
-  in none of the segment Questionnaires yet (one Questionnaire: they are items of it). Where they go
-  is a FHIR design question (cross-Questionnaire values), to settle separately.
 
 - Saving such calculates to the record instead: an author's choice (a concept type).
 - The order of the later form's own pages (Global ALMANACH `child_after_test`: its treatment pages
@@ -110,6 +111,18 @@ saying why.
 - XLSForm / CDSS / CHT (phase 1): not a form input (`export_inputs`); written as a `calculate` row
   from its expression, `number(…)` for a boolean, like a calculate (`generate_xls_form_export`,
   `get_xfrom_trad`).
+- CHT task (the populate layer of CHT): `XLSFormCHTStrategy.link_follow_up` passes the follow-up
+  form's encounter reads (`_follow_up_contact_names`: its `required_read_nodes` read through the
+  inputs group) to `get_task_js`, which lists them as `REQUIRED_DATA` and, in `modifyContent`, sets
+  `content.contact` to the contact with those fields copied from the report (`injectDataFromForm`):
+  the form reads them as `../inputs/contact/<name>`. Before, they were only copied to the top of
+  `content` (`inputs/<name>`, a field the form does not have).
+- FHIR / OpenSRP, several segments: the start page the carried values hang on is in no segment
+  Questionnaire. `FHIRStrategy._carried_segments` maps each carried value to the segments whose
+  nodes read it (expressions and texts, by name or node; through the values carried values read),
+  and `generate_base` / `generate_calculate` run once per segment for it (`_segment_override`):
+  each segment gets the hidden item and its own `Calc_` define. A carried value nobody reads keeps
+  the default segment.
 - FHIR / OpenSRP (phase 2): `FHIRStrategy.generate_calculate` converts its expression to CQL
   (`convert_expression_to_cql`) as the main library's `Calc_<name>` define, over the Helper's
   encounter-read defines, and sets it as the item's `initialExpression` (computed once at
@@ -136,7 +149,12 @@ version; the first form is unchanged; `young_infant` is rebuilt from `p_age_mont
 `final.dx_young` from `pre_final.dx_young` and `tricc.manual.diag`. OpenSRP: `Calc_young_infant`
 reads `Helper."@p_age_months…" < 2` and is the `young_infant` item's `initialExpression`.
 
-Global ALMANACH: the four forms build in CHT and OpenSRP; `child_after_test` and `yi_after_test` pass
+Also: the CHT task module lists `REQUIRED_DATA` and, run with node, fills `content.contact` from a
+nested report; OpenSRP writes the carried values in the later form's segment (`dispense-medications`).
+
+Global ALMANACH: the four forms build in CHT and OpenSRP (each `child_after_test` segment holds the
+values it reads, e.g. `age_in_months` in the five that read it; the task modules list 166 / 56
+required fields); `child_after_test` and `yi_after_test` pass
 the CHT validation (ages, z-scores, `ds_vitA`, the flow calculates such as `test_malaria`,
 `final.CHE.B23.*`, the options of `CHE.B17.DE01` / `CHE.B14S2.DE38`). The treatment pages had stalled
 on two rhombuses reading an option of a required select.

@@ -23,7 +23,7 @@ import logging
 import os
 import re
 from decimal import Decimal, InvalidOperation
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from tricc_oo.converters.fhir.concept_mapper import get_fhir_resource
 from tricc_oo.converters.utils import quoted_literal
@@ -713,6 +713,12 @@ class FHIRStrategy(BaseOutPutStrategy):
 
         if should_skip(tricc_type) or isinstance(node, TriccNodeSelectOption):
             return True
+
+        carried = self._in_each_carried_segment(
+            self.generate_base, node, processed_nodes, stashed_nodes, process, warn, **kwargs
+        )
+        if carried is not None:
+            return carried
 
         if processed_nodes is None:
             processed_nodes = kwargs.get("processed_nodes")
@@ -2109,6 +2115,12 @@ class FHIRStrategy(BaseOutPutStrategy):
             # such as activity_start/activity_end/link_out) — nothing to attach.
             return True
 
+        carried = self._in_each_carried_segment(
+            self.generate_calculate, node, processed_nodes, stashed_nodes, process, warn, **kwargs
+        )
+        if carried is not None:
+            return carried
+
         link_id = get_export_name(node)
         calc_name = f"Calc_{link_id}"
         self._enter_serialisation_context(node)
@@ -2331,6 +2343,9 @@ class FHIRStrategy(BaseOutPutStrategy):
 
     def _node_segment(self, node) -> str:
         """Return the Questionnaire / process key for a node."""
+        if getattr(self, "_segment_override", None):
+            # a value carried over by requires, written in each segment that reads it
+            return self._segment_override
         segment = getattr(node, "segment", None) or getattr(node, "process", None) or "main"
         try:
             proc = get_process(node)
@@ -2348,11 +2363,109 @@ class FHIRStrategy(BaseOutPutStrategy):
         ``registration``). Extraction must follow the Questionnaire, not the
         graph process, or prune-empty will drop the rules.
         """
+        if getattr(self, "_segment_override", None):
+            return self._segment_override
         if link_id:
             for process, q in (self.questionnaires or {}).items():
                 if self._find_item_by_link_id(q.get("item", []), link_id) is not None:
                     return process
         return self._node_segment(node)
+
+    # ── Values carried over by requires (feature/20261204-requires-derived-calculates.md) ──
+
+    def _carried_segments(self, node) -> Optional[List[str]]:
+        """The segments that read ``node``, a value ``requires`` hangs on the start page (an encounter
+        read, a calculate computed again, a derived populate), or None for any other node.
+
+        With several segments, the start page is in none of their Questionnaires: the value is written
+        in each segment that reads it (a hidden item, and its define in that segment's library).
+        """
+        carried = getattr(self.project, "required_read_nodes", None) or []
+        if all(node is not c for c in carried):
+            return None
+        if getattr(self, "_carried_segment_map", None) is None:
+            self._carried_segment_map = self._compute_carried_segments(carried)
+        return self._carried_segment_map.get(node.id) or None
+
+    def _compute_carried_segments(self, carried) -> Dict[str, List[str]]:
+        """``{carried node id: [segment, …]}`` from the names each segment's nodes read (their
+        expressions and texts), then through what the carried values read in turn."""
+        from tricc_oo.converters.requires import _text_names, _walked_pages
+        from tricc_oo.converters.retrieval import _EXPRESSION_FIELDS
+
+        carried_ids = {c.id for c in carried}
+        by_name: Dict[str, List[Any]] = {}
+        for c in carried:
+            by_name.setdefault(c.name, []).append(c)
+
+        def names(node) -> Set[str]:
+            found: Set[str] = set()
+
+            def walk(value):
+                if isinstance(value, TriccOperation):
+                    for ref in value.reference:
+                        walk(ref)
+                elif isinstance(value, TriccReference):
+                    if isinstance(value.value, str):
+                        found.add(value.value)
+                elif isinstance(value, (list, tuple, set)) or type(value).__name__ == "OrderedSet":
+                    for ref in value:
+                        walk(ref)
+                elif isinstance(value, TriccNodeBaseModel) and getattr(value, "name", None):
+                    found.add(value.name)
+
+            for field in _EXPRESSION_FIELDS:
+                walk(getattr(node, field, None))
+            for field in ("label", "hint", "help"):
+                found.update(_text_names(getattr(node, field, None)))
+            return found
+
+        segments: Dict[str, Set[str]] = {}
+        saved, self._segment_override = getattr(self, "_segment_override", None), None
+        try:
+            for page in _walked_pages(self.project):
+                for node in (getattr(page, "nodes", None) or {}).values():
+                    if node.id in carried_ids:
+                        continue
+                    read = [c for name in names(node) for c in by_name.get(name, [])]
+                    if not read:
+                        continue
+                    segment = self._node_segment(node)
+                    for c in read:
+                        segments.setdefault(c.id, set()).add(segment)
+        finally:
+            self._segment_override = saved
+        # a carried value read by another one is needed where that one is
+        changed = True
+        while changed:
+            changed = False
+            for c in carried:
+                for name in names(c):
+                    for dep in by_name.get(name, []):
+                        if dep is c:
+                            continue
+                        missing = segments.get(c.id, set()) - segments.get(dep.id, set())
+                        if missing:
+                            segments.setdefault(dep.id, set()).update(missing)
+                            changed = True
+        return {key: sorted(value) for key, value in segments.items()}
+
+    def _in_each_carried_segment(self, method, node, *args, **kwargs):
+        """Run ``method`` for ``node`` once per segment that reads it, or None when ``node`` is not a
+        carried value (the caller then runs as usual)."""
+        if getattr(self, "_segment_override", None):
+            return None
+        segments = self._carried_segments(node)
+        if not segments:
+            return None
+        result = True
+        for segment in segments:
+            self._segment_override = segment
+            try:
+                result = method(node, *args, **kwargs) is not False and result
+            finally:
+                self._segment_override = None
+        return result
 
     def generate_export(
         self, node, processed_nodes=None, stashed_nodes=None, process=None, warn=False, **kwargs

@@ -74,25 +74,25 @@ def test_a_generated_calculate_is_computed_again(tmp_path):
     assert "${final_dx_young}" in rows.loc["anchor_dx_young", "calculation"]
 
 
-def test_fhir_computes_a_rebuilt_calculate_in_the_populate_layer(tmp_path):
+def test_fhir_writes_the_carried_values_in_the_segment_that_reads_them(tmp_path):
     import json
 
     root = tmp_path / "project"
     shutil.copytree(FIXTURE, root)
-    # one Questionnaire: the values carried over are items of the one that reads them (several
-    # segments: values hung on the start page are in none of them yet, see the spec)
-    results = root / "activities" / "results.activity.yaml"
-    results.write_text(results.read_text(encoding="utf-8").replace("process: dispense-medications", "process: main"))
     assert run_project_build(str(root), str(root / "out"), cli_output_strategy="OpenSRPStrategy") == 0
-    (main,) = glob.glob(str(root / "out" / "**" / "after-main.cql"), recursive=True)
-    (helper,) = glob.glob(str(root / "out" / "**" / "after-Helper.cql"), recursive=True)
-    # the form folder is out/<strategy>/after/after: ** matches it twice
+    # the later form is one segment (dispense-medications): its library and Questionnaire, not a
+    # start page in none of them
+    libraries = set(glob.glob(str(root / "out" / "**" / "after" / "**" / "after-*.cql"), recursive=True))
+    (segment,) = [path for path in libraries if not path.endswith("-Helper.cql")]
+    (helper,) = [path for path in libraries if path.endswith("-Helper.cql")]
     (questionnaire,) = set(
-        glob.glob(str(root / "out" / "**" / "after" / "**" / "Questionnaire-questionnaire-main.json"), recursive=True)
+        glob.glob(str(root / "out" / "**" / "after" / "**" / "Questionnaire-*.json"), recursive=True)
     )
+    defines = [line for line in open(segment, encoding="utf-8") if line.startswith("define ")]
     # a CQL define over the encounter read, computed once at $populate
-    define = next(line for line in open(main, encoding="utf-8") if line.startswith("define Calc_young_infant:"))
-    assert 'Helper."@p_age_months' in define and "< 2" in define
+    young = next(line for line in defines if line.startswith("define Calc_young_infant:"))
+    assert 'Helper."@p_age_months' in young and "< 2" in young
+    assert any(line.startswith("define Calc_load_vita_last:") for line in defines)
     assert "GetPatientValue('young_infant')" not in open(helper, encoding="utf-8").read()
 
     def items(nodes):
@@ -100,7 +100,9 @@ def test_fhir_computes_a_rebuilt_calculate_in_the_populate_layer(tmp_path):
             yield item
             yield from items(item.get("item", []))
 
-    item = next(i for i in items(json.load(open(questionnaire))["item"]) if i["linkId"] == "young_infant")
+    by_link = {i["linkId"]: i for i in items(json.load(open(questionnaire))["item"])}
+    assert {"load_p_age_months", "load_vita_last", "age_in_months", "age_in_days", "final_dx_young"} <= set(by_link)
+    item = by_link["young_infant"]
     assert item["type"] == "boolean"
     assert any(
         e["url"].endswith("initialExpression") and e["valueExpression"]["expression"] == "Calc_young_infant"
@@ -120,3 +122,50 @@ def test_no_classification_page_without_a_proposed_classification(tmp_path):
     # classifications to list, so no determine-diagnosis page (an empty select_multiple)
     rows = _survey(tmp_path)
     assert not [n for n in rows.index if n.startswith("tricc_manual_diag") and "select" in rows.loc[n, "type"]]
+
+
+# stand-ins for the CHT app's stph-extras / nools-extras: copy every listed key found at any depth
+_STPH_EXTRAS = """
+function find(fields, key) {
+  for (const [k, v] of Object.entries(fields || {})) {
+    if (k === key) return v;
+    if (v && typeof v === 'object') { const f = find(v, key); if (f !== undefined) return f; }
+  }
+}
+function injectDataFromForm(ctx, prefix, list, forms, reports) {
+  reports.filter(r => forms.includes(r.form)).forEach(r => list.forEach(k => {
+    const v = find(r.fields, k); if (v !== undefined && v !== null) ctx[prefix + k] = v;
+  }));
+}
+module.exports = {injectDataFromForm, isFormArrayHasSourceId: () => false};
+"""
+_NOOLS_EXTRAS = "module.exports = {getField: (r, p) => p.split('.').reduce((o, k) => o && o[k], r.fields)};"
+
+
+def test_cht_task_carries_the_required_values_into_the_contact_inputs(tmp_path):
+    import subprocess
+
+    rows = _survey(tmp_path)
+    assert rows.loc["load_vita_last", "calculation"] == "../inputs/contact/vita_last"
+    (task,) = glob.glob(str(tmp_path / "project" / "out" / "**" / "after.js"), recursive=True)
+    text = open(task, encoding="utf-8").read()
+    required = "['p_age_months','p_age_weeks','pre_final_dx_young','tricc_manual_diag','vita_last']"
+    assert f"const REQUIRED_DATA = {required};" in text
+    if shutil.which("node") is None:
+        return
+    js = tmp_path / "js"
+    js.mkdir()
+    shutil.copy(task, js / "after.js")
+    (js / "stph-extras.js").write_text(_STPH_EXTRAS, encoding="utf-8")
+    (js / "nools-extras.js").write_text(_NOOLS_EXTRAS, encoding="utf-8")
+    (js / "run.js").write_text(
+        "const m = require('./after.js'); const content = {};\n"
+        "m.afterContent(content, {_id: 'c1', name: 'Baby'}, {_id: 'r1', form: 'first', contact: {_id: 'c1'},\n"
+        "  fields: {registration_1: {p_age_months: '1', vita_last: 'lt_1m'}, dd: {pre_final_dx_young: '1'}}});\n"
+        "process.stdout.write(JSON.stringify(content.contact));\n",
+        encoding="utf-8",
+    )
+    out = subprocess.run(["node", "run.js"], cwd=js, capture_output=True, text=True, check=True).stdout
+    contact = __import__("json").loads(out.strip().splitlines()[-1])
+    expected = {"_id": "c1", "name": "Baby", "p_age_months": "1", "vita_last": "lt_1m", "pre_final_dx_young": "1"}
+    assert contact == expected

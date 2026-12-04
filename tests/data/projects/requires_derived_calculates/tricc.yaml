@@ -17,3 +17,8 @@ interventions:
       - activities/results.activity.yaml
     requires:
       - first
+    # started from the first form (CHT: a task whose content carries the values it requires)
+    start:
+      "on": follow_up
+      intervention: first
+      due: 0 d
