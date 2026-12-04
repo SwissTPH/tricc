@@ -1,0 +1,37 @@
+name: npm-packages
+
+# A pull request that changes a file packed into @tricc/lang, @tricc/test-data or a
+# @tricc/capabilities-* package must raise that package's version (publish-capabilities.yml
+# skips a version already on npm, so an unbumped change would never be published).
+on:
+  pull_request:
+    paths:
+      - "capabilities/**"
+      - "tricc_oo/lang/**"
+      - "tests/package.json"
+      - "tests/README.md"
+      - "tests/CHANGELOG.md"
+      - "tests/data/projects/calculate_functions/**"
+      - "tests/data/projects/capabilities/**"
+      - "tests/data/retrieval_cql_vectors.json"
+      - "tests/data/decision_tables/**"
+      - "tests/text/fixtures/**"
+      - "scripts/check-npm-packages.mjs"
+      - ".github/workflows/npm-packages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Packed files changed only with a version bump
+        run: node scripts/check-npm-packages.mjs ${{ github.base_ref && format('--base origin/{0}', github.base_ref) || '' }}

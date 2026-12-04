@@ -26,8 +26,9 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 logger = logging.getLogger("default")
 
-#: the JSON Schema shipped with the package (a copy of ``capabilities/statement.schema.json``)
-SCHEMA_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "capabilities", "statement.schema.json")
+#: the JSON Schema, part of the lang package ``tricc_oo/lang/`` (``@tricc/lang``);
+#: ``capabilities/statement.schema.json`` is a copy for the statements' ``$schema``
+SCHEMA_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "lang", "statement.schema.json")
 
 #: statement fields that a child adds to or removes from its parent
 SET_FIELDS = ("contexts", "functions", "retrieval_contexts", "populate_contexts", "data_types", "features")

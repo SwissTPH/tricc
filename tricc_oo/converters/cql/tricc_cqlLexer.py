@@ -1,5 +1,5 @@
 # flake8: noqa
-# tricc-lang 1.0.0 (tricc_oo/lang/VERSION)
+# tricc-lang 1.1.0 (tricc_oo/lang/VERSION)
 # Generated from tricc_cql.g4 by ANTLR 4.13.2
 from antlr4 import *
 from io import StringIO

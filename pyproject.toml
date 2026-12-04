@@ -52,7 +52,10 @@ exclude = ["locales"]
 "tricc_oo.data.anthro" = ["*.json"]
 "tricc_oo.converters.cql" = ["*.json"]
 "tricc_oo.lang" = ["**/*"]
-"tricc_oo.data.capabilities" = ["*.json"]
+
+# the npm manifest of @tricc/lang stays out of the wheel
+[tool.setuptools.exclude-package-data]
+"tricc_oo.lang" = ["package.json"]
 
 [project.scripts]
 tricc = "tricc_oo.cli:main"

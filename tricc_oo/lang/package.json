@@ -1,0 +1,40 @@
+{
+  "name": "@tricc/lang",
+  "version": "1.1.0",
+  "description": "TRICC expression languages: CQL and FEEL grammars (TRICC profile), the function catalogue, meaning rules, error messages, FEEL cell vectors and the capability statement JSON Schema.",
+  "license": "MPL-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SwissTPH/tricc.git",
+    "directory": "tricc_oo/lang"
+  },
+  "homepage": "https://github.com/SwissTPH/tricc/tree/develop/tricc_oo/lang#readme",
+  "exports": {
+    "./package.json": "./package.json",
+    "./*": "./*"
+  },
+  "files": [
+    "VERSION",
+    "CHANGELOG.md",
+    "README.md",
+    "errors.json",
+    "functions.json",
+    "meaning.json",
+    "statement.schema.json",
+    "cql/README.md",
+    "cql/*.g4",
+    "feel/README.md",
+    "feel/*.g4",
+    "feel/cells.json"
+  ],
+  "keywords": [
+    "tricc",
+    "cql",
+    "feel",
+    "antlr",
+    "grammar"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

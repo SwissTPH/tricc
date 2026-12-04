@@ -2,7 +2,7 @@
 
 One npm package per output strategy (feature/20261125-output-capabilities.md), each with its
 own version, `CHANGELOG.md` and `statement.json`, checked by `statement.schema.json` (a copy
-ships with tricc_oo in `tricc_oo/data/capabilities/`).
+is part of `@tricc/lang`, in `tricc_oo/lang/`, which tricc_oo reads).
 
 | Package                            | Strategy               | Extends                       |
 | ---------------------------------- | ---------------------- | ----------------------------- |
@@ -31,6 +31,8 @@ version (and its `CHANGELOG.md`) on any change to its statement.
 
 Publishing: `.github/workflows/publish-capabilities.yml` publishes every package whose version is
 not on npmjs yet, parents first, on a push to `develop` that touches `capabilities/` (or by hand,
-with a dry-run option). It uses npm trusted publishing: no token, provenance added by npm. A new
+with a dry-run option). The same workflow publishes `@tricc/lang` (`tricc_oo/lang/`) and
+`@tricc/test-data` (`tests/package.json`). On a pull request, `.github/workflows/npm-packages.yml`
+(`scripts/check-npm-packages.mjs`) fails when a packed file changes without a version bump. It uses npm trusted publishing: no token, provenance added by npm. A new
 package needs a first manual `npm publish --access public` by a `tricc` org member, then
 `npm trust github <name> --repo SwissTPH/tricc --file publish-capabilities.yml --allow-publish`.

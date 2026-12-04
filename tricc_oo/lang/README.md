@@ -1,7 +1,11 @@
 # tricc-lang: TRICC's expression languages
 
-One folder, one version (`VERSION`), shared by tricc_oo (Python) and tricc-frontend
-(TypeScript, pinned copy with a lock file). Spec: `feature/20261125-expression-languages.md`.
+One folder, one version (`VERSION`), shared by tricc_oo (Python, reads this folder) and
+tricc-frontend (TypeScript, installs the npm package `@tricc/lang` at an exact version).
+Spec: `feature/20261125-expression-languages.md`.
+
+Licence: MPL-2.0. The upstream grammars keep their Apache-2.0 notices (`cql/README.md`,
+`feel/README.md`).
 
 | Path            | What                                                              |
 | --------------- | ----------------------------------------------------------------- |
@@ -10,3 +14,13 @@ One folder, one version (`VERSION`), shared by tricc_oo (Python) and tricc-front
 | `functions.json`| the function catalogue                                            |
 | `meaning.json`  | meaning rules (a test vector both sides run)                      |
 | `errors.json`   | messages for constructs outside the profile                       |
+| `statement.schema.json` | JSON Schema of the output capability statements (`@tricc/capabilities-*`) |
+
+## npm
+
+`package.json` makes the folder the package `@tricc/lang` (published by
+`.github/workflows/publish-capabilities.yml` from `develop`). Every file is reachable by its
+path, e.g. `@tricc/lang/functions.json`, `@tricc/lang/feel/cells.json`,
+`@tricc/lang/cql/tricc_cql.g4`. Bump `VERSION`, `package.json` and `CHANGELOG.md` together on any
+change to a published file; CI fails a pull request that changes the package without a bump
+(`scripts/check-npm-packages.mjs`).
