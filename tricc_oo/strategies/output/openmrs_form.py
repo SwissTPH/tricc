@@ -199,15 +199,21 @@ class OpenMRSStrategy(BaseOutPutStrategy):
         self.export(self.project.start_pages, version=version)
 
     def map_tricc_type_to_rendering(self, node):
+        """O3 form-engine rendering of a question.
+
+        Selects are ``radio`` / ``checkbox``, not ``select`` (dropdown) / ``multiCheckbox``:
+        the O3 form engine (3.8.0) freezes when a calculated field reads a dropdown
+        (fix/20261204-openmrs-dropdown-freeze.md).
+        """
         mapping = {
             'text': 'text',
             'integer': 'number',
             'decimal': 'number',
             'date': 'date',
             'datetime': 'datetime',
-            'select_one': 'select',
-            'select_multiple': 'multiCheckbox',
-            'select_yesno': 'select',
+            'select_one': 'radio',
+            'select_multiple': 'checkbox',
+            'select_yesno': 'radio',
             'not_available': 'checkbox',
             'note': 'markdown'
         }

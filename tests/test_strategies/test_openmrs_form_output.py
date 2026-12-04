@@ -98,3 +98,15 @@ def test_every_quoted_select_value_is_a_concept(edge_labels):
     text = json.dumps(form)
     for literal in re.findall(r"(?:includes\(|=== )'([^']*)'", text):
         assert re.fullmatch(UUID, literal) or re.fullmatch(r"\d{12}", literal), literal
+
+
+# --- #144: dropdown / multi-select + a calculation reading it freezes the O3 form engine --------
+
+def test_selects_render_as_radio_and_checkbox(edge_labels):
+    form, _ = edge_labels
+    questions = by_id(form)
+    renderings = {q["questionOptions"].get("rendering") for q in all_questions(form)}
+    assert questions["fever"]["questionOptions"]["rendering"] == "radio"  # select_yesno
+    assert questions["cough"]["questionOptions"]["rendering"] == "radio"  # select_one
+    assert questions["signs"]["questionOptions"]["rendering"] == "checkbox"  # select_multiple
+    assert not renderings & {"select", "multiCheckbox"}
