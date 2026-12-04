@@ -1,3 +1,4 @@
+import csv
 import logging
 import os
 import json
@@ -23,6 +24,7 @@ from tricc_oo.models.tricc import (
     TriccNodeInputModel,
     TriccNodeBaseModel,
     TriccNodeSelect,
+    TriccNodeSelectOne,
     TriccNodeDisplayModel,
 )
 
@@ -37,6 +39,23 @@ UUID_NAMESPACE = uuid.UUID('12345678-1234-5678-9abc-def012345678')
 # CIEL answer concepts for yes / no
 CIEL_YES = "1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 CIEL_NO = "1066AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+# OpenMRS concept datatype of an obs question, by its form-engine rendering
+DATATYPE_BY_RENDERING = {
+    "number": "Numeric",
+    "text": "Text",
+    "textarea": "Text",
+    "date": "Date",
+    "datetime": "Datetime",
+    "radio": "Coded",
+    "checkbox": "Coded",
+    "select": "Coded",
+    "multiCheckbox": "Coded",
+}
+# columns of the Initializer concepts CSV (openmrs-module-initializer, domain "concepts")
+CONCEPT_COLUMNS = [
+    "Uuid", "Void/Retire", "Fully specified name:en", "Short name:en", "Description:en",
+    "Data class", "Data type", "Answers", "Allow decimals",
+]
 
 
 @register_output_strategy("OpenMRSStrategy")
@@ -54,7 +73,8 @@ class OpenMRSStrategy(BaseOutPutStrategy):
             "uuid": str(uuid.uuid5(UUID_NAMESPACE, form_id)),
             "encounterType": str(uuid.uuid5(UUID_NAMESPACE, f"{form_id}_encounter_type")),
             "processor": "EncounterFormProcessor",
-            "published": False,
+            # the O3 patient chart lists published forms only (fix/20261204-openmrs-metadata.md)
+            "published": True,
             "retired": False,
             "version": "1.0",
             "availableIntents": [
@@ -73,9 +93,11 @@ class OpenMRSStrategy(BaseOutPutStrategy):
         self.current_segment = None
         self.current_activity = None
         self.concept_map = {}
+        # concepts the form uses, written for the Initializer (fix/20261204-openmrs-metadata.md)
+        self.answer_concepts = {}  # uuid -> row, answers first so the questions can list them
+        self.question_concepts = {}  # uuid -> row
         self.calculated_fields = []  # Store calculated fields to add to first section of each page
         self.calculated_fields_added = set()  # Track which pages have had calculated fields added
-        self.inject_version()
 
     def get_export_name(self, r):
         if isinstance(r, TriccNodeSelectOption):
@@ -101,6 +123,42 @@ class OpenMRSStrategy(BaseOutPutStrategy):
         elif option_name == 'false':
             return TriccStatic(False)
         return self.concept_map.get(option_name, option_name)
+
+    def answer_concept(self, option_name):
+        """Concept UUID of an answer: the value the O3 form engine stores when it is chosen.
+
+        ``true`` / ``false`` (yes/no) are the CIEL answers; other options have their uuid5 concept.
+        """
+        concept_val = self.get_option_value(option_name)
+        if concept_val == TriccStatic(False):
+            return CIEL_NO
+        if concept_val == TriccStatic(True):
+            return CIEL_YES
+        return concept_val
+
+    def select_answer_literal(self, select, value, value_expr):
+        """Quoted answer concept for ``value`` compared with the select ``select``.
+
+        Conditions refer to an option by its name (``TriccStatic('no')`` or the option node); the
+        field's value is the answer concept UUID, so that is what the expression must compare with.
+        Anything that is not an option name is returned as written (``value_expr``).
+        """
+        if isinstance(value, TriccNodeSelectOption):
+            name = value.name
+        elif isinstance(value, TriccStatic) and isinstance(value.value, str):
+            name = value.value
+        else:
+            return value_expr
+        options = getattr(select, 'options', None) or {}
+        option = next((o for o in options.values() if o.name == name), None)
+        if option is None and options:
+            logger.warning(f"OpenMRS: {name!r} is not an option of {get_export_name(select)}")
+        return f"'{self.answer_concept(option.name if option else name)}'"
+
+    @staticmethod
+    def _select_of(original_references):
+        select = original_references[0] if original_references else None
+        return select if isinstance(select, TriccNodeSelect) else None
 
     def get_tricc_operation_expression(self, operation):
         # Similar to HTML, but for JSON, perhaps convert to string expressions
@@ -141,6 +199,7 @@ class OpenMRSStrategy(BaseOutPutStrategy):
     def execute(self):
         version = datetime.datetime.now().strftime("%Y%m%d%H%M")
         logger.info(f"build version: {version}")
+        self.inject_version(version)
         if "main" in self.project.start_pages:
             self.process_base(self.project.start_pages, pages=self.project.pages, version=version)
         else:
@@ -162,15 +221,21 @@ class OpenMRSStrategy(BaseOutPutStrategy):
         self.export(self.project.start_pages, version=version)
 
     def map_tricc_type_to_rendering(self, node):
+        """O3 form-engine rendering of a question.
+
+        Selects are ``radio`` / ``checkbox``, not ``select`` (dropdown) / ``multiCheckbox``:
+        the O3 form engine (3.8.0) freezes when a calculated field reads a dropdown
+        (fix/20261204-openmrs-dropdown-freeze.md).
+        """
         mapping = {
             'text': 'text',
             'integer': 'number',
             'decimal': 'number',
             'date': 'date',
             'datetime': 'datetime',
-            'select_one': 'select',
-            'select_multiple': 'multiCheckbox',
-            'select_yesno': 'select',
+            'select_one': 'radio',
+            'select_multiple': 'checkbox',
+            'select_yesno': 'radio',
             'not_available': 'checkbox',
             'note': 'markdown'
         }
@@ -228,6 +293,9 @@ class OpenMRSStrategy(BaseOutPutStrategy):
                 "id": self.get_export_name(node),
                 "uuid": self.generate_id(self.get_export_name(node))
             }
+            if node.tricc_type == 'integer':
+                # the concept does not allow decimals: refuse them when entered, not on save
+                question['questionOptions']["disallowDecimals"] = True
             if node.image:
                 question['questionOptions']["imageUrl"] = node.image
             if node.hint:
@@ -240,17 +308,10 @@ class OpenMRSStrategy(BaseOutPutStrategy):
                     answers = []
                     for opt in node.options.values():
                         display = getattr(opt, 'label', opt.name)
-                        # All options now use UUIDs
-                        concept_val = self.get_option_value(opt.name)
-                        if concept_val == TriccStatic(False):
-                            concept_val = CIEL_NO
-                            # labelFalse = display
-                        if concept_val == TriccStatic(True):
-                            concept_val = CIEL_YES
-                            # labelTrue = display
+                        # All options use UUIDs: the same value the conditions compare with
                         answers.append({
                             "label": display,
-                            "concept": concept_val,
+                            "concept": self.answer_concept(opt.name),
                             })
                     question["questionOptions"]["answers"] = answers
                 else:
@@ -273,6 +334,8 @@ class OpenMRSStrategy(BaseOutPutStrategy):
                     question["hide"] = {
                         "hideWhenExpression": f"{relevance_str}"
                     }
+            if question["type"] == "obs":
+                self.add_concepts(node, question)
             return question
         elif issubclass(node.__class__, TriccNodeDisplayCalculateBase):
             expression = getattr(node, 'expression', None)
@@ -294,6 +357,69 @@ class OpenMRSStrategy(BaseOutPutStrategy):
                 self.calculated_fields.append(question)
                 return None  # Don't return the question, it will be added to first section
         return None
+
+    def add_concepts(self, node, question):
+        """Record the concepts an obs question needs: its own and its generated answers."""
+        options = question["questionOptions"]
+        datatype = DATATYPE_BY_RENDERING.get(options["rendering"])
+        if datatype is None:
+            return
+        answer_uuids = []
+        for opt in getattr(node, 'options', {}).values() if datatype == "Coded" else []:
+            concept = self.answer_concept(opt.name)
+            answer_uuids.append(concept)
+            if concept in (CIEL_YES, CIEL_NO) or concept in self.answer_concepts:
+                continue
+            self.answer_concepts[concept] = {
+                "Uuid": concept,
+                "Fully specified name:en": f"TRICC answer {opt.name}",
+                "Short name:en": self.clean_label(opt),
+                "Data class": "Misc",
+                "Data type": "N/A",
+            }
+        concept = options["concept"]
+        if concept in self.answer_concepts or concept in self.question_concepts:
+            logger.warning(f"OpenMRS: concept {concept} of {question['id']} is already used, not redefined")
+            return
+        self.question_concepts[concept] = {
+            "Uuid": concept,
+            "Fully specified name:en": f"TRICC {question['id']}",
+            "Short name:en": question["label"],
+            "Description:en": question["label"],
+            "Data class": "Question",
+            "Data type": datatype,
+            "Answers": ";".join(answer_uuids),
+            "Allow decimals": ("Yes" if node.tricc_type == 'decimal' else "No") if datatype == "Numeric" else "",
+        }
+
+    def export_metadata(self, form_id):
+        """Write ``configuration/`` for the OpenMRS Initializer module next to the form.
+
+        - ``ampathforms/<form_id>.json``: the form (Initializer creates the form and its
+          ``JSON schema`` resource);
+        - ``encountertypes/<form_id>.csv``: the encounter type, named as the form's ``encounter``;
+        - ``concepts/<form_id>.csv``: one concept per obs question (datatype from the rendering,
+          answers, ``Allow decimals`` for decimals) and the generated answer concepts; CIEL yes/no
+          are expected on the server.
+
+        Copy the folder into the server's ``configuration`` directory and restart OpenMRS.
+        """
+        config = os.path.join(self.output_path, "configuration")
+        for domain in ("ampathforms", "encountertypes", "concepts"):
+            os.makedirs(os.path.join(config, domain), exist_ok=True)
+        with open(os.path.join(config, "ampathforms", f"{form_id}.json"), 'w', encoding="utf-8") as f:
+            json.dump(self.form_data, f, indent=2)
+        with open(os.path.join(config, "encountertypes", f"{form_id}.csv"), 'w', encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["Uuid", "Void/Retire", "Name", "Description"])
+            writer.writerow([
+                self.form_data["encounterType"], "", self.form_data["encounter"], f"TRICC form {self.form_data['name']}"
+            ])
+        with open(os.path.join(config, "concepts", f"{form_id}.csv"), 'w', encoding="utf-8", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=CONCEPT_COLUMNS, restval="")
+            writer.writeheader()
+            writer.writerows(list(self.answer_concepts.values()) + list(self.question_concepts.values()))
+        logger.info(f"Exported OpenMRS Initializer metadata to {config}")
 
     def generate_calculate(self, node, processed_nodes, **kwargs):
         return generate_calculate(node, processed_nodes, **kwargs)
@@ -417,6 +543,7 @@ class OpenMRSStrategy(BaseOutPutStrategy):
         with open(newpath, 'w') as f:
             json.dump(self.form_data, f, indent=2)
         logger.info(f"Exported OpenMRS form to {newpath}")
+        self.export_metadata(form_id)
 
     def get_tricc_operation_operand(self, r):
         if isinstance(r, TriccOperation):
@@ -465,6 +592,10 @@ class OpenMRSStrategy(BaseOutPutStrategy):
             return f"{self._boolean(ref_expressions, '===', CIEL_YES, 'true')}"
         elif ref_expressions[1] == TriccStatic(False) or ref_expressions[1] is False or ref_expressions[1] == 'false':
             return f"{self._boolean(ref_expressions, '===', CIEL_NO, 'false')}"
+        select = self._select_of(original_references)
+        if select is not None:
+            return f"{ref_expressions[0]} === " + self.select_answer_literal(
+                select, original_references[1], ref_expressions[1])
         return f"{ref_expressions[0]} === {ref_expressions[1]}"
 
     def tricc_operation_not_equal(self, ref_expressions, original_references=None):
@@ -472,6 +603,10 @@ class OpenMRSStrategy(BaseOutPutStrategy):
             return f"!{self._boolean(ref_expressions, '===', CIEL_YES, 'true')}"
         elif ref_expressions[1] == TriccStatic(False) or ref_expressions[1] is False or ref_expressions[1] == 'false':
             return f"!{self._boolean(ref_expressions, '===', CIEL_NO, 'false')}"
+        select = self._select_of(original_references)
+        if select is not None:
+            return f"{ref_expressions[0]} !== " + self.select_answer_literal(
+                select, original_references[1], ref_expressions[1])
         return f"{ref_expressions[0]} !== {ref_expressions[1]}"
 
     def tricc_operation_and(self, ref_expressions, original_references=None):
@@ -515,11 +650,23 @@ class OpenMRSStrategy(BaseOutPutStrategy):
         return f"{ref_expressions[0]} <= {ref_expressions[1]}"
 
     def tricc_operation_selected(self, ref_expressions, original_references=None):
-        # For choice questions, returns true if the second reference (value) is included in the first (field)
-        return f"({ref_expressions[0]}.includes({ref_expressions[1]}))"
+        """True when the answer (second reference) is chosen in the select (first reference).
+
+        The engine stores the answer concept UUID: a string for select_one, a list for
+        select_multiple, ``undefined`` / ``null`` while nothing is chosen. ``===`` and
+        ``(x ?? []).includes`` do not throw on an empty field.
+        """
+        select = self._select_of(original_references)
+        field = ref_expressions[0]
+        value = ref_expressions[1]
+        if select is not None:
+            value = self.select_answer_literal(select, original_references[1], value)
+            if isinstance(select, TriccNodeSelectOne):
+                return f"({field} === {value})"
+        return f"(({field} ?? []).includes({value}))"
 
     def tricc_operation_count(self, ref_expressions, original_references=None):
-        return f"{ref_expressions[0]}.length"
+        return f"({ref_expressions[0]} ?? []).length"
 
     def tricc_operation_multiplied(self, ref_expressions, original_references=None):
         return "*".join(ref_expressions)
@@ -731,8 +878,13 @@ class OpenMRSStrategy(BaseOutPutStrategy):
             self.form_data["pages"].append(page)
             logger.debug("Created calculation page")
 
-    def inject_version(self):
-        # Add hidden version field using version() function
+    def inject_version(self, version):
+        """Store the build version on the form and in a hidden ``version`` field.
+
+        The O3 form engine has no ``version()`` function, so the version is written as a
+        string literal at build time (as XLSForm writes it in ``settings``).
+        """
+        self.form_data["version"] = version
         question = {
             "id": "version",
             "type": "control",
@@ -742,9 +894,9 @@ class OpenMRSStrategy(BaseOutPutStrategy):
             },
             "questionOptions": {
                 "calculate": {
-                    "calculateExpression": "version()"
+                    "calculateExpression": f"'{version}'"
                 }
             }
         }
         # Collect calculated fields to add to first section of each page
-        self.calculated_fields.append(question)
+        self.calculated_fields.insert(0, question)
