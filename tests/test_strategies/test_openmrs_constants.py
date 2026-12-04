@@ -59,7 +59,8 @@ def test_build_openmrs_yes_no(fixture):
             check=True,
             capture_output=True,
         )
-        forms = glob.glob(os.path.join(out, "**", "*.json"), recursive=True)
+        # the form; configuration/ampathforms holds a copy for Initializer (#146)
+        forms = glob.glob(os.path.join(out, "*.json"))
         assert len(forms) == 1
         with open(forms[0], encoding="utf-8") as file:
             text = file.read()

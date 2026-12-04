@@ -1,3 +1,4 @@
+import csv
 import logging
 import os
 import json
@@ -38,6 +39,23 @@ UUID_NAMESPACE = uuid.UUID('12345678-1234-5678-9abc-def012345678')
 # CIEL answer concepts for yes / no
 CIEL_YES = "1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 CIEL_NO = "1066AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+# OpenMRS concept datatype of an obs question, by its form-engine rendering
+DATATYPE_BY_RENDERING = {
+    "number": "Numeric",
+    "text": "Text",
+    "textarea": "Text",
+    "date": "Date",
+    "datetime": "Datetime",
+    "radio": "Coded",
+    "checkbox": "Coded",
+    "select": "Coded",
+    "multiCheckbox": "Coded",
+}
+# columns of the Initializer concepts CSV (openmrs-module-initializer, domain "concepts")
+CONCEPT_COLUMNS = [
+    "Uuid", "Void/Retire", "Fully specified name:en", "Short name:en", "Description:en",
+    "Data class", "Data type", "Answers", "Allow decimals",
+]
 
 
 @register_output_strategy("OpenMRSStrategy")
@@ -55,7 +73,8 @@ class OpenMRSStrategy(BaseOutPutStrategy):
             "uuid": str(uuid.uuid5(UUID_NAMESPACE, form_id)),
             "encounterType": str(uuid.uuid5(UUID_NAMESPACE, f"{form_id}_encounter_type")),
             "processor": "EncounterFormProcessor",
-            "published": False,
+            # the O3 patient chart lists published forms only (fix/20261204-openmrs-metadata.md)
+            "published": True,
             "retired": False,
             "version": "1.0",
             "availableIntents": [
@@ -74,6 +93,9 @@ class OpenMRSStrategy(BaseOutPutStrategy):
         self.current_segment = None
         self.current_activity = None
         self.concept_map = {}
+        # concepts the form uses, written for the Initializer (fix/20261204-openmrs-metadata.md)
+        self.answer_concepts = {}  # uuid -> row, answers first so the questions can list them
+        self.question_concepts = {}  # uuid -> row
         self.calculated_fields = []  # Store calculated fields to add to first section of each page
         self.calculated_fields_added = set()  # Track which pages have had calculated fields added
 
@@ -271,6 +293,9 @@ class OpenMRSStrategy(BaseOutPutStrategy):
                 "id": self.get_export_name(node),
                 "uuid": self.generate_id(self.get_export_name(node))
             }
+            if node.tricc_type == 'integer':
+                # the concept does not allow decimals: refuse them when entered, not on save
+                question['questionOptions']["disallowDecimals"] = True
             if node.image:
                 question['questionOptions']["imageUrl"] = node.image
             if node.hint:
@@ -309,6 +334,8 @@ class OpenMRSStrategy(BaseOutPutStrategy):
                     question["hide"] = {
                         "hideWhenExpression": f"{relevance_str}"
                     }
+            if question["type"] == "obs":
+                self.add_concepts(node, question)
             return question
         elif issubclass(node.__class__, TriccNodeDisplayCalculateBase):
             expression = getattr(node, 'expression', None)
@@ -330,6 +357,69 @@ class OpenMRSStrategy(BaseOutPutStrategy):
                 self.calculated_fields.append(question)
                 return None  # Don't return the question, it will be added to first section
         return None
+
+    def add_concepts(self, node, question):
+        """Record the concepts an obs question needs: its own and its generated answers."""
+        options = question["questionOptions"]
+        datatype = DATATYPE_BY_RENDERING.get(options["rendering"])
+        if datatype is None:
+            return
+        answer_uuids = []
+        for opt in getattr(node, 'options', {}).values() if datatype == "Coded" else []:
+            concept = self.answer_concept(opt.name)
+            answer_uuids.append(concept)
+            if concept in (CIEL_YES, CIEL_NO) or concept in self.answer_concepts:
+                continue
+            self.answer_concepts[concept] = {
+                "Uuid": concept,
+                "Fully specified name:en": f"TRICC answer {opt.name}",
+                "Short name:en": self.clean_label(opt),
+                "Data class": "Misc",
+                "Data type": "N/A",
+            }
+        concept = options["concept"]
+        if concept in self.answer_concepts or concept in self.question_concepts:
+            logger.warning(f"OpenMRS: concept {concept} of {question['id']} is already used, not redefined")
+            return
+        self.question_concepts[concept] = {
+            "Uuid": concept,
+            "Fully specified name:en": f"TRICC {question['id']}",
+            "Short name:en": question["label"],
+            "Description:en": question["label"],
+            "Data class": "Question",
+            "Data type": datatype,
+            "Answers": ";".join(answer_uuids),
+            "Allow decimals": ("Yes" if node.tricc_type == 'decimal' else "No") if datatype == "Numeric" else "",
+        }
+
+    def export_metadata(self, form_id):
+        """Write ``configuration/`` for the OpenMRS Initializer module next to the form.
+
+        - ``ampathforms/<form_id>.json``: the form (Initializer creates the form and its
+          ``JSON schema`` resource);
+        - ``encountertypes/<form_id>.csv``: the encounter type, named as the form's ``encounter``;
+        - ``concepts/<form_id>.csv``: one concept per obs question (datatype from the rendering,
+          answers, ``Allow decimals`` for decimals) and the generated answer concepts; CIEL yes/no
+          are expected on the server.
+
+        Copy the folder into the server's ``configuration`` directory and restart OpenMRS.
+        """
+        config = os.path.join(self.output_path, "configuration")
+        for domain in ("ampathforms", "encountertypes", "concepts"):
+            os.makedirs(os.path.join(config, domain), exist_ok=True)
+        with open(os.path.join(config, "ampathforms", f"{form_id}.json"), 'w', encoding="utf-8") as f:
+            json.dump(self.form_data, f, indent=2)
+        with open(os.path.join(config, "encountertypes", f"{form_id}.csv"), 'w', encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["Uuid", "Void/Retire", "Name", "Description"])
+            writer.writerow([
+                self.form_data["encounterType"], "", self.form_data["encounter"], f"TRICC form {self.form_data['name']}"
+            ])
+        with open(os.path.join(config, "concepts", f"{form_id}.csv"), 'w', encoding="utf-8", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=CONCEPT_COLUMNS, restval="")
+            writer.writeheader()
+            writer.writerows(list(self.answer_concepts.values()) + list(self.question_concepts.values()))
+        logger.info(f"Exported OpenMRS Initializer metadata to {config}")
 
     def generate_calculate(self, node, processed_nodes, **kwargs):
         return generate_calculate(node, processed_nodes, **kwargs)
@@ -453,6 +543,7 @@ class OpenMRSStrategy(BaseOutPutStrategy):
         with open(newpath, 'w') as f:
             json.dump(self.form_data, f, indent=2)
         logger.info(f"Exported OpenMRS form to {newpath}")
+        self.export_metadata(form_id)
 
     def get_tricc_operation_operand(self, r):
         if isinstance(r, TriccOperation):

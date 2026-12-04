@@ -31,7 +31,10 @@ Support inputs from HF
 
 ### OpenMRSStrategy
 
-(under development)
+(under development) O3 form-engine JSON (`<form_id>.json`) plus `configuration/` for the OpenMRS
+Initializer module: the form (`ampathforms/`), its encounter type (`encountertypes/`) and its
+concepts (`concepts/`). Copy `configuration/` into the server's configuration directory and
+restart OpenMRS to deploy the form.
 
 ### FhirStrategy
 

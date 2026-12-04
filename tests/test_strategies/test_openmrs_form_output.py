@@ -110,3 +110,74 @@ def test_selects_render_as_radio_and_checkbox(edge_labels):
     assert questions["cough"]["questionOptions"]["rendering"] == "radio"  # select_one
     assert questions["signs"]["questionOptions"]["rendering"] == "checkbox"  # select_multiple
     assert not renderings & {"select", "multiCheckbox"}
+
+
+# --- #146: the metadata the form needs, as an OpenMRS Initializer configuration -----------------
+
+def read_csv(path):
+    import csv
+
+    with open(path, encoding="utf-8", newline="") as file:
+        return list(csv.DictReader(file))
+
+
+def test_initializer_configuration_is_written(edge_labels):
+    form, out = edge_labels
+    config = os.path.join(out, "configuration")
+    # the form itself, for the Initializer ampathforms domain, same content as the top-level form
+    with open(os.path.join(config, "ampathforms", "my_project.json"), encoding="utf-8") as file:
+        assert json.load(file) == form
+    types = read_csv(os.path.join(config, "encountertypes", "my_project.csv"))
+    # the ampathforms loader finds the encounter type by the form's "encounter" name
+    assert [(t["Uuid"], t["Name"]) for t in types] == [(form["encounterType"], form["encounter"])]
+
+
+def test_initializer_concepts(edge_labels):
+    form, out = edge_labels
+    rows = read_csv(os.path.join(out, "configuration", "concepts", "my_project.csv"))
+    concepts = {row["Uuid"]: row for row in rows}
+    questions = by_id(form)
+    obs = [q for q in all_questions(form) if q.get("type") == "obs" and q["questionOptions"].get("concept")]
+    # every concept an obs question uses is defined, with a datatype that fits its rendering
+    for question in obs:
+        row = concepts[question["questionOptions"]["concept"]]
+        assert row["Data class"] == "Question"
+        rendering = question["questionOptions"]["rendering"]
+        expected = {"number": "Numeric", "radio": "Coded", "checkbox": "Coded"}[rendering]
+        assert row["Data type"] == expected, question["id"]
+        if expected == "Coded":
+            answers_ = [a["concept"] for a in question["questionOptions"]["answers"]]
+            assert row["Answers"].split(";") == answers_
+    # integer fields do not allow decimals (TRICC writes integer and decimal as rendering number)
+    assert concepts[questions["weight"]["questionOptions"]["concept"]]["Allow decimals"] == "No"
+    # generated answer concepts are defined before the questions that list them; CIEL ones are not
+    order = [row["Uuid"] for row in rows]
+    for answer in questions["cough"]["questionOptions"]["answers"] + questions["signs"]["questionOptions"]["answers"]:
+        assert concepts[answer["concept"]]["Data type"] == "N/A"
+        assert order.index(answer["concept"]) < order.index(questions["cough"]["questionOptions"]["concept"])
+    assert "1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" not in concepts
+    # fully specified names are unique (OpenMRS refuses duplicates)
+    names = [row["Fully specified name:en"] for row in rows]
+    assert len(names) == len(set(names))
+
+
+def test_decimal_concept_allows_decimals():
+    # as_group_page_wins.yaml: m_temp is a decimal
+    with tempfile.TemporaryDirectory() as out:
+        form = build("as_group_page_wins.yaml", out)
+        rows = read_csv(glob.glob(os.path.join(out, "configuration", "concepts", "*.csv"))[0])
+    concept = by_id(form)["m_temp"]["questionOptions"]["concept"]
+    row = {row["Uuid"]: row for row in rows}[concept]
+    assert (row["Data type"], row["Allow decimals"]) == ("Numeric", "Yes")
+
+
+def test_form_is_published(edge_labels):
+    # O3 lists only published forms in the patient chart's Clinical forms
+    form, _ = edge_labels
+    assert form["published"] is True and form["retired"] is False
+
+
+def test_integer_fields_disallow_decimals(edge_labels):
+    # the concept has allowDecimal false: the server refuses 38.5 on save, the engine checks it on entry
+    form, _ = edge_labels
+    assert by_id(form)["weight"]["questionOptions"]["disallowDecimals"] is True
