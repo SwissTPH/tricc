@@ -1,0 +1,16 @@
+id: registration
+name: registration
+title: Registration
+process: main
+nodes:
+  - {id: r-s, type: start}
+  - {id: r-age, type: integer, name: p_age_months, label: "Age (months)"}
+  - {id: r-weeks, type: integer, name: p_age_weeks, label: "Age (weeks)"}
+  # computed, not persisted (no concept type); the second reads the first
+  - {id: r-m, type: calculate, name: age_in_months, label: "Age in months", calculate: 'coalesce("p_age_months", "p_age_weeks" / 4.3)'}
+  - {id: r-d, type: calculate, name: age_in_days, label: "Age in days", calculate: '"age_in_months" * 30'}
+  - {id: r-e, type: end, name: end_registration}
+edges:
+  - {id: e1, source: r-s, target: r-age}
+  - {id: e2, source: r-age, target: r-weeks}
+  - {id: e3, source: r-weeks, target: r-e}

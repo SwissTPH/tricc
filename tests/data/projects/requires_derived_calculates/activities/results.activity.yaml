@@ -1,0 +1,16 @@
+id: results
+name: results
+title: Test results
+process: main
+nodes:
+  - {id: t-s, type: start}
+  - {id: t-rr, type: integer, name: rr, label: "Respiratory rate"}
+  - {id: t-r, type: rhombus, label: "Fast breathing (young)?", reference: '"rr" >= 60 and "age_in_days" < 60'}
+  - {id: t-n, type: note, name: fast_breathing, label: "Fast breathing"}
+  - {id: t-e, type: end, name: end_results}
+edges:
+  - {id: e1, source: t-s, target: t-rr}
+  - {id: e2, source: t-rr, target: t-r}
+  - {id: e3, source: t-r, target: t-n, value: "Yes"}
+  - {id: e4, source: t-r, target: t-e, value: "No"}
+  - {id: e5, source: t-n, target: t-e}
