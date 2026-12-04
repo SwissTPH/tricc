@@ -82,6 +82,8 @@ from tricc_oo.models.tricc import (
     TriccNodeText,
     TriccNodeGoTo,
     TriccNodeBlock,
+    TriccNodeLinkIn,
+    TriccNodeLinkOut,
 )
 from tricc_oo.models.base import TriccGroup, TriccNodeType
 
@@ -97,6 +99,8 @@ from tricc_oo.models.calculate import (
     TriccNodeProposedDiagnosis,
     TriccNodeDiagnosis,
     TriccRhombusMixIn,
+    TriccNodeWait,
+    TriccNodeBridge,
 )
 
 logger = logging.getLogger("default")
@@ -215,7 +219,9 @@ CALL_TYPES = ("block", "goto")
 TYPE_ALIASES = {"snippet_start": "block_start", "snippet": "block"}
 
 # Nodes whose label is not display text (it is the parse context of their expression).
-NO_CONCEPT_TEXT_TYPES = {"calculate", "rhombus"}
+NO_CONCEPT_TEXT_TYPES = {
+    "calculate", "rhombus", "wait", "bridge", "link_in", "link_out", "create_task", "continue_with",
+}
 TEXT_FIELD_USES = {"label": "display", "hint": "hint", "help": "help"}
 
 
@@ -406,7 +412,45 @@ NODE_TYPE_MAP: Dict[str, Dict[str, Any]] = {
         "attrs": ["label", "name", "severity", "reference", "save", "repeat", "priority"],
         "tricc_type": TriccNodeType.diagnosis,
     },
+    # Flow nodes, read with the draw.io models (fix/20261203-yaml-flow-node-types.md)
+    # waits until its reference (names or an expression) is ready
+    "wait": {
+        "model": TriccNodeWait,
+        "attrs": ["label", "name", "reference", "relevance"],
+        "tricc_type": TriccNodeType.wait,
+    },
+    # a merge point
+    "bridge": {
+        "model": TriccNodeBridge,
+        "attrs": ["label", "name", "priority"],
+        "tricc_type": TriccNodeType.bridge,
+    },
+    # a link out jumps to the link in its reference names (in the same activity)
+    "link_in": {
+        "model": TriccNodeLinkIn,
+        "attrs": ["label", "name"],
+        "tricc_type": TriccNodeType.link_in,
+    },
+    "link_out": {
+        "model": TriccNodeLinkOut,
+        "attrs": ["label", "name", "reference"],
+        "tricc_type": TriccNodeType.link_out,
+    },
+    # creates a task for another intervention when the flow reaches it (tricc-frontend RFC #105):
+    # read as a merge point for now, no task is built from it yet; the follow-up comes from the
+    # intervention start (tricc.yaml ``start: on: follow_up``)
+    "create_task": {
+        "model": TriccNodeBridge,
+        "attrs": ["label", "name"],
+        "tricc_type": TriccNodeType.bridge,
+    },
 }
+
+#: deprecated node types still read, by their new name
+NODE_TYPE_ALIASES = {"continue_with": "create_task"}
+
+#: link nodes name their target; their ``reference`` is not an expression
+NO_EXPRESSION_MODELS = (TriccNodeLinkIn, TriccNodeLinkOut, TriccNodeBridge)
 
 # yes/no attributes (feature/20261120-questionnaire-pages.md): field -> name in the file
 BOOL_ATTRS = {"page": "page", "as_group": "asGroup"}
@@ -752,8 +796,10 @@ class YamlStrategy(BaseInputStrategy):
                 continue
             node = self._create_node(ynode, yaml_act, project)
             if node is None:
-                logger.warning(f"Skipping unknown or unsupported node type: {ynode.type}")
-                continue
+                raise ValueError(
+                    f"E_YAML_NODE_TYPE: activity {yaml_act.id!r}, node {ynode.id!r}: node type "
+                    f"{ynode.type!r} is unknown or could not be built"
+                )
             nodes[ynode.id] = node
             # options are edge sources too (yes / no, Answer('…')), as in draw.io
             for option in (getattr(node, "options", None) or {}).values():
@@ -796,8 +842,10 @@ class YamlStrategy(BaseInputStrategy):
         for ynode in pending_ends:
             node = self._create_node(ynode, yaml_act, project, activity=activity)
             if node is None:
-                logger.warning(f"Skipping unknown or unsupported node type: {ynode.type}")
-                continue
+                raise ValueError(
+                    f"E_YAML_NODE_TYPE: activity {yaml_act.id!r}, node {ynode.id!r}: node type "
+                    f"{ynode.type!r} is unknown or could not be built"
+                )
             nodes[ynode.id] = node
 
         # 3. Create edges, now that ends exist.
@@ -921,9 +969,21 @@ class YamlStrategy(BaseInputStrategy):
         self, ynode: YamlNode, yaml_act: YamlActivity, project: TriccIntervention, activity=None
     ) -> Optional[Any]:
         """Create a concrete Tricc* node instance from a YamlNode definition."""
-        type_info = NODE_TYPE_MAP.get(ynode.type)
+        node_type = NODE_TYPE_ALIASES.get(ynode.type, ynode.type)
+        type_info = NODE_TYPE_MAP.get(node_type)
         if not type_info:
             return None
+        if node_type != ynode.type:
+            logger.warning(
+                f"W_CONTINUE_WITH_DEPRECATED: activity {yaml_act.id!r}, node {ynode.id!r}: {ynode.type} is "
+                f"deprecated, write {node_type}"
+            )
+        if node_type == "create_task":
+            logger.warning(
+                f"W_CREATE_TASK: activity {yaml_act.id!r}, node {ynode.id!r}: create_task is read as a merge "
+                "point; no task is built from it yet (the follow-up comes from the intervention start, "
+                "tricc.yaml start: on: follow_up)"
+            )
 
         model_cls: Type[Any] = type_info["model"]
         allowed_attrs = type_info.get("attrs", [])
@@ -1090,6 +1150,8 @@ class YamlStrategy(BaseInputStrategy):
 
     def _apply_expressions(self, node: Any) -> None:
         """Run the project's expression loader on the newly created node."""
+        if isinstance(node, NO_EXPRESSION_MODELS):
+            return
         try:
             load_expressions(node)
         except TriccRhombusError:

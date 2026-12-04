@@ -1,0 +1,82 @@
+# The flow nodes of the editor's format: wait, bridge, link_in / link_out, create_task
+# (continue_with is its deprecated alias).
+# Each one was dropped on YAML load with its edges, cutting the flow after it. See
+# fix/20261203-yaml-flow-node-types.md.
+
+id: flow_page
+title: "Flow nodes"
+process: main
+
+nodes:
+  - id: s
+    type: start
+    form_id: flow_nodes
+    label: "Flow nodes"
+    name: start_flow
+
+  - id: rate
+    type: integer
+    name: rate
+    label: "Rate"
+
+  # reached only through the wait
+  - id: w
+    type: wait
+    name: w_
+    label: Wait
+    reference: '"rate"'
+  - id: after_wait
+    type: integer
+    name: after_wait
+    label: "After the wait"
+
+  # reached only through the bridge
+  - id: b
+    type: bridge
+  - id: after_bridge
+    type: integer
+    name: after_bridge
+    label: "After the bridge"
+
+  # reached only through the link out -> link in
+  - id: lo
+    type: link_out
+    name: lk_
+    label: Back
+    reference: back_here
+  - id: li
+    type: link_in
+    name: back_here
+    label: Back here
+  - id: after_link
+    type: integer
+    name: after_link
+    label: "After the link"
+
+  # a pass-through for now (tricc-frontend RFC #105)
+  - id: cw
+    type: create_task
+    intervention: later
+    condition: '"rate" > 0'
+    delay: P1D
+  - id: after_continue
+    type: integer
+    name: after_continue
+    label: "After create task"
+
+  - id: e
+    type: end
+    name: end_flow
+
+edges:
+  - {id: e1, source: s, target: rate}
+  - {id: e2, source: s, target: w}
+  - {id: e3, source: w, target: after_wait}
+  - {id: e4, source: rate, target: b}
+  - {id: e5, source: b, target: after_bridge}
+  - {id: e6, source: after_bridge, target: lo}
+  - {id: e7, source: li, target: after_link}
+  - {id: e8, source: after_link, target: cw}
+  - {id: e9, source: cw, target: after_continue}
+  - {id: e10, source: after_continue, target: e}
+  - {id: e11, source: after_wait, target: e}
