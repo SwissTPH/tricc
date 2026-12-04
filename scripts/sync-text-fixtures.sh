@@ -5,6 +5,8 @@
 #   scripts/sync-text-fixtures.sh [path/to/tricc-frontend]
 #
 # The frontend path defaults to ../tricc-frontend next to this repository.
+# The fixtures are also published in @tricc/test-data (tests/package.json); once tricc-frontend
+# installs that package (tricc-frontend #95), this copy is no longer needed.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 frontend="${1:-$here/../tricc-frontend}"

@@ -1,0 +1,35 @@
+{
+  "name": "@tricc/test-data",
+  "version": "1.0.0",
+  "description": "Test data shared by tricc_oo and tricc-frontend: the calculate_functions and capabilities projects, retrieval CQL vectors, display-text fixtures and decision-table vectors.",
+  "license": "MPL-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SwissTPH/tricc.git",
+    "directory": "tests"
+  },
+  "homepage": "https://github.com/SwissTPH/tricc/tree/develop/tests#readme",
+  "exports": {
+    "./package.json": "./package.json",
+    "./*": "./*"
+  },
+  "files": [
+    "README.md",
+    "CHANGELOG.md",
+    "data/projects/calculate_functions/",
+    "data/projects/capabilities/",
+    "data/retrieval_cql_vectors.json",
+    "data/decision_tables/tables.json",
+    "data/decision_tables/units.json",
+    "data/decision_tables/drugs.cjs",
+    "text/fixtures/*.json"
+  ],
+  "keywords": [
+    "tricc",
+    "test-data",
+    "fixtures"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}
