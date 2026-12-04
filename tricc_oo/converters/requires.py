@@ -141,6 +141,28 @@ def derived_calculates(project) -> Dict[str, List[Any]]:
     return found
 
 
+def select_option_codes(project) -> Dict[str, Dict[str, str]]:
+    """Option label -> code of every select of the loaded ``project``, by name.
+
+    An encounter read of a required select gets them, so ``"concept[label]"`` resolves in the
+    intervention that reads it (feature/20261204-requires-derived-calculates.md).
+    """
+    from tricc_oo.models.tricc import TriccNodeSelect
+    from tricc_oo.visitors.text_injection import serialize_injection_for_js_text
+
+    found: Dict[str, Dict[str, str]] = {}
+    for page in (getattr(project, "pages", None) or {}).values():
+        for node in (getattr(page, "nodes", None) or {}).values():
+            if not isinstance(node, TriccNodeSelect) or not getattr(node, "name", None):
+                continue
+            codes = found.setdefault(node.name, {})
+            for option in (getattr(node, "options", None) or {}).values():
+                label = option.label if isinstance(option.label, str) else serialize_injection_for_js_text(option.label)
+                if label is not None:
+                    codes.setdefault(str(label).strip(), option.name)
+    return found
+
+
 def flow_calculate_names(derived: Dict[str, List[Any]]) -> List[str]:
     """The names in ``derived`` drawn without an expression in every drawing (true when the flow
     reaches one), not populates: rebuilt from the walked required intervention."""
@@ -482,6 +504,7 @@ def build_encounter_read(code: str, project=None):
     if code_systems:
         concept = find_concept(code_systems, code, None)
     return TriccNodePopulate(
+        option_codes=dict((getattr(project, "required_option_codes", None) or {}).get(code) or {}),
         id=generate_id(f"requires:{code}"),
         name=code,
         label=(getattr(concept, "display", None) or code),

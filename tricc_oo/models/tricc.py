@@ -592,6 +592,8 @@ class TriccIntervention(BaseModel):
     # calculates the required interventions compute but do not persist, by name (set by the
     # runner): computed again here when read (feature/20261204-requires-derived-calculates.md)
     required_derived: Dict[str, List[Any]] = {}
+    # option label -> code of the selects they ask, by name (set by the runner)
+    required_option_codes: Dict[str, Dict[str, str]] = {}
     # legacy form_id values already reported by intervention_name()
     ignored_form_ids: Set[str] = set()
     # Calculates from the tricc.yaml ``libraries`` (CQL defines); attached to the main

@@ -37,10 +37,18 @@ saying why.
 - What TRICC adds to the first form is carried over the same way: the confirmed classification
   (`final.<code>`) is worked out from the accept / reject answer and the manual classifications.
 - A value used only in a text (`{ds_vitA}` in a note) counts as read.
+- A condition on an answer of a required question (`[Less than 1 month ago]` on the date of the
+  last vitamin A) works: the answer read from the visit knows the question's options.
+- A later form that only uses classifications of the form it requires (no classification of its
+  own) gets no "classifications" page.
 - When the required form draws the same calculate with several formulas, the last one is used
   (`W_REQUIRES_DERIVED_VERSIONS`).
 
 ### Out of scope
+
+- FHIR / OpenSRP with several segments: the values carried over are hung on the start page and are
+  in none of the segment Questionnaires yet (one Questionnaire: they are items of it). Where they go
+  is a FHIR design question (cross-Questionnaire values), to settle separately.
 
 - Saving such calculates to the record instead: an author's choice (a concept type).
 - The order of the later form's own pages (Global ALMANACH `child_after_test`: its treatment pages
@@ -87,6 +95,14 @@ saying why.
   the rebuilt `expression`. A populate of the required form (patient, encounter, history read) is
   copied as it is.
 - `referenced_names` also counts the names display texts interpolate (`TriccText.names()`).
+- `select_option_codes`: option label -> code of each select of the required intervention, kept
+  by the runner (`required_intervention_option_codes`, `TriccIntervention.required_option_codes`);
+  `build_encounter_read` gives them to the read (`TriccNodePopulate.option_codes`), and
+  `get_option_code_from_label` falls back to them, so `"concept[label]"` resolves on an encounter read.
+- `BaseInputStrategy.execute_linked_process` builds the determine-diagnosis activity only when the
+  form proposes a classification (`unique_diags`): with anchors only, its manual classifications
+  `select_multiple` had no option (invalid XLSForm, a crash in `get_datatype`), and the anchors read
+  the `final.<code>` carried over.
 
 **Outputs.** A derived populate is computed, not read:
 
@@ -120,9 +136,10 @@ version; the first form is unchanged; `young_infant` is rebuilt from `p_age_mont
 `final.dx_young` from `pre_final.dx_young` and `tricc.manual.diag`. OpenSRP: `Calc_young_infant`
 reads `Helper."@p_age_months…" < 2` and is the `young_infant` item's `initialExpression`.
 
-Global ALMANACH (`child_after_test`): every name it reads now resolves (ages, z-scores, `ds_vitA`,
-the 14 flow calculates such as `test_malaria`, `final.CHE.B23.*`), in CHT and OpenSRP; the build then
-stops on its own treatment pages waiting for each other (out of scope).
+Global ALMANACH: the four forms build in CHT and OpenSRP; `child_after_test` and `yi_after_test` pass
+the CHT validation (ages, z-scores, `ds_vitA`, the flow calculates such as `test_malaria`,
+`final.CHE.B23.*`, the options of `CHE.B17.DE01` / `CHE.B14S2.DE38`). The treatment pages had stalled
+on two rhombuses reading an option of a required select.
 
 ---
 

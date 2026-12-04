@@ -2,7 +2,7 @@
 id: results
 name: results
 title: Test results
-process: main
+process: dispense-medications
 nodes:
 - id: t-s
   type: start
@@ -34,10 +34,19 @@ nodes:
   type: note
   name: dx_young_note
   label: Confirmed young infant
+- id: t-v
+  type: rhombus
+  name: r_
+  label: '[Less than 1 month ago]'
+  reference: '"vita_last"'
+- id: t-vn
+  type: note
+  name: no_vita_now
+  label: Do not give vitamin A again
 edges:
 - id: e1
   source: t-s
-  target: t-rr
+  target: t-v
 - id: e2
   source: t-rr
   target: t-r
@@ -58,3 +67,14 @@ edges:
 - id: e7
   source: t-dx
   target: t-dxn
+- id: e8
+  source: t-v
+  target: t-vn
+  value: 'Yes'
+- id: e9
+  source: t-v
+  target: t-rr
+  value: 'No'
+- id: e10
+  source: t-vn
+  target: t-rr

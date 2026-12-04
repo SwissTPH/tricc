@@ -15,6 +15,17 @@ nodes:
   type: integer
   name: p_age_weeks
   label: Age (weeks)
+- id: r-vita
+  type: select_one
+  name: vita_last
+  label: Last vitamin A
+  options:
+  - id: o-lt
+    name: lt_1m
+    label: Less than 1 month ago
+  - id: o-gt
+    name: gt_1m
+    label: More than 1 month ago
 - id: r-m
   type: calculate
   name: age_in_months
@@ -57,7 +68,7 @@ edges:
   target: r-weeks
 - id: e3
   source: r-weeks
-  target: r-young
+  target: r-vita
 - id: e4
   source: r-young
   target: r-yi
@@ -76,3 +87,6 @@ edges:
 - id: e8
   source: r-anchor
   target: r-advice
+- id: e10
+  source: r-vita
+  target: r-young

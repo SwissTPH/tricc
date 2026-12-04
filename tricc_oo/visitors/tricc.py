@@ -981,6 +981,12 @@ def get_option_code_from_label(node, option_label):
             if got.strip() == want:
                 return node.options[i].name
         logger.critical(f"option with label {option_label} not found in {node.get_name()}")
+    elif getattr(node, "option_codes", None):
+        # an encounter read of a required select (feature/20261204-requires-derived-calculates.md)
+        code = node.option_codes.get(want)
+        if code is None:
+            logger.critical(f"option with label {option_label} not found in {node.get_name()}")
+        return code
     else:
         logger.critical(f"node {node.get_name()} has no options")
 

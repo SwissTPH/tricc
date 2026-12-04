@@ -79,6 +79,10 @@ def test_fhir_computes_a_rebuilt_calculate_in_the_populate_layer(tmp_path):
 
     root = tmp_path / "project"
     shutil.copytree(FIXTURE, root)
+    # one Questionnaire: the values carried over are items of the one that reads them (several
+    # segments: values hung on the start page are in none of them yet, see the spec)
+    results = root / "activities" / "results.activity.yaml"
+    results.write_text(results.read_text(encoding="utf-8").replace("process: dispense-medications", "process: main"))
     assert run_project_build(str(root), str(root / "out"), cli_output_strategy="OpenSRPStrategy") == 0
     (main,) = glob.glob(str(root / "out" / "**" / "after-main.cql"), recursive=True)
     (helper,) = glob.glob(str(root / "out" / "**" / "after-Helper.cql"), recursive=True)
@@ -102,3 +106,17 @@ def test_fhir_computes_a_rebuilt_calculate_in_the_populate_layer(tmp_path):
         e["url"].endswith("initialExpression") and e["valueExpression"]["expression"] == "Calc_young_infant"
         for e in item["extension"]
     )
+
+
+def test_an_option_of_a_required_select_resolves(tmp_path):
+    rows = _survey(tmp_path)
+    # "[Less than 1 month ago]" on the encounter read of vita_last: its code, from the first form
+    assert "lt_1m" in rows.loc["no_vita_now", "relevance"]
+    assert "${load_vita_last}" in rows.loc["no_vita_now", "relevance"]
+
+
+def test_no_classification_page_without_a_proposed_classification(tmp_path):
+    # the later form only anchors on dx_young (read from the first form): no manual
+    # classifications to list, so no determine-diagnosis page (an empty select_multiple)
+    rows = _survey(tmp_path)
+    assert not [n for n in rows.index if n.startswith("tricc_manual_diag") and "select" in rows.loc[n, "type"]]

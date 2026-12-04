@@ -1,4 +1,4 @@
-from typing import List, Optional, Union
+from typing import Dict, List, Optional, Union
 import logging
 from tricc_oo.models.base import (
     TriccBaseModel, TriccOperation, TriccStatic, TriccReference, Expression, TriccNodeType
@@ -77,6 +77,9 @@ class TriccNodePopulate(TriccNodeFakeCalculateBase):
     unit: Optional[str] = None
     unit_system: Optional[str] = None
     unit_code: Optional[str] = None
+    # option label -> code of the select it reads (an encounter read of a required select), so
+    # ``"concept[label]"`` resolves (feature/20261204-requires-derived-calculates.md)
+    option_codes: Dict[str, str] = {}
 
 
 class TriccNodeRetrieval(TriccNodePopulate):
