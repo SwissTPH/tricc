@@ -1,0 +1,18 @@
+# ends the form on its "yes" branch, as the Global follow-up segment
+id: segment-follow-up
+name: seg_follow_up
+title: Follow-up
+process: registration
+nodes:
+  - {id: f-s, type: start}
+  - {id: f-q, type: integer, name: visits, label: "Previous visits"}
+  - {id: f-r, type: rhombus, label: "Is follow-up?", reference: '"visits" > 0'}
+  - {id: f-note, type: note, name: follow_up_note, label: "Follow-up visit"}
+  - {id: f-end-form, type: end, name: end_follow_up, label: "End: follow-up"}
+  - {id: f-e, type: activity_end}
+edges:
+  - {id: e1, source: f-s, target: f-q}
+  - {id: e2, source: f-q, target: f-r}
+  - {id: e3, source: f-r, target: f-note, value: "Yes"}
+  - {id: e4, source: f-note, target: f-end-form}
+  - {id: e5, source: f-r, target: f-e, value: "No"}

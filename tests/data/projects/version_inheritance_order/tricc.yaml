@@ -1,0 +1,16 @@
+# Versions of one name (form ends, a calculate) on pages walked in parallel and in sequence
+# (the Global ALMANACH registration / follow-up / tests segments and che.referral):
+# feature/20261204-version-inheritance-at-export.md.
+title: Version inheritance order
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+interventions:
+  - id: child
+    name: child
+    title: Sick child
+    activity:
+      - activities/segment-registration.activity.yaml
+      - activities/segment-follow-up.activity.yaml
+      - activities/segment-exam.activity.yaml
+      - activities/segment-tests.activity.yaml

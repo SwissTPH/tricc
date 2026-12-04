@@ -1,0 +1,18 @@
+# referral drawn as the OR of its incoming diagnoses, as che.referral
+id: segment-exam
+name: seg_exam
+title: Examination
+process: history-and-physical
+nodes:
+  - {id: x-s, type: start}
+  - {id: x-t, type: decimal, name: temperature, label: "Temperature"}
+  - {id: x-r, type: rhombus, label: "High fever?", reference: '"temperature" > 39'}
+  - {id: x-dx, type: proposed_diagnosis, name: dx_fever, label: "Very severe febrile disease"}
+  - {id: x-ref, type: calculate, name: referral, label: referral}
+  - {id: x-e, type: activity_end}
+edges:
+  - {id: e1, source: x-s, target: x-t}
+  - {id: e2, source: x-t, target: x-r}
+  - {id: e5, source: x-r, target: x-dx, value: "Yes"}
+  - {id: e3, source: x-dx, target: x-ref}
+  - {id: e4, source: x-t, target: x-e}
