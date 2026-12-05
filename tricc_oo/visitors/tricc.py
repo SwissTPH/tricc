@@ -514,9 +514,11 @@ def load_calculate(
                 get_version_inheritance(node, all_prev_versions, processed_nodes)
 
             if isinstance(node, TriccNodePopulate):
-                from tricc_oo.converters.fhir.populate_helper import resolve_populate_reference
+                from tricc_oo.converters.fhir.populate_helper import is_derived_populate, resolve_populate_reference
 
-                node.expression_reference = TriccStatic(resolve_populate_reference(node))
+                # a derived populate is computed from its expression, not read
+                if not is_derived_populate(node):
+                    node.expression_reference = TriccStatic(resolve_populate_reference(node))
                 node.is_sequence_defined = True
 
             generate_calculates(node, calculates, used_calculates, processed_nodes=processed_nodes, process=process)
@@ -979,6 +981,12 @@ def get_option_code_from_label(node, option_label):
             if got.strip() == want:
                 return node.options[i].name
         logger.critical(f"option with label {option_label} not found in {node.get_name()}")
+    elif getattr(node, "option_codes", None):
+        # an encounter read of a required select (feature/20261204-requires-derived-calculates.md)
+        code = node.option_codes.get(want)
+        if code is None:
+            logger.critical(f"option with label {option_label} not found in {node.get_name()}")
+        return code
     else:
         logger.critical(f"node {node.get_name()} has no options")
 
@@ -1370,6 +1378,36 @@ def resolve_slot_scoped_children(
     return candidate if changed else None
 
 
+def _compared_option_codes(operation, processed_nodes):
+    """Names compared with a select (``"S" = "X"``, ``!=``) that are among its options.
+
+    There they are the answer code, even when a node of the same name exists (the boolean
+    calculate of a select_multiple option).
+    """
+    codes = set()
+
+    def select_codes(operand):
+        if isinstance(operand, TriccReference):
+            operand = get_last_version(name=operand.value, processed_nodes=processed_nodes)
+        if issubclass(operand.__class__, TriccNodeSelect):
+            return {str(o.name) for o in operand.options.values()}
+        return set(getattr(operand, "option_codes", {}).values())
+
+    def walk(value):
+        if isinstance(value, (list, tuple)):
+            for v in value:
+                walk(v)
+        elif isinstance(value, TriccOperation):
+            if value.operator in (TriccOperator.EQUAL, TriccOperator.NOTEQUAL) and len(value.reference) == 2:
+                for select, code in (value.reference, value.reference[::-1]):
+                    if isinstance(code, TriccReference) and code.value in select_codes(select):
+                        codes.add(code.value)
+            walk(value.reference)
+
+    walk(operation)
+    return codes
+
+
 def process_operation_reference(
     operation,
     node,
@@ -1430,6 +1468,7 @@ def process_operation_reference(
     # ───────────────────────────────────────────────
     string_refs = [r.value for r in source_op.get_references() if isinstance(r, TriccReference)]
     real_node_refs = [r for r in source_op.get_references() if issubclass(r.__class__, TriccNodeBaseModel)]
+    compared_codes = _compared_option_codes(source_op, processed_nodes)
 
     # Repeat slot the whole operation is scoped to, when the operator selects one.
     # GET_HISTORY_VALUE reads outside the encounter slots; GET_REPEATED_VALUE names a slot.
@@ -1444,6 +1483,9 @@ def process_operation_reference(
     for ref_str in string_refs:
         option_label = None
         clean_ref = ref_str
+        if ref_str in compared_codes:
+            unresolved_names.append(ref_str)  # an answer code: resolved as an option below
+            continue
 
         # Handle option syntax: question[option_label]
         if ref_str.endswith("]"):
@@ -1601,6 +1643,13 @@ def process_operation_reference(
 
         # Check if it's an option of an already resolved select question
         for sel_node in [*real_node_refs, *resolved_nodes]:
+            # the encounter read of a required select: its option codes, from the required form
+            if orig_ref in getattr(sel_node, "option_codes", {}).values():
+                if modified_op is None:
+                    modified_op = operation.copy(keep_node=True)
+                modified_op.replace_node(TriccReference(orig_ref), TriccStatic(orig_ref))
+                found = True
+                break
             if not issubclass(sel_node.__class__, TriccNodeSelect):
                 continue
 

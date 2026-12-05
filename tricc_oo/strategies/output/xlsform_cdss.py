@@ -5,6 +5,7 @@ from typing import List
 from tricc_oo.models.tricc import TriccNodeActivity
 from tricc_oo.models.calculate import TriccNodePopulate
 from tricc_oo.converters.retrieval import is_retrieval_node
+from tricc_oo.converters.fhir.populate_helper import is_derived_populate
 from tricc_oo.models.base import (
     TriccOperation,
     TriccOperator,
@@ -136,7 +137,7 @@ class XLSFormCDSSStrategy(XLSFormStrategy):
                     inputs = self.export_inputs(node, inputs, visited, **kwargs)
             # retrievals get their own rows (XLSFormStrategy.get_retrieval_lines)
             elif isinstance(node, TriccNodePopulate) and not is_retrieval_node(node) \
-                    and all(n is not node for n in inputs):
+                    and not is_derived_populate(node) and all(n is not node for n in inputs):
                 inputs.append(node)
         return inputs
 

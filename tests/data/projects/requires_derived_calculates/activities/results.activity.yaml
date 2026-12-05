@@ -1,0 +1,89 @@
+# The later form reads age_in_days, young_infant and the confirmed classification dx_young,
+# and compares the answer of the required select vita_last with its option codes.
+id: results
+name: results
+title: Test results
+process: dispense-medications
+nodes:
+- id: t-s
+  type: start
+- id: t-rr
+  type: integer
+  name: rr
+  label: Respiratory rate
+- id: t-r
+  type: rhombus
+  label: Fast breathing (young)?
+  reference: '"rr" >= 60 and "age_in_days" < 60'
+- id: t-n
+  type: note
+  name: fast_breathing
+  label: Fast breathing
+- id: t-yi
+  type: note
+  name: young_infant_note
+  label: Use the young infant chart
+  relevance: '"young_infant" is true'
+- id: t-vg
+  type: note
+  name: vita_given_before
+  label: Vitamin A given more than a month ago
+  relevance: '"vita_last" = "gt_1m"'
+- id: t-e
+  type: end
+  name: end_results
+- id: t-dx
+  type: diagnosis
+  name: dx_young
+  label: Young infant
+- id: t-dxn
+  type: note
+  name: dx_young_note
+  label: Confirmed young infant
+- id: t-v
+  type: rhombus
+  name: r_
+  label: '[Less than 1 month ago]'
+  reference: '"vita_last"'
+- id: t-vn
+  type: note
+  name: no_vita_now
+  label: Do not give vitamin A again
+edges:
+- id: e1
+  source: t-s
+  target: t-v
+- id: e2
+  source: t-rr
+  target: t-r
+- id: e3
+  source: t-r
+  target: t-n
+  value: 'Yes'
+- id: e4
+  source: t-r
+  target: t-e
+  value: 'No'
+- id: e5
+  source: t-n
+  target: t-yi
+- id: e6
+  source: t-yi
+  target: t-vg
+- id: e11
+  source: t-vg
+  target: t-e
+- id: e7
+  source: t-dx
+  target: t-dxn
+- id: e8
+  source: t-v
+  target: t-vn
+  value: 'Yes'
+- id: e9
+  source: t-v
+  target: t-rr
+  value: 'No'
+- id: e10
+  source: t-vn
+  target: t-rr

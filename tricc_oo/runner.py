@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import tricc_oo.strategies  # noqa: F401  — register built-in strategies
 from tricc_oo.converters.capabilities import (
@@ -299,6 +299,8 @@ def load_input_project(
     required_concepts: Sequence[str] = (),
     function_calls: bool = False,
     capability_statements: Sequence[ResolvedStatement] = (),
+    required_derived: Optional[Dict[str, List[Any]]] = None,
+    required_option_codes: Optional[Dict[str, Dict[str, str]]] = None,
 ):
     """Build the TriccIntervention from ``(strategy name, files, contents)`` groups.
 
@@ -313,6 +315,9 @@ def load_input_project(
     project.decision_table_calls = decision_table_calls
     # concepts the required interventions record (feature/20261125-requires-and-implied-retrievals.md §1)
     project.required_concepts = set(required_concepts)
+    # calculates they compute without persisting (feature/20261204-requires-derived-calculates.md)
+    project.required_derived = dict(required_derived or {})
+    project.required_option_codes = dict(required_option_codes or {})
     # the output strategy writes each calculate function once (FHIR Helper library)
     project.function_calls = function_calls
     BaseInputStrategy.load_terminology(project, terminology)
@@ -341,6 +346,9 @@ def required_intervention_concepts(
     terminology: Sources = (),
     libraries: Sources = (),
     cache: Optional[Dict[str, Set[str]]] = None,
+    derived: Optional[Dict[str, Dict[str, List[Any]]]] = None,
+    decision_tables: Sources = (),
+    option_codes: Optional[Dict[str, Dict[str, Dict[str, str]]]] = None,
 ) -> Set[str]:
     """Concepts recorded by the interventions ``intervention`` requires.
 
@@ -355,15 +363,30 @@ def required_intervention_concepts(
         terminology: Project CodeSystems, ``[(path, json text)]``.
         libraries: Project CQL libraries, ``[(path, cql text)]``.
         cache: Concepts already collected, by intervention id (filled).
+        derived: Calculates they compute without persisting, by intervention id then name
+            (filled; feature/20261204-requires-derived-calculates.md). A calculate drawn without an
+            expression is rebuilt from the walked intervention as a derived populate.
+        decision_tables: Project decision tables, for that walk.
+        option_codes: The option label -> code of their selects, by intervention id then name (filled).
 
     Returns:
         The union of the concepts the required interventions record.
     """
-    from tricc_oo.converters.requires import provided_concepts
+    from tricc_oo.converters.requires import (
+        derived_calculates,
+        flow_calculate_names,
+        generated_calculates,
+        provided_concepts,
+        rebuild_flow_calculates,
+        select_option_codes,
+        walked_provided_concepts,
+    )
 
     if intervention is None or not intervention.requires:
         return set()
     cache = {} if cache is None else cache
+    derived = {} if derived is None else derived
+    option_codes = {} if option_codes is None else option_codes
     by_id = {item.id: (item, groups) for item, groups in jobs if item is not None}
     found: Set[str] = set()
     for required in intervention.requires:
@@ -376,7 +399,77 @@ def required_intervention_concepts(
                 for name, files in groups:
                     get_input_strategy(name)(list(files)).load(read_input_file_contents(files), media_path, project)
             cache[required] = provided_concepts(project)
+            derived[required] = derived_calculates(project)
+            option_codes[required] = select_option_codes(project)
+            # what the walk generates and what the flow computes (feature/20261204-requires-derived-calculates.md)
+            walked = _walk_required(project_config, config, groups, terminology, libraries, decision_tables)
+            if walked is not None:
+                cache[required] |= walked_provided_concepts(walked)
+                derived[required].update(generated_calculates(walked, set(derived[required]) | cache[required]))
+                flow = flow_calculate_names(derived[required])
+                derived[required].update(
+                    {name: [node] for name, node in rebuild_flow_calculates(walked, flow).items()}
+                )
         found |= cache[required]
+    return found
+
+
+def _walk_required(project_config, config, groups, terminology, libraries, decision_tables):
+    """The required intervention, linked and walked, or None when it does not build (logged).
+
+    Its walk gives the calculates it generates and the reach expression of those it gets from its
+    flow (feature/20261204-requires-derived-calculates.md).
+    """
+    logger.info("walk the required intervention %s", config.id)
+    try:
+        with tempfile.TemporaryDirectory() as media_path:
+            walked = load_input_project(
+                [(name, files, read_input_file_contents(files)) for name, files in groups],
+                media_path,
+                project_config,
+                config,
+                terminology=terminology,
+                libraries=libraries,
+                decision_tables=decision_tables,
+            )
+    except (Exception, SystemExit) as exc:  # the walk exits on a stall
+        logger.warning(
+            f"{config.id} does not build ({exc!r}): what it generates or gets from its flow is not carried over"
+        )
+        return None
+    return walked
+
+
+def required_intervention_derived(
+    intervention: Optional[TriccInterventionConfig], derived: Dict[str, Dict[str, List[Any]]]
+) -> Dict[str, List[Any]]:
+    """Calculates the interventions ``intervention`` requires compute without persisting, by name.
+
+    Read from ``derived`` as filled by ``required_intervention_concepts``; for a name computed by
+    several required interventions, their drawings in ``requires`` order
+    (feature/20261204-requires-derived-calculates.md).
+    """
+    found: Dict[str, List[Any]] = {}
+    for required in (intervention.requires or []) if intervention is not None else []:
+        for name, versions in (derived.get(required) or {}).items():
+            found.setdefault(name, []).extend(versions)
+    return found
+
+
+def required_intervention_option_codes(
+    intervention: Optional[TriccInterventionConfig], option_codes: Dict[str, Dict[str, Dict[str, str]]]
+) -> Dict[str, Dict[str, str]]:
+    """Option label -> code of the selects the interventions ``intervention`` requires ask, by name.
+
+    Read from ``option_codes`` as filled by ``required_intervention_concepts``
+    (feature/20261204-requires-derived-calculates.md).
+    """
+    found: Dict[str, Dict[str, str]] = {}
+    for required in (intervention.requires or []) if intervention is not None else []:
+        for name, codes in (option_codes.get(required) or {}).items():
+            merged = found.setdefault(name, {})
+            for label, code in codes.items():
+                merged.setdefault(label, code)
     return found
 
 
@@ -420,6 +513,8 @@ def run_grouped_export(
     decision_tables: Sources = (),
     required_concepts: Sequence[str] = (),
     capability_statements: Sequence[ResolvedStatement] = (),
+    required_derived: Optional[Dict[str, List[Any]]] = None,
+    required_option_codes: Optional[Dict[str, Dict[str, str]]] = None,
 ):
     os.makedirs(out_dir, exist_ok=True)
     media_path = os.path.join(out_dir, "media-tmp")
@@ -436,6 +531,8 @@ def run_grouped_export(
         required_concepts=required_concepts,
         function_calls=bool(getattr(OutputStrategyCls, "function_calls", False)),
         capability_statements=capability_statements,
+        required_derived=required_derived,
+        required_option_codes=required_option_codes,
     )
     output_strategy = OutputStrategyCls(project, out_dir)
     logger.info("Using strategy %s", OutputStrategyCls.__name__)
@@ -491,6 +588,8 @@ def run_project_build(
     has_interventions = bool(project_config.interventions)
     any_loaded = False
     provided: Dict[str, Set[str]] = {}
+    derived: Dict[str, Dict[str, List[Any]]] = {}
+    option_codes: Dict[str, Dict[str, Dict[str, str]]] = {}
     for strategy_name in output_strategies:
         built = {}
         for intervention, job_groups in jobs:
@@ -519,8 +618,11 @@ def run_project_build(
                     libraries=libraries,
                     decision_tables=decision_tables,
                     required_concepts=required_intervention_concepts(
-                        project_config, jobs, intervention, terminology, libraries, provided
+                        project_config, jobs, intervention, terminology, libraries, provided, derived,
+                        decision_tables, option_codes,
                     ),
+                    required_derived=required_intervention_derived(intervention, derived),
+                    required_option_codes=required_intervention_option_codes(intervention, option_codes),
                     # the project is the same for every output: check it once per intervention
                     capability_statements=statements if strategy_name == output_strategies[0] else (),
                 )

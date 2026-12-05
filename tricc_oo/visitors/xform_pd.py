@@ -189,7 +189,11 @@ def get_task_js(
     days=0,
     start=1,
     end=0,
+    contact_names=(),
 ):
+    """``contact_names``: the fields the task form reads as ``../inputs/contact/<name>`` (its
+    ``requires`` encounter reads), copied from the report into ``content.contact``
+    (feature/20261204-requires-derived-calculates.md)."""
     task_name = f"{form_id}"
     task_name_upper = task_name.upper()
 
@@ -211,6 +215,8 @@ const {{injectDataFromForm, isFormArrayHasSourceId}} = require('./stph-extras');
 const {{getField}} = require("./nools-extras");
 
 const CASE_DATA = ['{"','".join(hidden_names)}'];
+// read by the form as ../inputs/contact/<name>: the values it requires
+const REQUIRED_DATA = [{",".join(repr(n) for n in contact_names)}];
 
 
 const {task_name_upper}_FORMS = ['{"','".join(form_types)}'];
@@ -222,6 +228,9 @@ const {task_name_upper}_TASK_FORM = '{form_id}';
 const {task_name}Content =  function (content, contact, report){{
 
   injectDataFromForm(content, '', CASE_DATA, {task_name_upper}_FORMS, [report], {'true' if repalce_dots else 'false'});
+  // the inputs/contact group: the contact's own fields and the values the form requires
+  content.contact = Object.assign({{}}, content.contact || contact);
+  injectDataFromForm(content.contact, '', REQUIRED_DATA, {task_name_upper}_FORMS, [report], false);
   content['patient_id'] = report.contact._id;
   content['source_id'] = report._id;
   console.log(content);
