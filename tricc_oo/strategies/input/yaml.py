@@ -57,7 +57,12 @@ from tricc_oo.converters.xml_to_tricc import (
     propagate_activity_repeat,
     shield_required,
 )
-from tricc_oo.visitors.tricc import get_select_yes_no_options, set_prev_next_node
+from tricc_oo.visitors.tricc import (
+    assign_not_available_parent,
+    get_select_not_available_options,
+    get_select_yes_no_options,
+    set_prev_next_node,
+)
 from tricc_oo.visitors.utils import PROCESSES
 from tricc_oo.strategies.registry import register_input_strategy
 
@@ -894,6 +899,9 @@ class YamlStrategy(BaseInputStrategy):
 
         # 5. Link prev/next using the same helper as drawio path
         self._wire_prev_next(nodes, edges)
+        # as draw.io: a not_available box belongs to the question its edge comes from
+        for node in assign_not_available_parent(activity):
+            logger.error(f"not_available node {node.get_name()} has no incoming edge: no question to opt out of")
 
         # 6. Handle dangling calculates (important for many test cases)
         self._collect_dangling_calculates(activity)
@@ -1065,6 +1073,9 @@ class YamlStrategy(BaseInputStrategy):
         if ynode.type == "select_yesno" and not ynode.options:
             # as draw.io: the built-in yes / no options
             node.options = get_select_yes_no_options(node, None)
+        elif ynode.type == "not_available" and not ynode.options:
+            # as draw.io: the box text is the one option
+            node.options = get_select_not_available_options(node, None)
         elif type_info.get("has_options"):
             node.options = {}
             # Integer keys (0, 1, …) match draw.io and Dict[int, TriccNodeSelectOption].

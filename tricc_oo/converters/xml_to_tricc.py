@@ -73,6 +73,8 @@ from tricc_oo.parsers.xml import (
 )
 from tricc_oo.visitors.tricc import (
     get_select_yes_no_options,
+    get_select_not_available_options,
+    assign_not_available_parent,
     set_prev_next_node,  merge_node,
     remove_prev_next, get_activity_wait, get_count_terms_details,
 )
@@ -469,21 +471,9 @@ def get_activity_details(diagram, activity, project, media_path):
     manage_dangling_calculate(activity)
     propagate_activity_repeat(activity)
     # Assign parent to NotAvailable
-    for node in list(
-        filter(
-            lambda p_node: isinstance(p_node, TriccNodeSelectNotAvailable),
-            list(activity.nodes.values()),
-        )
-    ):
-        prev_node = None
-        prev_edges = list(filter(lambda p_e: p_e.target == node.id, list(activity.edges)))
-        if len(prev_edges):
-            prev_node = [n for n in activity.nodes.values() if n.id in [p_e.source for p_e in prev_edges]]
-            if prev_node:
-                node.parent = prev_node[0]
-        if not node.parent:
-            logger.critical(f"unable to find the parent of the NotApplicable node {node.get_name()}")
-            exit(1)
+    for node in assign_not_available_parent(activity):
+        logger.critical(f"unable to find the parent of the NotApplicable node {node.get_name()}")
+        exit(1)
 
 def assign_activity_process(activity, project):
      if activity.root is not None:
@@ -1183,14 +1173,14 @@ def add_tricc_base_node(
             for o in node.options:
                 nodes[node.options[o].id] = node.options[o]
         elif type == TriccNodeSelectNotAvailable:
-            # Only authored select_option children. Do not invent a synthetic option named "1".
+            # Authored select_option children; without them the box text is the one option.
             child_options = get_mxcell_parent_list(diagram, node.external_id, TriccNodeType.select_option)
             if child_options:
                 node.options = get_select_options(diagram, node, nodes)
-                for o in node.options:
-                    nodes[node.options[o].id] = node.options[o]
             else:
-                node.options = {}
+                node.options = get_select_not_available_options(node, group)
+            for o in node.options:
+                nodes[node.options[o].id] = node.options[o]
         elif type == TriccNodeSelectYesNo:
             node.list_name = "yes_no"
             node.options = get_select_yes_no_options(node, group)

@@ -21,6 +21,7 @@ from tricc_oo.models.calculate import (
 from tricc_oo.models.tricc import (
     TriccNodeBaseModel, TriccNodeSelectMultiple, TriccNodeSelectOption,
     TriccNodeSelectOne,
+    TriccNodeSelectNotAvailable,
     TriccNodeSelect,
     TriccNodeMoreInfo,
     TriccNodeDisplayModel,
@@ -400,6 +401,9 @@ def get_xfrom_trad(strategy, node, column, mapping, clean_html=False):
                 key: remove_html_full(entry) if isinstance(entry, str) else entry
                 for key, entry in value.items()
             }
+    if new_column == "label" and not value and isinstance(node, TriccNodeSelectNotAvailable):
+        # the box text is on its option; the question has none
+        value = strategy.get_empty_label()
     if new_column in TRAD_MAP:
         value = langs.get_trads(value, trad=trad)
     elif column == "appearance":

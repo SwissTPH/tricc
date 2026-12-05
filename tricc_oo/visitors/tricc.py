@@ -1683,6 +1683,40 @@ def add_used_calculate(node, prev_node, calculates, used_calculates, processed_n
             )
 
 
+def get_select_not_available_options(node, group):
+    """The one option of a not_available box drawn without option rows.
+
+    The box text is the option ("Weight cannot be measured"); the question has no text of
+    its own. Its stored value is ``1``, as before option rows were supported.
+    """
+    option = TriccNodeSelectOption(
+        id=generate_id(f"notavailable{node.id}"),
+        name="1",
+        label=node.label,
+        select=node,
+        group=group,
+        list_name=node.list_name,
+    )
+    node.label = None
+    return {0: option}
+
+
+def assign_not_available_parent(activity):
+    """Set the parent of each not_available box to the node its incoming edge comes from.
+
+    Returns the boxes with no incoming edge.
+    """
+    orphans = []
+    for node in [n for n in activity.nodes.values() if isinstance(n, TriccNodeSelectNotAvailable)]:
+        sources = [e.source for e in activity.edges if e.target == node.id]
+        parents = [n for n in activity.nodes.values() if n.id in sources]
+        if parents:
+            node.parent = parents[0]
+        if not node.parent:
+            orphans.append(node)
+    return orphans
+
+
 def get_select_yes_no_options(node, group):
     yes = TriccNodeSelectOption(
         id=generate_id(f"yes{node.id}"),

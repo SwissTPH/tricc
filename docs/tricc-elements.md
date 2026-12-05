@@ -61,11 +61,12 @@ This page documents TRICC modeling elements and their meaning based on:
 ## Option and list elements
 
 - `select_option`: answer option under select questions.
-- `not_available`: opt-out next to a measurement (for example weight). Draw it like
-  `select_one`: header text is the question title, stacked `select_option` rows are
-  the reasons (`name` on each row is the stored code). No extra option is invented.
-  ODK/CHT only; parent-empty coupling is unchanged.
-  See `feature/20260902-not-available-title-options.md`.
+- `not_available`: opt-out of the measurement its arrow comes from (for example weight),
+  offered only while that measurement is empty. A single box: its text is the one choice
+  (stored as `1`), with no question text. Or draw it like `select_one`: header text is the
+  question title, stacked `select_option` rows are the reasons (`name` on each row is the
+  stored code). ODK/CHT only.
+  See `feature/20260902-not-available-title-options.md`, `fix/20261204-not-available-single-option.md`.
 
 ## Logic and computation elements
 
