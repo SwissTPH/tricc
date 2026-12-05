@@ -39,6 +39,9 @@ saying why.
 - A value used only in a text (`{ds_vitA}` in a note) counts as read.
 - A condition on an answer of a required question (`[Less than 1 month ago]` on the date of the
   last vitamin A) works: the answer read from the visit knows the question's options.
+- An option code written with double quotes and compared with a select (`"vita_last" = "gt_1m"`)
+  is the answer code: also on the answer read from the visit, and also when an option of a
+  multiple-choice question has a value of the same name (`"rash" is true` still reads that one).
 - A later form that only uses classifications of the form it requires (no classification of its
   own) gets no "classifications" page.
 - CHT: the task that opens the later form (built for `start: on: follow_up`) copies the values it
@@ -100,6 +103,11 @@ saying why.
   by the runner (`required_intervention_option_codes`, `TriccIntervention.required_option_codes`);
   `build_encounter_read` gives them to the read (`TriccNodePopulate.option_codes`), and
   `get_option_code_from_label` falls back to them, so `"concept[label]"` resolves on an encounter read.
+- `process_operation_reference`: `_compared_option_codes` lists the names an `EQUAL` / `NOTEQUAL`
+  compares with a select that has them as options (a `TriccNodeSelect`, or an encounter read's
+  `option_codes`); they skip the node lookup (which would find the boolean calculate of a
+  select_multiple option) and resolve as the option (the read: `TriccStatic(code)`). Global ALMANACH
+  writes option codes with double quotes so the frontend CQL parser resolves them.
 - `BaseInputStrategy.execute_linked_process` builds the determine-diagnosis activity only when the
   form proposes a classification (`unique_diags`): with anchors only, its manual classifications
   `select_multiple` had no option (invalid XLSForm, a crash in `get_datatype`), and the anchors read
@@ -148,6 +156,10 @@ chain is computed again from the encounter reads (CHT); a drawing in the later f
 version; the first form is unchanged; `young_infant` is rebuilt from `p_age_months`;
 `final.dx_young` from `pre_final.dx_young` and `tricc.manual.diag`. OpenSRP: `Calc_young_infant`
 reads `Helper."@p_age_months…" < 2` and is the `young_infant` item's `initialExpression`.
+
+`tests/test_option_code_comparison.py` on `tests/data/yaml/option_code_comparison.yaml`:
+`"signs" = "rash"` gives `'rash'`, not the option calculate; `"rash" is true` reads it; the
+requires fixture compares `"vita_last" = "gt_1m"` on the encounter read.
 
 Also: the CHT task module lists `REQUIRED_DATA` and, run with node next to the CHT app helpers
 (`tests/data/cht/stph-extras.js`, `nools-extras.js`, copied from Global ALMANACH L4), fills

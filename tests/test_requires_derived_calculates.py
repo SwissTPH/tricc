@@ -115,6 +115,8 @@ def test_an_option_of_a_required_select_resolves(tmp_path):
     # "[Less than 1 month ago]" on the encounter read of vita_last: its code, from the first form
     assert "lt_1m" in rows.loc["no_vita_now", "relevance"]
     assert "${load_vita_last}" in rows.loc["no_vita_now", "relevance"]
+    # "vita_last" = "gt_1m": an option code of the required select, compared with its encounter read
+    assert rows.loc["vita_given_before", "relevance"].endswith("${load_vita_last}='gt_1m'")
 
 
 def test_no_classification_page_without_a_proposed_classification(tmp_path):
