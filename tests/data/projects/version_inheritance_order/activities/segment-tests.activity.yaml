@@ -1,0 +1,19 @@
+id: segment-tests
+name: seg_tests
+title: Tests
+process: diagnostic-testing
+nodes:
+  - {id: t-s, type: start}
+  - {id: t-q, type: integer, name: rdt, label: "RDT result"}
+  - {id: t-r, type: rhombus, label: "RDT positive?", reference: '"rdt" = 1'}
+  - {id: t-dx, type: proposed_diagnosis, name: dx_malaria, label: "Malaria"}
+  - {id: t-ref, type: calculate, name: referral, label: referral}
+  - {id: t-n, type: text, name: p_text, label: "Patient note"}
+  - {id: t-end, type: end, name: end_tests, label: "End of the form"}
+edges:
+  - {id: e1, source: t-s, target: t-q}
+  - {id: e2, source: t-q, target: t-r}
+  - {id: e6, source: t-r, target: t-dx, value: "Yes"}
+  - {id: e3, source: t-dx, target: t-ref}
+  - {id: e4, source: t-q, target: t-n}
+  - {id: e5, source: t-n, target: t-end}

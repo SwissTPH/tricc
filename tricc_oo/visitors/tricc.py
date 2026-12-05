@@ -221,6 +221,7 @@ def get_node_expressions(node, processed_nodes, process=None):
             pass_skipped=pass_skipped,
         )
         expression = simplify_expression(expression)
+    expression = or_inherited_versions(node, expression)
     if (
         issubclass(node.__class__, TriccNodeCalculateBase)
         and not isinstance(expression, (TriccStatic, TriccReference, TriccOperation, TriccNull))
@@ -234,6 +235,15 @@ def get_node_expressions(node, processed_nodes, process=None):
         logger.warning("Calculate {0} returning no calculations".format(node.get_name()))
         expression = None
     return expression
+
+
+def or_inherited_versions(node, expression):
+    """``expression`` ORed with the earlier versions the node inherits from: the node is also
+    reached when an earlier version was (feature/20261204-version-inheritance-at-export.md)."""
+    versions = getattr(node, "inherited_versions", None)
+    if not versions or expression is None:
+        return expression
+    return or_join([expression] + [TriccOperation(TriccOperator.ISTRUE, [pv]) for pv in versions])
 
 
 def _filter_inheritable_versions(versions):
@@ -359,9 +369,10 @@ def get_version_inheritance(node, all_prev_versions, processed_nodes):
             # logger.debug("set last to false for node {}
             # and add its link it to next one".format(last_used_calc.get_name()))
             if node.prev_nodes:
-                # Set prev_next_node only with the immediate last version
-                for pv in all_prev_versions:
-                    set_prev_next_node(pv, node)
+                # recorded, not linked: an incoming edge from an earlier version put this node in
+                # the earlier page, which then waited for this page
+                # (feature/20261204-version-inheritance-at-export.md)
+                node.inherited_versions = list(all_prev_versions)
             else:
                 expression = node.expression or node.expression_reference or getattr(node, "relevance", None)
                 # NEW calculate inheritance approach:

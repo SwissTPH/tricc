@@ -1,0 +1,15 @@
+id: segment-registration
+name: seg_registration
+title: Registration
+process: registration
+nodes:
+  - {id: r-s, type: start}
+  - {id: r-age, type: integer, name: age, label: "Age (months)"}
+  - {id: r-young, type: rhombus, label: "Too young?", reference: '"age" < 2'}
+  - {id: r-end-form, type: end, name: end_reg, label: "End: too young"}
+  - {id: r-e, type: activity_end}
+edges:
+  - {id: e1, source: r-s, target: r-age}
+  - {id: e2, source: r-age, target: r-young}
+  - {id: e3, source: r-young, target: r-end-form, value: "Yes"}
+  - {id: e4, source: r-young, target: r-e, value: "No"}

@@ -320,6 +320,10 @@ class TriccNodeBaseModel(TriccBaseModel):
     activity: Optional[FwTriccNodeBaseModel] = None
     ref_def: Optional[Union[int, str]] = None  # for medal creator
     is_sequence_defined: bool = False
+    # earlier versions of a node reached through its incoming nodes (a calculate drawn as the OR of
+    # its incoming nodes, an end): ORed into its expression when it is built, not linked as
+    # incoming nodes (feature/20261204-version-inheritance-at-export.md)
+    inherited_versions: List[FwTriccNodeBaseModel] = []
 
     class Config:
         use_enum_values = True  # <--
