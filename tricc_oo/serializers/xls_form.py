@@ -9,6 +9,7 @@ from tricc_oo.visitors.text_injection import serialize_injection_for_js_text
 from tricc_oo.models.lang import SingletonLangClass
 from tricc_oo.serializers.xls_form_translations import MORE_INFO_TEXT_USES, remember_row
 from tricc_oo.converters.utils import clean_name, remove_html, remove_html_full, generate_id
+from tricc_oo.converters.fhir.populate_helper import is_derived_populate
 from tricc_oo.models.base import (
     TriccOperator,
     TriccOperation, TriccNull, TriccStatic, TriccReference, and_join, TriccNodeType, TriccGroup
@@ -369,7 +370,7 @@ def get_xfrom_trad(strategy, node, column, mapping, clean_html=False):
     trad = arr[-1] if new_column != column else None
     value = get_attr_if_exists(strategy, node, new_column, mapping)
     if (
-        issubclass(node.__class__, TriccNodeDisplayCalculateBase)
+        (issubclass(node.__class__, TriccNodeDisplayCalculateBase) or is_derived_populate(node))
         and column == "calculation"
         and isinstance(value, str)
         and not (value.startswith("number") or value.startswith("round"))
@@ -672,7 +673,16 @@ def generate_xls_form_export(
                 stashed_nodes.remove(node)
                 if kwargs.get("warn", True):
                     logger.debug("generate_xls_form_export: unstashing processed node{} ".format(node.get_name()))
-            if issubclass(node.__class__, (TriccNodeDisplayCalculateBase, TriccNodeDisplayModel)):
+            if is_derived_populate(node):
+                # computed from the encounter reads: a calculate row, not an input
+                # (feature/20261204-requires-derived-calculates.md)
+                values = [
+                    "calculate" if column == "type" else get_xfrom_trad(strategy, node, column, SURVEY_MAP)
+                    for column in SURVEY_MAP
+                ]
+                if len(df_calculate[df_calculate.name == get_export_name(node)]) == 0:
+                    df_calculate.loc[len(df_calculate)] = values
+            elif issubclass(node.__class__, (TriccNodeDisplayCalculateBase, TriccNodeDisplayModel)):
                 if isinstance(node, TriccNodeSelectOption):
                     values = []
                     for column in CHOICE_MAP:

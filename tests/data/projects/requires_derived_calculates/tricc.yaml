@@ -1,0 +1,24 @@
+# A later form reads calculates the form it requires computes but does not persist (the Global
+# ALMANACH after-test forms read age_in_months): feature/20261204-requires-derived-calculates.md.
+title: Requires derived calculates
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormCHTStrategy
+interventions:
+  - id: first
+    name: first
+    title: First visit form
+    activity:
+      - activities/registration.activity.yaml
+  - id: after
+    name: after
+    title: After the tests
+    activity:
+      - activities/results.activity.yaml
+    requires:
+      - first
+    # started from the first form (CHT: a task whose content carries the values it requires)
+    start:
+      "on": follow_up
+      intervention: first
+      due: 0 d

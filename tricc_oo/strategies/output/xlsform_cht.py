@@ -1014,6 +1014,23 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
                 hidden.append(name)
         return hidden
 
+    @staticmethod
+    def _follow_up_contact_names(child_strategy):
+        """The fields the follow-up form reads as ``../inputs/contact/<name>``: its ``requires``
+        encounter reads (feature/20261204-requires-derived-calculates.md), sorted."""
+        from tricc_oo.converters.fhir.populate_helper import populate_uses_inputs_group
+        from tricc_oo.converters.utils import clean_name
+        from tricc_oo.models.calculate import TriccNodePopulate
+
+        nodes = getattr(getattr(child_strategy, "project", None), "required_read_nodes", None) or []
+        return sorted(
+            {
+                clean_name(node.name, replace_dots=True)
+                for node in nodes
+                if isinstance(node, TriccNodePopulate) and populate_uses_inputs_group(node)
+            }
+        )
+
     def link_follow_up(self, child_strategy, start) -> None:
         child_intervention = getattr(getattr(child_strategy, "project", None), "config", None)
         child_id = getattr(child_intervention, "id", None)
@@ -1044,6 +1061,7 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
             applies_field = self._append_start_calculate(child_id, xpath)
             self._rewrite_xlsx(parent_form_id, getattr(self, "_cht_title", parent_form_id))
         hidden_names = self._follow_up_hidden_names(child_strategy)
+        contact_names = self._follow_up_contact_names(child_strategy)
         window = start.window_or_default()
         days = to_days(start.due or 0)
         start_days = to_days(window.before)
@@ -1065,6 +1083,7 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
                     days=days,
                     start=start_days,
                     end=end_days,
+                    contact_names=contact_names,
                 )
             )
         logger.info("Wrote CHT follow-up task module: %s", js_path)
