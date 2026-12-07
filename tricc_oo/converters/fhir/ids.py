@@ -114,11 +114,15 @@ def readable_resource_filename(
 ) -> str:
     """Build a human-readable on-disk filename for a FHIR resource.
 
-    Uses ``name`` (preferred) or ``title``, never the UUID ``id``. The REST
-    ``id`` stays inside the JSON; only the package file stem is readable.
+    Uses ``name`` (preferred) or ``title``. The REST ``id`` stays inside the
+    JSON; only the package file stem is readable. When the name reaches the
+    64-character limit of a FHIR id (it was, or may already have been, cut
+    upstream), the stem ends with the first 8 characters of the ``id``, so two
+    names that differ only after the cut (e.g. the extract and task
+    StructureMaps of a long process) do not share a file.
 
     Args:
-        resource: FHIR resource dict (must not rely on ``id`` for naming).
+        resource: FHIR resource dict; its ``id`` is only used for names at the limit.
         prefix: Optional prefix such as ``Library`` or ``PlanDefinition``.
         fallback: Stem when name/title are missing.
         ext: File extension including the dot.
@@ -126,8 +130,13 @@ def readable_resource_filename(
     Returns:
         Filename like ``PlanDefinition-demo-tricc-main-PD.json``.
     """
-    stem_src = resource.get("name") or resource.get("title") or fallback
-    stem = to_fhir_id(str(stem_src))
+    stem_src = str(resource.get("name") or resource.get("title") or fallback)
+    stem = to_fhir_id(stem_src)
+    rid = resource.get("id")
+    if rid and len(to_fhir_id(stem_src, max_length=len(stem_src) + 8)) >= 64:
+        # The name is (or was already) cut: keep the file unique with a piece of the id
+        suffix = to_fhir_id(str(rid))[:8]
+        stem = f"{to_fhir_id(stem_src, max_length=63 - len(suffix))}-{suffix}"
     if prefix:
         stem = f"{to_fhir_id(prefix)}-{stem}"
     if not ext.startswith("."):
