@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from tricc_oo.converters.duration import coerce_optional_duration, parse_duration
 
-StartOn = Literal["demand", "follow_up"]
+logger = logging.getLogger("default")
+
+#: ``event``: a rule on another intervention (was ``follow_up``, still read); ``task``: raised by a
+#: create_task node. Both are follow-ups, built alike; only the export of their inputs will differ
+#: (fix/20261207-start-on-task.md).
+StartOn = Literal["demand", "event", "task"]
+FOLLOW_UP_STARTS = ("event", "task")
 _START_MIGRATION = (
     "kind/applicability were replaced by start: — see feature/20260915-intervention-start.md"
 )
@@ -51,6 +58,12 @@ class TriccInterventionStart(BaseModel):
                 data["on"] = data.pop(True)
             else:
                 data.pop(True, None)
+        if isinstance(data, dict) and data.get("on") == "follow_up":
+            data = dict(data, on="event")
+            logger.warning(
+                "W_START_FOLLOW_UP_DEPRECATED: tricc.yaml start on: follow_up is read as on: event; "
+                "write on: event (fix/20261207-start-on-task.md)"
+            )
         return data
 
     @field_validator("intervention", "condition")
@@ -82,16 +95,16 @@ class TriccInterventionStart(BaseModel):
     def _on_constraints(self) -> "TriccInterventionStart":
         if self.on == "demand":
             if self.intervention:
-                raise ValueError("start.intervention is only valid when on: follow_up")
+                raise ValueError("start.intervention is only valid when on: event or task")
             if self.due is not None:
-                raise ValueError("start.due is only valid when on: follow_up")
+                raise ValueError("start.due is only valid when on: event or task")
             if "window" in self.model_fields_set and self.window is not None:
-                raise ValueError("start.window is only valid when on: follow_up")
-        elif self.on == "follow_up":
+                raise ValueError("start.window is only valid when on: event or task")
+        elif self.on in FOLLOW_UP_STARTS:
             if not self.intervention:
-                raise ValueError("start.intervention is required when on: follow_up")
+                raise ValueError("start.intervention is required when on: event or task")
             if self.due is None:
-                raise ValueError("start.due is required when on: follow_up")
+                raise ValueError("start.due is required when on: event or task")
             if self.window is None:
                 self.window = TriccStartWindow()
         return self
@@ -194,7 +207,7 @@ class TriccInterventionConfig(BaseModel):
         return [item for item in self.start if item.on == "demand"]
 
     def follow_up_starts(self) -> List[TriccInterventionStart]:
-        return [item for item in self.start if item.on == "follow_up"]
+        return [item for item in self.start if item.on in FOLLOW_UP_STARTS]
 
     def demand_condition(self) -> Optional[str]:
         for item in self.demand_starts():

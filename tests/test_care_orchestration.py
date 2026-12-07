@@ -45,7 +45,7 @@ def test_cht_follow_up_js_and_parent_calculate(tmp_path):
         activity=["b/*"],
         start=[
             {
-                "on": "follow_up",
+                "on": "event",
                 "intervention": "pediatrics",
                 "condition": "\"classification\" = 'pneumonia'",
                 "due": "3 d",
@@ -130,7 +130,7 @@ def test_cht_follow_up_unknown_parent_name_fails(tmp_path):
     parent, child, child_cfg, _ = _cht_parent_child(
         tmp_path,
         {
-            "on": "follow_up",
+            "on": "event",
             "intervention": "pediatrics",
             "condition": "\"classification\" = 'pneumonia'",
             "due": "3 d",
@@ -150,7 +150,7 @@ def test_cht_follow_up_without_condition_always_applies(tmp_path):
     parent, child, child_cfg, child_out = _cht_parent_child(
         tmp_path,
         {
-            "on": "follow_up",
+            "on": "event",
             "intervention": "pediatrics",
             "due": "3 d",
         },

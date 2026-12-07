@@ -743,7 +743,7 @@ path/bridge expressions OR “already captured” so later items still enable. S
 `feature/careplan-intervention-plandefinition.md` for the nesting rationale. With
 `tricc.yaml` `interventions`, each intervention is its own package. On-demand
 eligibility (`start.condition`, `on: demand`) is a CQL applicability `condition` on
-the wrapper action. Follow-up (`on: follow_up`) adds a nested action with
+the wrapper action. Follow-up (`on: event` or `on: task`) adds a nested action with
 `relatedAction` + an ActivityDefinition (`kind: Task`). See
 `feature/20260915-intervention-start.md`. Drawing-level CarePlan orchestration in
 `feature/careplan.md` is superseded.
@@ -780,7 +780,7 @@ once, nested with **one child `action` per non-empty process**
 - **condition** on the wrapper: CQL from `start.condition` when `on: demand` (omitted = always)
 - **No** contained Task ActivityDefinition / **no** `transform` on the Start-care path
 
-Follow-up interventions (`start.on: follow_up`) append a nested action with
+Follow-up interventions (`start.on: event` or `task`) append a nested action with
 `relatedAction` (`after-end` + `offsetDuration` = `due`), optional CQL `condition`,
 timing bounds from `window`, and `definitionCanonical` → `ActivityDefinition/{…}`
 written under `activity-definition/`. Start-care actions still must point at a

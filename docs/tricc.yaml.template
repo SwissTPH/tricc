@@ -118,7 +118,8 @@ parameters:
 #
 # start: when a health worker can open this intervention.
 #   on: demand     — app button, available whenever condition is true
-#   on: follow_up  — task due after another intervention is submitted
+#   on: event      — task due after another intervention is submitted, by a rule (was follow_up)
+#   on: task       — task raised by a create_task node of another intervention (same fields)
 # condition is CQL (same dialect as rhombus / calculate labels).
 # due / window use UCUM time units only: s, min, h, d, wk, mo (mo = 30 d).
 # start may be a list if one intervention is both on demand and a follow-up.
@@ -151,7 +152,7 @@ interventions:
     # read from the encounter as first versions (feature/20261125-requires-and-implied-retrievals.md)
     # requires: [pediatrics]
     start:
-      on: follow_up
+      on: event
       intervention: pediatrics        # parent id; clock starts on its submission
       condition: "classification = 'pneumonia'"
       due: 3 d                        # when the task is due

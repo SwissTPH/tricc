@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from unittest.mock import patch
 
@@ -17,7 +18,7 @@ from tricc_oo.converters.project_config import (
     resolve_output_strategies,
     resolve_segment_globs,
 )
-from tricc_oo.models.project_config import TriccProjectConfig
+from tricc_oo.models.project_config import TriccInterventionStart, TriccProjectConfig
 
 
 def test_missing_config_is_defaults(tmp_path):
@@ -176,7 +177,7 @@ def test_follow_up_requires_parent_and_due():
                         "id": "a",
                         "title": "A",
                         "activity": ["a/*"],
-                        "start": {"on": "follow_up", "due": "3 d"},
+                        "start": {"on": "task", "due": "3 d"},
                     }
                 ]
             }
@@ -189,7 +190,7 @@ def test_follow_up_requires_parent_and_due():
                         "id": "a",
                         "title": "A",
                         "activity": ["a/*"],
-                        "start": {"on": "follow_up", "intervention": "b"},
+                        "start": {"on": "task", "intervention": "b"},
                     },
                     {"id": "b", "title": "B", "activity": ["b/*"]},
                 ]
@@ -207,7 +208,7 @@ def test_follow_up_unknown_parent_fails():
                         "title": "Child",
                         "activity": ["c/*"],
                         "start": {
-                            "on": "follow_up",
+                            "on": "task",
                             "intervention": "missing",
                             "due": "3 d",
                         },
@@ -227,7 +228,7 @@ def test_follow_up_parses_due_and_window():
                     "title": "C",
                     "activity": ["c/*"],
                     "start": {
-                        "on": "follow_up",
+                        "on": "task",
                         "intervention": "parent",
                         "condition": "classification = 'pneumonia'",
                         "due": "3 d",
@@ -369,3 +370,48 @@ def test_find_config_next_to_file(tmp_path):
     drawio.write_text("x", encoding="utf-8")
     found = find_project_config_path(str(drawio))
     assert found == str(tmp_path / "tricc.yaml")
+
+
+def test_follow_up_is_read_as_event(caplog):
+    """``on: follow_up`` (before 2026-12-07) is read as ``on: event``, with a warning."""
+    with caplog.at_level(logging.WARNING, logger="default"):
+        config = TriccProjectConfig.model_validate(
+            {
+                "interventions": [
+                    {"id": "parent", "title": "P", "activity": ["p/*"]},
+                    {
+                        "id": "child",
+                        "title": "C",
+                        "activity": ["c/*"],
+                        "start": {"on": "follow_up", "intervention": "parent", "due": "3 d"},
+                    },
+                ]
+            }
+        )
+    child = config.interventions[1]
+    assert child.start[0].on == "event"
+    assert child.follow_up_starts() == child.start
+    assert "W_START_FOLLOW_UP_DEPRECATED" in caplog.text
+
+
+def test_task_start_from_yaml_on_key():
+    """The editor writes ``on: task``; PyYAML reads the key ``on`` as True."""
+    import yaml
+
+    data = yaml.safe_load("on: task\nintervention: parent\ndue: 0 d\n")
+    start = TriccInterventionStart.model_validate(data)
+    assert start.on == "task" and start.due == 0
+
+
+@pytest.mark.parametrize("on", ["event", "task"])
+def test_event_and_task_are_follow_ups(on):
+    config = TriccProjectConfig.model_validate(
+        {
+            "interventions": [
+                {"id": "parent", "title": "P", "activity": ["p/*"]},
+                {"id": "child", "title": "C", "activity": ["c/*"],
+                 "start": {"on": on, "intervention": "parent", "due": "1 d"}},
+            ]
+        }
+    )
+    assert config.interventions[1].follow_up_starts()[0].on == on
