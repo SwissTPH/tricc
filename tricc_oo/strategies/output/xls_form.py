@@ -20,8 +20,10 @@ from tricc_oo.models.ordered_set import OrderedSet
 from tricc_oo.models.calculate import (
     TriccNodeDisplayCalculateBase,
     TriccNodeActivityStart,
+    TriccNodePopulate,
 )
 from tricc_oo.models.tricc import (
+    TriccNodeActivity,
     TriccNodeBaseModel,
     TriccNodeSelectOption,
     TriccNodeSelect,
@@ -32,6 +34,8 @@ from tricc_oo.models.tricc import (
     TRICC_TRUE_VALUE,
 )
 from tricc_oo.converters.tricc_to_xls_form import get_export_name, BOOLEAN_MAP
+from tricc_oo.converters.retrieval import is_retrieval_node
+from tricc_oo.converters.fhir.populate_helper import is_derived_populate
 
 from tricc_oo.models.lang import SingletonLangClass
 
@@ -336,6 +340,100 @@ class XLSFormStrategy(BaseOutPutStrategy):
 
     def process_export(self, start_pages, **kwargs):
         self.activity_export(start_pages["main"], **kwargs)
+        self.inject_encounter_reads(start_pages["main"], **kwargs)
+
+    def export_inputs(self, activity, inputs=None, _visited=None, **kwargs):
+        """The populate nodes of ``activity`` and of the activities it contains, each page once.
+
+        An activity can list itself, or a page already walked, among its nodes (a page reached
+        by ``goto``); those are skipped so the walk ends."""
+        inputs = [] if inputs is None else inputs
+        visited = set() if _visited is None else _visited
+        visited.add(id(activity))
+        for node in activity.nodes.values():
+            if isinstance(node, TriccNodeActivity):
+                if id(node) not in visited:
+                    inputs = self.export_inputs(node, inputs, visited, **kwargs)
+            # retrievals get their own rows (XLSFormStrategy.get_retrieval_lines)
+            elif isinstance(node, TriccNodePopulate) and not is_retrieval_node(node) \
+                    and not is_derived_populate(node) and all(n is not node for n in inputs):
+                inputs.append(node)
+        return inputs
+
+    #: populate ``data_type`` (Questionnaire item type) -> XLSForm question type
+    POPULATE_QUESTION_TYPES = {
+        "integer": "integer",
+        "decimal": "decimal",
+        "quantity": "decimal",
+        "date": "date",
+        "datetime": "dateTime",
+        "string": "text",
+    }
+
+    def _populate_question_type(self, node) -> tuple:
+        """``(type, choices)`` of the question asking ``node`` again: a select of its answer codes
+        (``option_codes``: label -> code); yes / no for a boolean, a proposed diagnosis
+        (``Condition``) or its accept / reject answer; else by ``data_type`` (text when unknown)."""
+        option_codes = getattr(node, "option_codes", None) or {}
+        list_name = f"{get_export_name(node)}_values"
+        if option_codes:
+            return f"select_one {list_name}", [(list_name, code, label) for label, code in option_codes.items()]
+        # a boolean, a proposed diagnosis (Condition) or its accept / reject answer (true / false)
+        if (
+            getattr(node, "data_type", None) == "boolean"
+            or getattr(node, "concept_type", None) == "Condition"
+            or str(node.name).startswith("pre_final.")
+        ):
+            return f"select_one {list_name}", [
+                (list_name, BOOLEAN_MAP[str(TRICC_TRUE_VALUE)], "Yes"),
+                (list_name, BOOLEAN_MAP[str(TRICC_FALSE_VALUE)], "No"),
+            ]
+        return self.POPULATE_QUESTION_TYPES.get(getattr(node, "data_type", None) or "", "text"), []
+
+    def inject_encounter_reads(self, activity, **kwargs) -> None:
+        """Ask again each populate node (``requires`` encounter reads ``load_<concept>`` /
+        ``<concept>_Vv_1``, patient or location populates): an ODK form reads no record.
+
+        One question each, not required, no relevance, with the concept's label and type, in a
+        first page "Values recorded earlier" (fix/20261206-cdss-encounter-read-rows.md). They are
+        not walked: CHT writes them in its ``inputs`` group instead. A name already in the survey
+        keeps its row.
+        """
+        from tricc_oo.serializers.xls_form import get_input_calc_line
+
+        names = set(self.df_survey["name"])
+        columns = list(SURVEY_MAP)
+        rows, choices = [], []
+        for node in self.export_inputs(activity, **kwargs):
+            row = dict(zip(columns, get_input_calc_line(node)))
+            if row["name"] in names:
+                continue
+            names.add(row["name"])
+            row["type"], node_choices = self._populate_question_type(node)
+            row["calculation"] = ""
+            label = langs.get_trads(node.label or node.name, force_dict=True)
+            for column, text in zip(langs.get_trads_map("label"), label.values()):
+                row[column] = text
+            rows.append([row[c] for c in columns])
+            choices += node_choices
+        if not rows:
+            return
+        group = dict.fromkeys(columns, "")
+        group.update({"type": "begin_group", "name": "values_recorded_earlier", "appearance": "field-list"})
+        for column, text in zip(
+            langs.get_trads_map("label"), langs.get_trads("Values recorded earlier", force_dict=True).values()
+        ):
+            group[column] = text
+        end = dict.fromkeys(columns, "")
+        end.update({"type": "end_group", "name": "values_recorded_earlier_end"})
+        rows = [[group[c] for c in columns]] + rows + [[end[c] for c in columns]]
+        self.df_survey = pd.concat([pd.DataFrame(rows, columns=columns), self.df_survey], ignore_index=True)
+        for list_name, value, label in choices:
+            choice = dict.fromkeys(CHOICE_MAP, "")
+            choice.update({"list_name": list_name, "value": value})
+            for column, text in zip(langs.get_trads_map("label"), langs.get_trads(label, force_dict=True).values()):
+                choice[column] = text
+            self.df_choice.loc[len(self.df_choice)] = [choice[c] for c in CHOICE_MAP]
 
     def activity_export(self, activity, processed_nodes=None, **kwargs):
         if processed_nodes is None:
