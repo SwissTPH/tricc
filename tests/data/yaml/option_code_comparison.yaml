@@ -1,0 +1,32 @@
+# An option code compared with its select is the answer code, also when the option of a
+# select_multiple has a boolean calculate of the same name ("rash" is true reads that one).
+id: option_code_comparison
+title: Option code comparison
+process: main
+nodes:
+  - {id: s, type: start, form_id: option_code_comparison}
+  - id: m
+    type: select_multiple
+    name: signs
+    label: "Signs"
+    options:
+      - {id: m1, name: rash, label: "Rash"}
+      - {id: m2, name: pain, label: "Pain"}
+  - id: o
+    type: select_one
+    name: color
+    label: "Color"
+    options:
+      - {id: o1, name: red, label: "Red"}
+      - {id: o2, name: blue, label: "Blue"}
+  - {id: n1, type: note, name: only_rash, label: "Only rash", relevance: "\"signs\" = \"rash\""}
+  - {id: n2, type: note, name: has_rash, label: "Rash", relevance: "\"rash\" is true"}
+  - {id: n3, type: note, name: not_red, label: "Not red", relevance: "\"color\" != \"red\""}
+  - {id: e, type: end}
+edges:
+  - {id: e1, source: s, target: m}
+  - {id: e2, source: m, target: o}
+  - {id: e3, source: o, target: n1}
+  - {id: e4, source: n1, target: n2}
+  - {id: e5, source: n2, target: n3}
+  - {id: e6, source: n3, target: e}

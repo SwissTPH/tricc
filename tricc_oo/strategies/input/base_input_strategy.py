@@ -68,7 +68,10 @@ class BaseInputStrategy:
             for process in self.processes:
                 if process in [p[0] for p in page_processes]:
                     sorted_pages[process] = [p[1] for p in page_processes if p[0] == process]
-                elif process == "determine-diagnosis" and diags:
+                # only when the form proposes a classification: its manual classifications list
+                # them (a form with anchors only reads final.<code> from the form it requires:
+                # feature/20261204-requires-derived-calculates.md)
+                elif process == "determine-diagnosis" and diags and unique_diags:
                     diags_activity = create_determine_diagnosis_activity(unique_diags)
                     sorted_pages[process] = [diags_activity]
                     project.start_pages["determine-diagnosis"] = diags_activity

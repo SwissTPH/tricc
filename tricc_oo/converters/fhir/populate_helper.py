@@ -21,6 +21,9 @@ logger = logging.getLogger("default")
 MASTER_CONTEXTS = frozenset({"patient", "facility", "practitioner", "location"})
 ENCOUNTER_CONTEXT = "encounter"
 HISTORY_CONTEXT = "history"
+# computed from the values read from the encounter, not read itself: a calculate the required
+# intervention gets from its flow, rebuilt here (feature/20261204-requires-derived-calculates.md)
+DERIVED_CONTEXT = "derived"
 ALLOWED_CONTEXTS = MASTER_CONTEXTS | {ENCOUNTER_CONTEXT, HISTORY_CONTEXT}
 # CHT injects external data two ways: the form's ``inputs`` group (contact-doc
 # fields and task ``modifyContent`` keys, read as ``../inputs/contact/<field>``)
@@ -346,6 +349,11 @@ def populate_unit(node) -> Optional[str]:
         return None
     unit = getattr(node, "unit", None)
     return str(unit).strip() or None if unit else None
+
+
+def is_derived_populate(node) -> bool:
+    """True for a populate computed from the encounter reads (``context="derived"``)."""
+    return getattr(node, "context", None) == DERIVED_CONTEXT
 
 
 def populate_uses_inputs_group(node) -> bool:
