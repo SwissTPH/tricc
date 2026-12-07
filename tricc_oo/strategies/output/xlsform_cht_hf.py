@@ -16,6 +16,11 @@ logger = logging.getLogger("default")
 @register_output_strategy("XLSFormCHTHFStrategy")
 class XLSFormCHTHFStrategy(XLSFormCHTStrategy):
 
+    def inputs_group_contexts(self) -> frozenset:
+        """The form is opened on the health facility: its location / facility populates are
+        fields of that contact (feature/20261207-cht-populate-by-start.md)."""
+        return super().inputs_group_contexts() | {"location", "facility"}
+
     def get_contact_inputs(self, df_inputs):
         return None
 

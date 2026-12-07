@@ -93,9 +93,11 @@ def test_required_intervention_provides_its_inputs():
 
 def test_required_concept_is_the_first_version_cht(tmp_path):
     survey = _survey(_build(tmp_path, "XLSFormCHTStrategy"), "consult")
-    # the encounter read of the triage weight (CHT: the task-injected inputs group)
-    assert survey.loc["weight", "type"] == "hidden"
-    assert survey.loc["weight_Vv_1", "calculation"] == "../inputs/contact/weight"
+    # the encounter read of the triage weight; the consult is opened on demand, so it reads the
+    # contact summary, recorded within a day (feature/20261207-cht-populate-by-start.md; a form
+    # opened from a task reads ../inputs/contact: tests/test_cht_populate_by_start.py)
+    assert "weight" not in survey.index
+    assert survey.loc["weight_Vv_1", "calculation"] == "coalesce(instance('contact-summary')/context/weight_P1D,'')"
     # a reference before the redefinition reads it
     assert survey.loc["low_weight_note", "relevance"] == "${weight_Vv_1}<5"
     # the form's own weight is a later version, prefilled from the read (inheritance)
@@ -104,7 +106,7 @@ def test_required_concept_is_the_first_version_cht(tmp_path):
     # a reference after it reads the new version
     assert "${weight_Vv_2}" in survey.loc["heavy", "calculation"]
     # an activity prerequisite
-    assert survey.loc["load_muac", "calculation"] == "../inputs/contact/muac"
+    assert survey.loc["load_muac", "calculation"] == "coalesce(instance('contact-summary')/context/muac_P1D,'')"
     assert survey.loc["muac_note", "relevance"] == "${load_muac}<115"
 
 

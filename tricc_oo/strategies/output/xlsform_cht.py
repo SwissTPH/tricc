@@ -11,7 +11,7 @@ import pandas as pd
 from pyxform.xls2xform import convert
 
 from tricc_oo.models.lang import SingletonLangClass
-from tricc_oo.converters.fhir.populate_helper import populate_uses_inputs_group
+from tricc_oo.converters.fhir.populate_helper import ENCOUNTER_CONTEXT, populate_uses_inputs_group
 from tricc_oo.models.calculate import TriccNodeEnd, TriccNodePopulate
 from tricc_oo.models.base import TriccOperation, TriccReference
 from tricc_oo.models.tricc import TriccNodeDisplayModel
@@ -844,8 +844,43 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
 
         return generated_files
 
+    def inputs_group_contexts(self) -> frozenset:
+        """Populate contexts read through ``inputs/contact``: a form opened from a task gets the
+        encounter reads (``requires``, handed over by the task JS) and the patient fields (the
+        contact it is opened on); an on-demand form reads everything from the contact summary
+        (feature/20261207-cht-populate-by-start.md)."""
+        config = getattr(self.project, "config", None)
+        if config is not None and config.task_started():
+            return frozenset({ENCOUNTER_CONTEXT, "patient"})
+        return frozenset()
+
+    def route_populates(self) -> None:
+        """Set ``inputs_group`` on every populate node of the form (not retrievals, not derived
+        calculates); the export names follow it (``load_<name>`` beside its inputs field)."""
+        from tricc_oo.converters.fhir.populate_helper import DERIVED_CONTEXT
+        from tricc_oo.converters.retrieval import is_retrieval_node
+
+        contexts = self.inputs_group_contexts()
+        nodes = [
+            node
+            for page in (getattr(self.project, "pages", None) or {}).values()
+            for node in (getattr(page, "nodes", None) or {}).values()
+        ]
+        nodes += list(getattr(self.project, "required_read_nodes", None) or [])
+        for node in nodes:
+            if not isinstance(node, TriccNodePopulate) or is_retrieval_node(node):
+                continue
+            if node.context == DERIVED_CONTEXT:
+                continue
+            routed = node.context in contexts
+            if node.inputs_group is not routed:
+                node.inputs_group = routed
+                if getattr(node, "export_name", None) is not None:
+                    node.export_name = None
+
     def execute(self):
         """Override execute to handle multiple output files from CHT strategy."""
+        self.route_populates()
         version = datetime.datetime.now().strftime("%Y%m%d%H%M")
         logger.info(f"build version: {version}")
         if "main" in self.project.start_pages:
@@ -919,7 +954,11 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
         Returns:
             The path written, or None when the form reads no contact-summary key.
         """
-        from tricc_oo.converters.fhir.populate_helper import populate_source_concept
+        from tricc_oo.converters.fhir.populate_helper import (
+            ENCOUNTER_CONTACT_SUMMARY_PERIOD,
+            get_cht_contact_summary_key,
+            populate_source_concept,
+        )
         from tricc_oo.converters.retrieval import contact_summary_keys, is_retrieval_node, iter_retrievals
         from tricc_oo.converters.tricc_to_xls_form import _concept_export_base_name
 
@@ -929,9 +968,16 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
                 if (
                     isinstance(node, TriccNodePopulate)
                     and not is_retrieval_node(node)
-                    and node.context in ("history",)
+                    and node.context in ("history", ENCOUNTER_CONTEXT)
                     and not populate_uses_inputs_group(node)
                 ):
+                    if node.context == ENCOUNTER_CONTEXT:
+                        # an encounter read of a form not opened from a task
+                        key = get_cht_contact_summary_key(node)
+                        populates.append(
+                            (key, populate_source_concept(node), "history", ENCOUNTER_CONTACT_SUMMARY_PERIOD)
+                        )
+                        continue
                     key = _concept_export_base_name(node)
                     populates.append((key, populate_source_concept(node), node.context, node.period))
         keys = contact_summary_keys(iter_retrievals(self.project), sorted(set(populates)))
@@ -1027,7 +1073,8 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
             {
                 clean_name(node.name, replace_dots=True)
                 for node in nodes
-                if isinstance(node, TriccNodePopulate) and populate_uses_inputs_group(node)
+                if isinstance(node, TriccNodePopulate) and node.context == ENCOUNTER_CONTEXT
+                and populate_uses_inputs_group(node)
             }
         )
 

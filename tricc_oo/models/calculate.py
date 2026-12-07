@@ -77,6 +77,10 @@ class TriccNodePopulate(TriccNodeFakeCalculateBase):
     unit: Optional[str] = None
     unit_system: Optional[str] = None
     unit_code: Optional[str] = None
+    # set by an output strategy that routes populates by the form's start (CHT: True = the
+    # ``inputs`` group, False = the contact summary); None = by context
+    # (feature/20261207-cht-populate-by-start.md)
+    inputs_group: Optional[bool] = None
     # option label -> code of the select it reads (an encounter read of a required select), so
     # ``"concept[label]"`` resolves (feature/20261204-requires-derived-calculates.md)
     option_codes: Dict[str, str] = {}

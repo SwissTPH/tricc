@@ -116,7 +116,9 @@ parameters:
 # The same glob may appear on several interventions; each intervention is
 # converted separately (shared files are read once per intervention).
 #
-# start: when a health worker can open this intervention.
+# start: when a health worker can open this intervention (one start per intervention).
+#   CHT: a form opened from a task (event, task) reads its requires and patient populates
+#   from inputs/contact; an on-demand form reads them from the contact summary.
 #   on: demand     — app button, available whenever condition is true
 #   on: event      — task due after another intervention is submitted, by a rule (was follow_up)
 #   on: task       — task raised by a create_task node of another intervention (same fields)

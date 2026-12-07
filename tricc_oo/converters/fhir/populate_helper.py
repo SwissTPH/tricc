@@ -363,14 +363,31 @@ def populate_uses_inputs_group(node) -> bool:
     calculate that reads it; contact-summary backed nodes need the calculate only
     (see ``get_cht_contact_summary_expression``).
     """
+    routed = getattr(node, "inputs_group", None)
+    if routed is not None:
+        return routed
     return getattr(node, "context", None) in INPUTS_GROUP_CONTEXTS
+
+
+#: an encounter read of a form not started by a task: recorded within this window
+#: (feature/20261207-cht-populate-by-start.md)
+ENCOUNTER_CONTACT_SUMMARY_PERIOD = "P1D"
+
+
+def get_cht_contact_summary_key(node, replace_dots: bool = True) -> str:
+    """The contact-summary key of a populate node: its concept name, plus the window for an
+    encounter read (``weight_P1D``), as retrieval keys are named."""
+    from tricc_oo.converters.tricc_to_xls_form import _concept_export_base_name
+
+    key = _concept_export_base_name(node, replace_dots=replace_dots)
+    if getattr(node, "context", None) == ENCOUNTER_CONTEXT:
+        key = f"{key}_{ENCOUNTER_CONTACT_SUMMARY_PERIOD}"
+    return key
 
 
 def get_cht_contact_summary_expression(node: "TriccNodePopulate", replace_dots: bool = True) -> str:
     """XLSForm/CHT calculate binding against contact-summary context."""
-    from tricc_oo.converters.tricc_to_xls_form import _concept_export_base_name
-
-    key = _concept_export_base_name(node, replace_dots=replace_dots)
+    key = get_cht_contact_summary_key(node, replace_dots=replace_dots)
     return f"coalesce(instance('contact-summary')/context/{key},'')"
 
 
