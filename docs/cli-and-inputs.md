@@ -189,7 +189,7 @@ interventions:
   Without interventions, a single strategy still writes directly into `-o` (same as
   today). Several strategies without interventions write `{ -o }/{strategy}/`.
 - **`start`** says when the intervention can be opened (`on: demand` or
-  `on: follow_up`). `condition` is CQL. See `feature/20260915-intervention-start.md`.
+  `on: event` (formerly `on: follow_up`) or `on: task` (raised by a create_task node)). `condition` is CQL. See `feature/20260915-intervention-start.md`.
   `kind` and `applicability` are no longer valid keys.
 
 ## Input behavior

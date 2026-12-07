@@ -516,7 +516,7 @@ class TestOpenSRPStrategyInit(unittest.TestCase):
                 activity=["b/*"],
                 start=[
                     {
-                        "on": "follow_up",
+                        "on": "task",
                         "intervention": "pediatrics",
                         "condition": "classification = 'pneumonia'",
                         "due": "3 d",
