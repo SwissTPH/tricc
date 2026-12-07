@@ -1,8 +1,8 @@
 """Encounter reads (``requires``) and populates in XLSForm / ODK CDSS forms.
 
-fix/20261206-cdss-encounter-read-rows.md: ODK reads no record, so each read is a hidden
-``calculate`` row with an empty value; before the fix the forms referenced fields that had no
-row and pyxform rejected them.
+fix/20261206-cdss-encounter-read-rows.md: ODK reads no record, so each read is asked again: a
+question with the concept's label and type, not required, no relevance; before the fix the forms
+referenced fields that had no row and pyxform rejected them.
 """
 
 from __future__ import annotations
@@ -30,18 +30,24 @@ def _build(tmp_path, strategy):
 
 
 @pytest.mark.parametrize("strategy", ["XLSFormStrategy", "XLSFormCDSSStrategy"])
-def test_encounter_reads_are_empty_calculates(tmp_path, strategy):
+def test_encounter_reads_are_asked_again(tmp_path, strategy):
     path = _build(tmp_path, strategy)
-    survey = pd.read_excel(path, sheet_name="survey", dtype=str).fillna("").set_index("name")
-    for name in ("weight_Vv_1", "load_muac"):
-        assert survey.loc[name, "type"] == "calculate"
-        assert survey.loc[name, "calculation"] == "''"
+    survey = pd.read_excel(path, sheet_name="survey", dtype=str).fillna("")
+    label = next(c for c in survey.columns if c.startswith("label"))
+    rows = survey.set_index("name")
+    for name, text in (("weight_Vv_1", "Weight (kg)"), ("load_muac", "MUAC (mm)")):
+        row = rows.loc[name]
+        assert row["type"] == "decimal"
+        assert row[label] == text
+        assert row["required"] == "" and row["relevance"] == "" and row["calculation"] == ""
+    # in a first page, before the first reference
+    names = list(survey["name"])
+    assert names.index("values_recorded_earlier") < names.index("weight_Vv_1") < names.index("low_weight_note")
+    assert rows.loc["values_recorded_earlier", "appearance"] == "field-list"
+    assert names.count("weight_Vv_1") == 1
     # the references still read them
-    assert survey.loc["low_weight_note", "relevance"] == "${weight_Vv_1}<5"
-    assert survey.loc["muac_note", "relevance"] == "${load_muac}<115"
-    # one row each, before the first reference
-    assert list(survey.index).count("weight_Vv_1") == 1
-    assert list(survey.index).index("weight_Vv_1") < list(survey.index).index("low_weight_note")
+    assert rows.loc["low_weight_note", "relevance"] == "${weight_Vv_1}<5"
+    assert rows.loc["muac_note", "relevance"] == "${load_muac}<115"
     convert(xlsform=path)
 
 
