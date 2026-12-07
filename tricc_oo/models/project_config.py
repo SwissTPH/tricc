@@ -153,6 +153,16 @@ class TriccInterventionConfig(BaseModel):
             data = {**data, "start": [start]}
         return data
 
+    @field_validator("start")
+    @classmethod
+    def _one_start(cls, value: List[TriccInterventionStart]) -> List[TriccInterventionStart]:
+        if len(value) > 1:
+            raise ValueError(
+                "an intervention has one start; make another intervention for another start "
+                "(feature/20261207-cht-populate-by-start.md)"
+            )
+        return value
+
     @field_validator("id", "title")
     @classmethod
     def _non_empty_str(cls, value: str) -> str:
@@ -208,6 +218,10 @@ class TriccInterventionConfig(BaseModel):
 
     def follow_up_starts(self) -> List[TriccInterventionStart]:
         return [item for item in self.start if item.on in FOLLOW_UP_STARTS]
+
+    def task_started(self) -> bool:
+        """True when the intervention is opened from a task (``on: event`` / ``on: task``)."""
+        return any(item.on in FOLLOW_UP_STARTS for item in self.start)
 
     def demand_condition(self) -> Optional[str]:
         for item in self.demand_starts():

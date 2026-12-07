@@ -91,10 +91,15 @@ def get_export_name(node, replace_dots=True):
         elif node.last is False:
             node.export_name = _concept_export_base_name(node, replace_dots) + VERSION_SEPARATOR + str(node.version)
             node.export_name = clean_name(node.export_name, replace_dots=replace_dots)
-        elif isinstance(node, TriccNodePopulate) and populate_uses_inputs_group(node):
+        elif isinstance(node, TriccNodePopulate) and (
+            populate_uses_inputs_group(node) or getattr(node, "context", None) == "encounter"
+        ):
             # The inputs-group field is named after the source document field, so the
             # value needs a second, distinct name to be referenced from the survey
-            # (fix/20260821-merge-input-into-populate.md).
+            # (fix/20260821-merge-input-into-populate.md). An encounter read keeps that name
+            # when it is read from the contact summary (a form not opened from a task), so it
+            # never meets a built-in field such as ``data_load``
+            # (feature/20261207-cht-populate-by-start.md).
             node.export_name = clean_name("load." + node.name, replace_dots=replace_dots)
         else:
             node.export_name = _concept_export_base_name(node, replace_dots)
