@@ -2,10 +2,6 @@ import logging
 import re
 from typing import List
 
-from tricc_oo.models.tricc import TriccNodeActivity
-from tricc_oo.models.calculate import TriccNodePopulate
-from tricc_oo.converters.retrieval import is_retrieval_node
-from tricc_oo.converters.fhir.populate_helper import is_derived_populate
 from tricc_oo.models.base import (
     TriccOperation,
     TriccOperator,
@@ -44,6 +40,7 @@ class XLSFormCDSSStrategy(XLSFormStrategy):
 
     def process_export(self, start_pages, **kwargs):
         self.activity_export(start_pages[self.processes[0]], **kwargs)
+        self.inject_encounter_reads(start_pages[self.processes[0]], **kwargs)
 
     def generate_export(self, node, **kwargs):
         # Coalesce($this, …) becomes coalesce(${…},'') plus triggers (CDSS only).
@@ -122,24 +119,6 @@ class XLSFormCDSSStrategy(XLSFormStrategy):
             node.trigger = _comma_join_survey_trigger_refs(existing_str, new_trigger)
         else:
             node.trigger = new_trigger
-
-    def export_inputs(self, activity, inputs=None, _visited=None, **kwargs):
-        """The populate nodes of ``activity`` and of the activities it contains, each page once.
-
-        An activity can list itself, or a page already walked, among its nodes (a page reached
-        by ``goto``); those are skipped so the walk ends."""
-        inputs = [] if inputs is None else inputs
-        visited = set() if _visited is None else _visited
-        visited.add(id(activity))
-        for node in activity.nodes.values():
-            if isinstance(node, TriccNodeActivity):
-                if id(node) not in visited:
-                    inputs = self.export_inputs(node, inputs, visited, **kwargs)
-            # retrievals get their own rows (XLSFormStrategy.get_retrieval_lines)
-            elif isinstance(node, TriccNodePopulate) and not is_retrieval_node(node) \
-                    and not is_derived_populate(node) and all(n is not node for n in inputs):
-                inputs.append(node)
-        return inputs
 
     def tricc_operation_age_day(self, ref_expressions, original_references=None):
         dob_node_name = ref_expressions[0].value if ref_expressions else "birthday"
