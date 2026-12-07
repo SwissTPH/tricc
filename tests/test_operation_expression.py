@@ -86,7 +86,7 @@ CASES = [
         "not_eq",
         op(TriccOperator.NOT, op(TriccOperator.EQUAL, ref("x"), st(1))),
         "not(${x}=1)",
-        "not Helper.GetObservationValue('x') = 1",
+        "not (Helper.GetObservationValue('x') = 1)",
         "(%resource.repeat(item).where(linkId='x').answer.where($this.exists()).value = 1.0).not()",
     ),
     (

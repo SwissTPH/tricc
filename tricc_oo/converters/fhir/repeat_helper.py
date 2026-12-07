@@ -247,6 +247,18 @@ define function GetHistoryObservationValueSince(
 define function LatestObservationTime(code String, since DateTime):
   (GetHistoryObservationSince(code, since, 1, null).effective as FHIR.dateTime).value
 
+// Option codes of a select_multiple answered in the current encounter: one Observation
+// per ticked option (fix/20261207-cql-typed-populate-reads.md).
+// Null when none, so Coalesce falls through to an earlier answer.
+define function GetEncounterObservationCodes(code String):
+  if exists GetObservations(code) then
+    distinct(
+      (GetObservations(code)) O
+        where ObservationRepeatIndex(O) is null or ObservationRepeatIndex(O) = 1
+        return ValueAsString(O.value)
+    )
+  else null as List<String>
+
 // Time of the latest Observation of `code` in the current encounter (LatestDate
 // retrieval, feature/20261125-populate-read-date.md).
 define function GetEncounterObservationTime(code String):
