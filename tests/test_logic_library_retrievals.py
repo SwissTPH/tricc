@@ -300,6 +300,32 @@ def _with_reader(root, tmp):
 
 STRATEGIES = ("XLSFormStrategy", "XLSFormCHTStrategy", "FHIRStrategy")
 
+#: the output modules that stamp a build time (``%Y%m%d%H%M`` content versions)
+_CLOCK_MODULES = (
+    "tricc_oo.strategies.output.base_output_strategy",
+    "tricc_oo.strategies.output.xls_form",
+    "tricc_oo.strategies.output.xlsform_cht",
+    "tricc_oo.strategies.output.fhir_form",
+)
+
+
+@pytest.fixture(autouse=True)
+def _frozen_build_time(monkeypatch):
+    """One build time for every build of a test: two builds compared byte for byte must not
+    differ by a content version stamped in another minute (fix/20261207-library-test-build-time.md)."""
+    import datetime
+    import importlib
+
+    class _Frozen(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 1, 12, 0, tzinfo=tz)
+
+    clock = SimpleNamespace(**{k: getattr(datetime, k) for k in dir(datetime) if not k.startswith("__")})
+    clock.datetime = _Frozen
+    for name in _CLOCK_MODULES:
+        monkeypatch.setattr(importlib.import_module(name), "datetime", clock)
+
 
 def _outputs(root, out, strategies=STRATEGIES):
     """Every output file of the strategies, by path relative to ``out``, as comparable text."""
@@ -333,7 +359,10 @@ def _same(before, after):
 
 
 def test_the_project_in_library_form_builds_to_the_same_output(tmp_path):
-    _same(_outputs(ORIGINAL, tmp_path / "original"), _outputs(IN_LIBRARY, tmp_path / "library"))
+    before = _outputs(ORIGINAL, tmp_path / "original")
+    # the content version is the frozen build time, not the minute of each build
+    assert any(b"202601011200" in content for content in before.values())
+    _same(before, _outputs(IN_LIBRARY, tmp_path / "library"))
 
 
 def test_every_library_retrieval_builds_to_the_same_fhir(tmp_path):
