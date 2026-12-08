@@ -148,7 +148,7 @@ from tricc_oo.models.tricc import (
     TriccNodeSelectYesNo,
     TriccNodeTrigger,
 )
-from tricc_oo.models.calculate import TriccNodeDisplayCalculateBase, TriccNodePopulate
+from tricc_oo.models.calculate import TriccNodeCreateTask, TriccNodeDisplayCalculateBase, TriccNodePopulate
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.visitors.tricc import (
@@ -418,6 +418,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         # generated Helper defines replacing Helper function calls in item defines, by name
         # (feature/20261125-requires-and-implied-retrievals.md §4)
         self._helper_defines: Dict[str, str] = {}
+        # Create task nodes reached by the walk, per target intervention
+        # (feature/20261208-create-task-fhir.md)
+        self.create_tasks: Dict[str, list] = {}
         # select_multiple concept names (populate list carry, feature/20260929-cql-populate-wiring.md §10)
         self._select_multiple_concepts: set = set()
         self.structuremaps: Dict[str, dict] = {}
@@ -707,6 +710,8 @@ class FHIRStrategy(BaseOutPutStrategy):
         until a corresponding end node is seen. ``_flatten_sections`` then turns
         that nesting into one level of sections.
         """
+        if isinstance(node, TriccNodeCreateTask):
+            self._register_create_task(node)
         tricc_type = getattr(node, 'tricc_type', None)
         if tricc_type is None:
             tricc_type = getattr(node, 'type', None) or str(getattr(node, '__class__', '')).lower()
@@ -3106,6 +3111,30 @@ class FHIRStrategy(BaseOutPutStrategy):
             return expression
         logic_type = populate_logic_type(node) or self._cql_reference_item_type(node)
         return wrap_cql_for_item_type(expression, logic_type, qualified=False)
+
+    #: How recent the trigger of a Create task node must be when the PlanDefinition is applied
+    CREATE_TASK_TRIGGER_WINDOW = "1 day"
+
+    @staticmethod
+    def create_task_define(target: str) -> str:
+        """Name of the Helper define that is true when a Create task node for ``target`` fired."""
+        return f"task.{target}"
+
+    def _register_create_task(self, node) -> None:
+        """Record a Create task node reached by the walk, and the Helper define reading its
+        trigger: the calculate ``task.<target>`` recorded true within the last day (the
+        PlanDefinition is applied after the form, outside its encounter)."""
+        expression = getattr(node, "expression", None)
+        if isinstance(expression, TriccStatic) and expression.value is False:
+            return  # switched off where it is read (a block call's parameter)
+        nodes = self.create_tasks.setdefault(node.intervention, [])
+        if node not in nodes:
+            nodes.append(node)
+        code = node.name.replace("'", "\\'")
+        self._helper_defines[self.create_task_define(node.intervention)] = (
+            f"ValueAsBoolean(GetHistoryObservationValueSince('{code}', Now() - "
+            f"{self.CREATE_TASK_TRIGGER_WINDOW}, 1, null)) is true"
+        )
 
     def _helper_define(self, base: str, body: str) -> str:
         """Name of the generated Helper define holding ``body`` (``base``, ``base:2``… when

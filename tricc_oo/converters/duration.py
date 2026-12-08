@@ -16,11 +16,17 @@ SECONDS_PER_UNIT = {
     "mo": 30 * 86400,  # approximation, documented in the spec
 }
 _DURATION_RE = re.compile(r"^\s*([+-]?\d+(?:\.\d+)?)\s*([A-Za-z]+)\s*$")
+# ISO-8601 duration (a Create task node's ``delay``: ``P0D``, ``P2D``, ``PT6H``); Y and M as 365 / 30 days
+_ISO_DURATION_RE = re.compile(
+    r"^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$"
+)
+_ISO_SECONDS = (365 * 86400, 30 * 86400, 7 * 86400, 86400, 3600, 60, 1)
 FHIR_DURATION_SYSTEM = "http://unitsofmeasure.org"
 
 
 def parse_duration(value: Union[str, int, float, None], field_name: str = "duration") -> int:
-    """Return seconds for a UCUM time quantity (``3 d``, ``90 min``). Integers are seconds."""
+    """Return seconds for a UCUM time quantity (``3 d``, ``90 min``) or an ISO-8601 duration
+    (``P3D``, ``PT6H``). Integers are seconds."""
     if value is None or value == "":
         raise ValueError(f"{field_name} is required")
     if isinstance(value, bool):
@@ -31,6 +37,9 @@ def parse_duration(value: Union[str, int, float, None], field_name: str = "durat
             raise ValueError(f"{field_name} must be >= 0 seconds")
         return seconds
     text = str(value).strip()
+    iso = _ISO_DURATION_RE.match(text.upper())
+    if iso and text.upper() not in ("P", "PT"):
+        return sum(int(part or 0) * size for part, size in zip(iso.groups(), _ISO_SECONDS))
     match = _DURATION_RE.match(text)
     if not match:
         raise ValueError(

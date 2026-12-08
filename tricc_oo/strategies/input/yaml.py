@@ -90,11 +90,13 @@ from tricc_oo.models.tricc import (
     TriccNodeLinkIn,
     TriccNodeLinkOut,
 )
-from tricc_oo.models.base import TriccGroup, TriccNodeType
+from tricc_oo.models.base import TriccGroup, TriccNodeType, TriccOperation, TriccOperator, TriccStatic
 
 # Nodes defined in calculate.py
+from tricc_oo.converters.duration import coerce_optional_duration
 from tricc_oo.models.calculate import (
     TriccNodeCalculate,
+    TriccNodeCreateTask,
     TriccNodeRhombus,
     TriccNodeActivityStart,
     TriccNodeBlockStart,
@@ -211,6 +213,11 @@ class YamlNode(YamlModel):
     remote_reference: Optional[str] = None
     trigger: Optional[str] = None
     priority: Optional[int] = None
+    # create_task (feature/20261208-create-task-fhir.md): target intervention, CQL condition,
+    # ISO-8601 or UCUM delay
+    intervention: Optional[str] = None
+    condition: Optional[str] = None
+    delay: Optional[str] = None
 
 
 ROOT_TYPES = ("start", "activity_start", "block_start")
@@ -442,12 +449,11 @@ NODE_TYPE_MAP: Dict[str, Dict[str, Any]] = {
         "tricc_type": TriccNodeType.link_out,
     },
     # creates a task for another intervention when the flow reaches it (tricc-frontend RFC #105):
-    # read as a merge point for now, no task is built from it yet; the follow-up comes from the
-    # intervention start (tricc.yaml ``start: on: follow_up``)
+    # the hidden calculate task.<intervention> (feature/20261208-create-task-fhir.md)
     "create_task": {
-        "model": TriccNodeBridge,
-        "attrs": ["label", "name"],
-        "tricc_type": TriccNodeType.bridge,
+        "model": TriccNodeCreateTask,
+        "attrs": ["label"],
+        "tricc_type": TriccNodeType.calculate,
     },
 }
 
@@ -553,6 +559,36 @@ def _static_used(raw: Dict[str, Any]) -> set:
         if node.get("type") in CALL_TYPES and isinstance(node.get("args"), dict):
             names.update(literal_arg_names(node["args"]))
     return names
+
+
+def static_truth(expression) -> Optional[bool]:
+    """True / False when ``expression`` is decided by literals alone (``'a' = 'b'``, ``not``,
+    ``and``, ``or``, brackets), else None."""
+    if isinstance(expression, TriccStatic) and isinstance(expression.value, bool):
+        return expression.value
+    if not isinstance(expression, TriccOperation):
+        return None
+    ops = expression.reference
+    if expression.operator == TriccOperator.PARENTHESIS and len(ops) == 1:
+        return static_truth(ops[0])
+    if expression.operator == TriccOperator.NOT and len(ops) == 1:
+        inner = static_truth(ops[0])
+        return None if inner is None else not inner
+    if expression.operator in (TriccOperator.EQUAL, TriccOperator.NOTEQUAL) and len(ops) == 2:
+        if all(isinstance(o, TriccStatic) for o in ops):
+            same = str(ops[0].value) == str(ops[1].value)
+            return same if expression.operator == TriccOperator.EQUAL else not same
+        return None
+    if expression.operator in (TriccOperator.AND, TriccOperator.OR):
+        values = [static_truth(o) for o in ops]
+        if expression.operator == TriccOperator.AND:
+            if False in values:
+                return False
+            return True if all(v is True for v in values) else None
+        if True in values:
+            return True
+        return False if all(v is False for v in values) else None
+    return None
 
 
 def _yaml_add_calculate(rendered: Dict[str, Any], call: CallSite, name: str, expression: str, label: str) -> None:
@@ -986,12 +1022,6 @@ class YamlStrategy(BaseInputStrategy):
                 f"W_CONTINUE_WITH_DEPRECATED: activity {yaml_act.id!r}, node {ynode.id!r}: {ynode.type} is "
                 f"deprecated, write {node_type}"
             )
-        if node_type == "create_task":
-            logger.warning(
-                f"W_CREATE_TASK: activity {yaml_act.id!r}, node {ynode.id!r}: create_task is read as a merge "
-                "point; no task is built from it yet (the follow-up comes from the intervention start, "
-                "tricc.yaml start: on: follow_up)"
-            )
 
         model_cls: Type[Any] = type_info["model"]
         allowed_attrs = type_info.get("attrs", [])
@@ -1044,6 +1074,8 @@ class YamlStrategy(BaseInputStrategy):
             data["label"] = ynode.label
         if "name" not in data and ynode.name:
             data["name"] = ynode.name
+        if node_type == "create_task":
+            data.update(self._create_task_data(ynode, yaml_act))
         if ynode.type == "end" and "name" not in data:
             # a sequence node: name it from its id, as the activity start
             data["name"] = _get_name("end_", ynode.id, yaml_act.id)
@@ -1112,6 +1144,46 @@ class YamlStrategy(BaseInputStrategy):
             normalize_populate_node(node)
 
         return node
+
+    @staticmethod
+    def _create_task_data(ynode: "YamlNode", yaml_act) -> Dict[str, Any]:
+        """Fields of a Create task node: the calculate ``task.<intervention>`` whose value is the
+        node's condition (``true`` without one), and the delay in seconds.
+
+        Raises:
+            ValueError: ``E_CREATE_TASK_INTERVENTION`` without a target,
+                ``E_CREATE_TASK_DELAY`` for a delay that is not a duration.
+        """
+        where = f"activity {yaml_act.id!r}, node {ynode.id!r}"
+        target = (ynode.intervention or "").strip()
+        if not target:
+            raise ValueError(f"E_CREATE_TASK_INTERVENTION: {where}: create_task names no intervention")
+        try:
+            delay = coerce_optional_duration(ynode.delay, "delay") or 0
+        except ValueError as exc:
+            raise ValueError(f"E_CREATE_TASK_DELAY: {where}: {exc}") from exc
+        condition = (ynode.condition or "").strip() or None
+        trigger = parse_expression("", condition or "true")
+        # the node's relevance gates its value (a block call's parameter picks which task:
+        # Global's Order test); a relevance known when read decides at once
+        relevance = (ynode.relevance or "").strip()
+        if relevance:
+            gate = parse_expression("", relevance)
+            if not isinstance(gate, (TriccOperation, TriccStatic)):
+                raise ValueError(f"E_CREATE_TASK_RELEVANCE: {where}: relevance is not valid CQL: {relevance}")
+            known = static_truth(gate)
+            if known is False:
+                trigger = TriccStatic(False)
+            elif known is None:
+                trigger = TriccOperation(TriccOperator.AND, [gate, trigger])
+        return {
+            "name": f"task.{target}",
+            "label": ynode.label or f"Task: {target}",
+            "intervention": target,
+            "condition": condition,
+            "delay": delay,
+            "expression": trigger,
+        }
 
     @staticmethod
     def _concept_ref(concept: Optional[ConceptRef]):

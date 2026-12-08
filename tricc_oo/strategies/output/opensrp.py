@@ -179,6 +179,8 @@ class OpenSRPStrategy(FHIRStrategy):
         """
         form_id = self.resolve_form_id(start_pages)
         base = Path(self.output_path) / form_id
+        # the follow-up actions are linked after every intervention is built: same package
+        self._package_base = base
 
         # Drop empty questionnaires before PD / Task / catalog generation
         self._prune_empty_questionnaires()
@@ -624,7 +626,69 @@ class OpenSRPStrategy(FHIRStrategy):
         }
 
     def link_follow_up(self, child_strategy, start) -> None:
-        """Attach a follow-up action + ActivityDefinition to this parent PlanDefinition."""
+        """Attach a follow-up action + ActivityDefinition to this parent PlanDefinition (the rule
+        of an ``on: event`` start, or of an ``on: task`` start with a source)."""
+        window = start.window_or_default()
+        self._add_task_action(
+            child_strategy,
+            due=start.due or 0,
+            window=window,
+            condition=start.condition,
+            key="",
+        )
+
+    def link_create_tasks(self, built: Dict[str, object], config) -> None:
+        """One Task action per intervention the Create task nodes of this form target
+        (feature/20261208-create-task-fhir.md).
+
+        Raises:
+            ValueError: ``E_CREATE_TASK_INTERVENTION``, a target that is not a built intervention.
+        """
+        source = getattr(getattr(self, "project", None), "config", None)
+        source_id = getattr(source, "id", None)
+        for target, nodes in sorted(getattr(self, "create_tasks", {}).items()):
+            child = built.get(target)
+            target_config = next((i for i in config.interventions if i.id == target), None)
+            if child is None or target_config is None:
+                raise ValueError(
+                    f"E_CREATE_TASK_INTERVENTION: intervention {source_id!r}: create_task targets "
+                    f"{target!r}, which is not a built intervention"
+                )
+            if any(s.on == "event" and s.intervention == source_id for s in target_config.start):
+                logger.warning(
+                    "W_CREATE_TASK_ALSO_STATIC: %s raises a task for %s, which also starts on an event of "
+                    "%s: both are built",
+                    source_id,
+                    target,
+                    source_id,
+                )
+            task_start = target_config.task_start()
+            window = task_start.window_or_default() if task_start else None
+            delays = sorted({getattr(n, "delay", 0) or 0 for n in nodes})
+            if len(delays) > 1:
+                logger.warning(
+                    "W_CREATE_TASK_DELAYS: %s raises %s with several delays %s: the shortest is used",
+                    source_id,
+                    target,
+                    delays,
+                )
+            self._add_task_action(
+                child,
+                due=delays[0],
+                window=window,
+                condition=f'Helper."{self.create_task_define(target)}"',
+                key="create-task",
+            )
+
+    def _add_task_action(self, child_strategy, due: int, window, condition: Optional[str], key: str) -> None:
+        """A PlanDefinition action raising the Task of ``child_strategy``'s intervention.
+
+        The action runs after this form (``relatedAction`` ``after-end``, offset ``due``), under
+        ``condition`` (CQL), visible for ``window``; its ActivityDefinition (``kind: Task``) names
+        the child Intervention PlanDefinition (``instantiatesCanonical``) and opens its first
+        Questionnaire (``focus``). ``key`` tells a Create task action from the rule's, so both
+        can exist for one child.
+        """
         child_intervention = getattr(getattr(child_strategy, "project", None), "config", None)
         child_id = getattr(child_intervention, "id", None)
         if not child_id:
@@ -637,24 +701,24 @@ class OpenSRPStrategy(FHIRStrategy):
         process_actions = wrapper.get("action") or []
         parent_action_id = process_actions[-1]["id"] if process_actions else "available-care"
         parent_form = getattr(self, "_form_id", None) or self.fhir_form_id
-        ad_id = fhir_resource_id(parent_form, "ActivityDefinition", child_id, "task")
+        id_parts = (child_id, key) if key else (child_id,)
+        ad_id = fhir_resource_id(parent_form, "ActivityDefinition", *id_parts, "task")
         q_id, q_url = self._first_questionnaire_ref(child_strategy)
-        due_duration = to_fhir_duration(start.due or 0)
-        window = start.window_or_default()
-        bounds = to_fhir_duration((start.due or 0) + window.after)
+        child_pd = (getattr(child_strategy, "plan_definitions", None) or {}).get("intervention") or {}
+        window = window or type(self)._default_window()
         follow_action = {
-            "id": fhir_resource_id(parent_form, "action", child_id),
+            "id": fhir_resource_id(parent_form, "action", *id_parts),
             "title": getattr(child_intervention, "title", None) or child_id,
             "relatedAction": [
                 {
                     "actionId": parent_action_id,
                     "relationship": "after-end",
-                    "offsetDuration": due_duration,
+                    "offsetDuration": to_fhir_duration(due),
                 }
             ],
             "timingTiming": {
                 "repeat": {
-                    "boundsDuration": bounds,
+                    "boundsDuration": to_fhir_duration(due + window.after),
                 }
             },
             "definitionCanonical": f"{self.base_url}/ActivityDefinition/{ad_id}",
@@ -666,46 +730,64 @@ class OpenSRPStrategy(FHIRStrategy):
                     "valueDuration": to_fhir_duration(window.before),
                 }
             ]
-        if start.condition:
+        if condition:
             follow_action["condition"] = [
                 {
                     "kind": "applicability",
                     "expression": {
                         "language": "text/cql",
-                        "expression": start.condition,
+                        "expression": condition,
                     },
                 }
             ]
         process_actions.append(follow_action)
         wrapper["action"] = process_actions
+        dynamic_values = []
+        if child_pd.get("url"):
+            dynamic_values.append(
+                {
+                    "path": "instantiatesCanonical",
+                    "expression": {
+                        "language": "text/fhirpath",
+                        "expression": f"'{child_pd['url']}'",
+                    },
+                }
+            )
+        dynamic_values += [
+            {
+                "path": "focus",
+                "expression": {
+                    "language": "text/fhirpath",
+                    "expression": f"'{q_url}'",
+                },
+            },
+            {
+                "path": "reasonReference",
+                "expression": {
+                    "language": "text/fhirpath",
+                    "expression": "%questionnaire-response",
+                },
+            },
+        ]
         ad = {
             "resourceType": "ActivityDefinition",
             "id": ad_id,
             "url": f"{self.base_url}/ActivityDefinition/{ad_id}",
-            "name": to_fhir_id(self.fhir_form_id, child_id, "task-activity"),
+            "name": to_fhir_id(self.fhir_form_id, *id_parts, "task-activity"),
             "title": getattr(child_intervention, "title", None) or child_id,
             "status": "active",
             "kind": "Task",
             "code": {"text": child_id},
-            "dynamicValue": [
-                {
-                    "path": "focus",
-                    "expression": {
-                        "language": "text/fhirpath",
-                        "expression": f"'{q_url}'",
-                    },
-                },
-                {
-                    "path": "reasonReference",
-                    "expression": {
-                        "language": "text/fhirpath",
-                        "expression": "%questionnaire-response",
-                    },
-                },
-            ],
+            "dynamicValue": dynamic_values,
         }
-        self.activity_definitions[child_id] = ad
+        self.activity_definitions["-".join(id_parts)] = ad
         self._rewrite_follow_up_artifacts()
+
+    @staticmethod
+    def _default_window():
+        from tricc_oo.models.project_config import TriccStartWindow
+
+        return TriccStartWindow()
 
     def _first_questionnaire_ref(self, child_strategy) -> tuple:
         questionnaires = getattr(child_strategy, "questionnaires", None) or {}
@@ -720,7 +802,9 @@ class OpenSRPStrategy(FHIRStrategy):
         return q_id, f"{self.base_url}/Questionnaire/{q_id}"
 
     def _rewrite_follow_up_artifacts(self) -> None:
-        base = Path(self.output_path)
+        # into the package, next to the PlanDefinition it rewrites (it went one folder up: the
+        # package kept the PlanDefinition without its follow-up actions)
+        base = getattr(self, "_package_base", None) or Path(self.output_path)
         self._write_plan_definitions(base, "")
         self._write_activity_definitions(base)
         if self.composition is not None:

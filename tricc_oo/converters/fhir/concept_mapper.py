@@ -269,11 +269,15 @@ def classify_extraction(node, codesystems=None) -> Optional[str]:
     confirmation is the AcceptDiag answer (and CQL ``HasConfirmedCondition``).
     """
     from tricc_oo.models.base import TriccNodeType
-    from tricc_oo.models.calculate import TriccNodeProposedDiagnosis
+    from tricc_oo.models.calculate import TriccNodeCreateTask, TriccNodeProposedDiagnosis
     from tricc_oo.models.tricc import TriccNodeAcceptDiagnostic, TriccNodeSelectOption
 
     if isinstance(node, TriccNodeSelectOption):
         return None
+    if isinstance(node, TriccNodeCreateTask):
+        # the trigger of a task: the PlanDefinition reads it after the form
+        # (feature/20261208-create-task-fhir.md)
+        return "observation"
     if isinstance(node, TriccNodeAcceptDiagnostic):
         return "accept_condition"
     if isinstance(node, TriccNodeProposedDiagnosis):

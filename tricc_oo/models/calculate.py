@@ -38,6 +38,20 @@ class TriccNodeCalculate(TriccNodeDisplayCalculateBase):
     remote_reference: Optional[Union[Expression, TriccOperation, TriccReference]] = None
 
 
+class TriccNodeCreateTask(TriccNodeCalculate):
+    """A Create task node (tricc-frontend RFC #105): when the flow reaches it and its condition
+    holds, a task for ``intervention`` is raised, due after ``delay`` (seconds).
+
+    It is the hidden calculate ``task.<intervention>`` (its value: the condition, on the path to
+    the node), recorded like any calculate; the outputs build the task from it
+    (feature/20261208-create-task-fhir.md).
+    """
+
+    intervention: str
+    condition: Optional[str] = None
+    delay: int = 0
+
+
 class TriccNodeAdd(TriccNodeDisplayCalculateBase):
     tricc_type: TriccNodeType = TriccNodeType.add
     datatype: str = "number"

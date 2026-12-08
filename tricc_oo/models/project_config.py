@@ -11,9 +11,10 @@ from tricc_oo.converters.duration import coerce_optional_duration, parse_duratio
 
 logger = logging.getLogger("default")
 
-#: ``event``: a rule on another intervention (was ``follow_up``, still read); ``task``: raised by a
-#: create_task node. Both are follow-ups, built alike; only the export of their inputs will differ
-#: (fix/20261207-start-on-task.md).
+#: ``event``: a rule on another intervention (was ``follow_up``, still read); ``task``: raised by the
+#: create_task nodes that target it (fix/20261207-start-on-task.md). FHIR / OpenSRP build a ``task``
+#: start from its nodes only; CHT still from its rule, when it has one
+#: (feature/20261208-create-task-fhir.md).
 StartOn = Literal["demand", "event", "task"]
 FOLLOW_UP_STARTS = ("event", "task")
 _START_MIGRATION = (
@@ -101,10 +102,11 @@ class TriccInterventionStart(BaseModel):
             if "window" in self.model_fields_set and self.window is not None:
                 raise ValueError("start.window is only valid when on: event or task")
         elif self.on in FOLLOW_UP_STARTS:
-            if not self.intervention:
-                raise ValueError("start.intervention is required when on: event or task")
-            if self.due is None:
-                raise ValueError("start.due is required when on: event or task")
+            # a task start is raised by its create_task nodes: its rule (source, due) is optional
+            if not self.intervention and self.on == "event":
+                raise ValueError("start.intervention is required when on: event")
+            if self.due is None and self.intervention:
+                raise ValueError("start.due is required with start.intervention")
             if self.window is None:
                 self.window = TriccStartWindow()
         return self
@@ -217,7 +219,13 @@ class TriccInterventionConfig(BaseModel):
         return [item for item in self.start if item.on == "demand"]
 
     def follow_up_starts(self) -> List[TriccInterventionStart]:
-        return [item for item in self.start if item.on in FOLLOW_UP_STARTS]
+        """The starts built as a rule on another intervention: every ``event`` start, and a
+        ``task`` start with a source (``intervention``)."""
+        return [item for item in self.start if item.on in FOLLOW_UP_STARTS and item.intervention]
+
+    def task_start(self) -> Optional[TriccInterventionStart]:
+        """The ``on: task`` start (raised by create_task nodes), or None."""
+        return next((item for item in self.start if item.on == "task"), None)
 
     def task_started(self) -> bool:
         """True when the intervention is opened from a task (``on: event`` / ``on: task``)."""
