@@ -156,3 +156,8 @@ def test_a_task_started_intervention_is_not_offered_by_start_care(built):
     assert "trigger" not in pd["action"][0]
     visit = _json(built / "OpenSRPStrategy" / "visit", "PlanDefinition-visit-intervention-PD.json")
     assert [t["name"] for t in visit["action"][0]["trigger"]] == ["available-care"]
+
+
+def test_the_task_activity_definition_is_tagged_for_sync(built):
+    ad = _json(built / "OpenSRPStrategy" / "visit", "ActivityDefinition-*.json")
+    assert any(t["system"] == "https://smartregister.org/app-id" for t in ad["meta"]["tag"])

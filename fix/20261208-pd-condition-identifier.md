@@ -54,7 +54,9 @@ PlanDefinition's primary library, never CQL.
    primary library and compiles only it (and what it includes).
 4. The wrapper action gets the `available-care` trigger only when the intervention has an
    `on: demand` start (or no `tricc.yaml` start). The validator's missing-trigger warning follows.
-5. Left inline, with `W_PD_CONDITION_INLINE`: the rule of an `on: event` start (read from
+5. The Task ActivityDefinitions (built after the package is stamped) get the app-id tag, so
+   the app's tag sync downloads them.
+6. Left inline, with `W_PD_CONDITION_INLINE`: the rule of an `on: event` start (read from
    `tricc.yaml` once the parent's Helper is written), and a start condition of a form without any
    CQL library.
 
@@ -65,4 +67,4 @@ PlanDefinition's primary library, never CQL.
   intervention has no trigger and no condition.
 - `tests/test_create_task_fhir.py`: the Task action names `task.recheck`; the Helper is
   `library[0]` of the source PlanDefinition; `recheck` (`on: task`) has no `available-care`
-  trigger, `visit` keeps it.
+  trigger, `visit` keeps it; the Task ActivityDefinition carries the app-id tag.

@@ -851,6 +851,8 @@ class OpenSRPStrategy(FHIRStrategy):
             "code": {"text": child_id},
             "dynamicValue": dynamic_values,
         }
+        # built after the package was stamped: tag it, or the app-id sync misses it
+        self.stamp_app_id_tag(ad)
         self.activity_definitions["-".join(id_parts)] = ad
         self._rewrite_follow_up_artifacts()
 
