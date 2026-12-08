@@ -18,7 +18,11 @@ from tricc_oo.converters.project_config import (
     resolve_output_strategies,
     resolve_segment_globs,
 )
-from tricc_oo.models.project_config import TriccInterventionStart, TriccProjectConfig
+from tricc_oo.models.project_config import (
+    TriccInterventionConfig,
+    TriccInterventionStart,
+    TriccProjectConfig,
+)
 
 
 def test_missing_config_is_defaults(tmp_path):
@@ -423,3 +427,18 @@ def test_event_and_task_are_follow_ups(on):
         }
     )
     assert config.interventions[1].follow_up_starts()[0].on == on
+
+
+# feature/20261208-intervention-subject.md
+def test_intervention_subject_defaults_to_patient():
+    assert TriccInterventionConfig(id="a", title="A", activity=["a/*"]).subject == "Patient"
+
+
+def test_intervention_subject_takes_the_fhir_spelling():
+    config = TriccInterventionConfig(id="f", title="F", activity=["f/*"], subject="location")
+    assert config.subject == "Location"
+
+
+def test_unknown_intervention_subject_fails():
+    with pytest.raises(ValidationError, match="E_INTERVENTION_SUBJECT"):
+        TriccInterventionConfig(id="f", title="F", activity=["f/*"], subject="Household")

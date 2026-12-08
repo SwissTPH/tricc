@@ -538,6 +538,44 @@ class TestOpenSRPStrategyInit(unittest.TestCase):
         self.assertNotIn("trigger", wrapper)
         self.assertNotIn("condition", wrapper)
 
+    def _subject_strategy(self, subject=None):
+        from tricc_oo.strategies.output.opensrp import OpenSRPStrategy
+        from tricc_oo.models.project_config import TriccInterventionConfig
+
+        project = self._make_mock_project()
+        extra = {"subject": subject} if subject else {}
+        project.config = TriccInterventionConfig(id="facility", title="Facility", activity=["f/*"], **extra)
+        strategy = OpenSRPStrategy(project, "/tmp/opensrp_test_out")
+        strategy._form_id = "demo"
+        strategy.questionnaires = {
+            "registration": {
+                "resourceType": "Questionnaire",
+                "id": "questionnaire-registration",
+                "title": "Registration",
+                "item": [{"linkId": "a", "type": "boolean"}],
+            }
+        }
+        strategy.process_chain = ["registration"]
+        return strategy
+
+    def test_plan_definition_and_questionnaire_carry_the_subject(self):
+        # feature/20261208-intervention-subject.md
+        strategy = self._subject_strategy("Location")
+        pd = strategy.generate_intervention_plandefinition("1.0.0")
+        self.assertEqual(
+            pd["subjectCodeableConcept"],
+            {"coding": [{"system": "http://hl7.org/fhir/resource-types", "code": "Location"}]},
+        )
+        q = strategy.ensure_opensrp_questionnaire_fields(strategy.questionnaires["registration"])
+        self.assertEqual(q["subjectType"], ["Location"])
+
+    def test_default_subject_is_patient(self):
+        strategy = self._subject_strategy()
+        pd = strategy.generate_intervention_plandefinition("1.0.0")
+        self.assertEqual(pd["subjectCodeableConcept"]["coding"][0]["code"], "Patient")
+        q = strategy.ensure_opensrp_questionnaire_fields(strategy.questionnaires["registration"])
+        self.assertEqual(q["subjectType"], ["Patient"])
+
     def test_link_follow_up_related_action(self):
         import tempfile
         from tricc_oo.models.project_config import TriccInterventionConfig

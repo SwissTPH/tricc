@@ -137,6 +137,10 @@ parameters:
 interventions:
   - id: pediatrics                    # machine name; used in output folders
     name: pediatrics                  # form name; optional, defaults to id
+    # subject: Location               # what it is about: Patient (default), Location, Organization,
+    #                                 # Practitioner, Group, Device. FHIR / OpenSRP: the PlanDefinition
+    #                                 # subject and Questionnaire.subjectType; the app offers it only
+    #                                 # for that subject (feature/20261208-intervention-subject.md)
     title: Pediatrics                 # form title
     description: IMCI for children from 2 months to 5 years
     activity:

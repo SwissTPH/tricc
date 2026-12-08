@@ -774,8 +774,9 @@ class FHIRStrategy(BaseOutPutStrategy):
                 "name": q_name,
                 "title": q_title,
                 "status": "draft",
-                # openSRP QuestionnaireActivity requires subjectType (Patient for client forms)
-                "subjectType": ["Patient"],
+                # openSRP QuestionnaireActivity requires subjectType: what the intervention is
+                # about (feature/20261208-intervention-subject.md)
+                "subjectType": [self.intervention_subject()],
                 "item": []
             }
 
@@ -3134,6 +3135,12 @@ class FHIRStrategy(BaseOutPutStrategy):
 
     #: How recent the trigger of a Create task node must be when the PlanDefinition is applied
     CREATE_TASK_TRIGGER_WINDOW = "1 day"
+
+    def intervention_subject(self) -> str:
+        """The FHIR resource type the intervention is about (``tricc.yaml`` ``subject``), Patient
+        by default (feature/20261208-intervention-subject.md)."""
+        config = getattr(getattr(self, "project", None), "config", None)
+        return getattr(config, "subject", None) or "Patient"
 
     @staticmethod
     def create_task_define(target: str) -> str:
