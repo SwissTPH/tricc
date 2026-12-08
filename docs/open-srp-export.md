@@ -780,11 +780,18 @@ once, nested with **one child `action` per non-empty process**
 - **condition** on the wrapper: CQL from `start.condition` when `on: demand` (omitted = always)
 - **No** contained Task ActivityDefinition / **no** `transform` on the Start-care path
 
-Follow-up interventions (`start.on: event` or `task`) append a nested action with
+Follow-up interventions (`start.on: event`) append a nested action with
 `relatedAction` (`after-end` + `offsetDuration` = `due`), optional CQL `condition`,
 timing bounds from `window`, and `definitionCanonical` → `ActivityDefinition/{…}`
-written under `activity-definition/`. Start-care actions still must point at a
+written under `activity-definition/` of the package. Start-care actions still must point at a
 Questionnaire; only follow-up actions may point at an ActivityDefinition.
+
+A **Create task** node (`create_task`: `intervention`, `condition`, `delay`) adds the same action
+to the form it is in, for its target (`start.on: task`): `condition` = the Helper define
+`task.<target>` (the node's hidden calculate, recorded true within the last day), offset = the
+node's `delay`, window = the target's `start.window`. Every follow-up ActivityDefinition sets
+`Task.instantiatesCanonical` to the target Intervention PlanDefinition and `Task.focus` to its
+first Questionnaire. See `feature/20261208-create-task-fhir.md`.
 
 Empty questionnaires (`"item": []`) are **removed** from the package (no action, no library
 entry for that process).

@@ -1,0 +1,13 @@
+id: visit
+name: visit
+title: Visit
+process: registration
+nodes:
+  - {id: v_start, type: start}
+  - {id: v_temp, type: decimal, name: temperature, label: Temperature}
+  - {id: v_task, type: create_task, intervention: recheck, condition: '"temperature" > 38', delay: P2D}
+  - {id: v_end, type: activity_end}
+edges:
+  - {id: v_e1, source: v_start, target: v_temp}
+  - {id: v_e2, source: v_temp, target: v_task}
+  - {id: v_e3, source: v_task, target: v_end}

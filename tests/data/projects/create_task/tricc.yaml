@@ -1,0 +1,22 @@
+# feature/20261208-create-task-fhir.md: a Create task node in visit raises the task of recheck
+# (on: task), after 2 days, when the temperature is high.
+title: Create task
+input_strategy: YamlStrategy
+output_strategies:
+  - OpenSRPStrategy
+interventions:
+  - id: visit
+    name: visit
+    title: Visit
+    activity:
+      - activities/visit.activity.yaml
+  - id: recheck
+    name: recheck
+    title: Recheck
+    activity:
+      - activities/recheck.activity.yaml
+    start:
+      - "on": task
+        window:
+          before: 1 d
+          after: 2 d

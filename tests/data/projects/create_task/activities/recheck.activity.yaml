@@ -1,0 +1,11 @@
+id: recheck
+name: recheck
+title: Recheck
+process: registration
+nodes:
+  - {id: r_start, type: start}
+  - {id: r_temp, type: decimal, name: temperature_recheck, label: Temperature now}
+  - {id: r_end, type: activity_end}
+edges:
+  - {id: r_e1, source: r_start, target: r_temp}
+  - {id: r_e2, source: r_temp, target: r_end}

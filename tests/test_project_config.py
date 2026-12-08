@@ -169,6 +169,7 @@ def test_demand_with_due_fails():
 
 
 def test_follow_up_requires_parent_and_due():
+    # an event start is a rule on another intervention: it names it
     with pytest.raises(ValidationError, match="intervention"):
         TriccProjectConfig.model_validate(
             {
@@ -177,11 +178,18 @@ def test_follow_up_requires_parent_and_due():
                         "id": "a",
                         "title": "A",
                         "activity": ["a/*"],
-                        "start": {"on": "task", "due": "3 d"},
+                        "start": {"on": "event", "due": "3 d"},
                     }
                 ]
             }
         )
+    # a task start is raised by its create_task nodes: no source needed
+    # (feature/20261208-create-task-fhir.md)
+    config = TriccProjectConfig.model_validate(
+        {"interventions": [{"id": "a", "title": "A", "activity": ["a/*"], "start": {"on": "task"}}]}
+    )
+    assert config.interventions[0].task_start() is not None
+    assert config.interventions[0].follow_up_starts() == []
     with pytest.raises(ValidationError, match="due"):
         TriccProjectConfig.model_validate(
             {

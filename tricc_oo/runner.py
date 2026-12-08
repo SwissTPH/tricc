@@ -656,4 +656,27 @@ def _link_follow_ups(project_config: TriccProjectConfig, built) -> None:
                 raise ValueError(
                     f"follow-up {intervention.id!r} parent {start.intervention!r} was not built"
                 )
+            if start.on == "task" and hasattr(parent, "link_create_tasks"):
+                # raised by its create_task nodes in this output, not by a rule
+                continue
             parent.link_follow_up(child, start)
+    _link_create_tasks(project_config, built)
+
+
+def _link_create_tasks(project_config: TriccProjectConfig, built) -> None:
+    """Task actions of the create_task nodes, in the outputs that build them (FHIR / OpenSRP);
+    ``W_TASK_START_UNUSED`` for an ``on: task`` intervention no node targets
+    (feature/20261208-create-task-fhir.md)."""
+    builders = [s for s in built.values() if hasattr(s, "link_create_tasks")]
+    if not builders:
+        return
+    targeted = set()
+    for strategy in builders:
+        strategy.link_create_tasks(built, project_config)
+        targeted.update(getattr(strategy, "create_tasks", {}))
+    for intervention in project_config.interventions:
+        if intervention.task_start() is not None and intervention.id not in targeted:
+            logger.warning(
+                "W_TASK_START_UNUSED: intervention %r starts on: task but no create_task node targets it",
+                intervention.id,
+            )

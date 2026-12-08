@@ -121,9 +121,12 @@ parameters:
 #   from inputs/contact; an on-demand form reads them from the contact summary.
 #   on: demand     — app button, available whenever condition is true
 #   on: event      — task due after another intervention is submitted, by a rule (was follow_up)
-#   on: task       — task raised by a create_task node of another intervention (same fields)
+#   on: task       — task raised by the create_task nodes that target it (create_task:
+#                    intervention, condition, delay). FHIR / OpenSRP build it from the nodes;
+#                    intervention / condition / due are optional, CHT still uses them as a rule.
+#                    window: how long the task is visible.
 # condition is CQL (same dialect as rhombus / calculate labels).
-# due / window use UCUM time units only: s, min, h, d, wk, mo (mo = 30 d).
+# due / window use UCUM time units (s, min, h, d, wk, mo; mo = 30 d) or ISO-8601 (P2D, PT6H).
 # start may be a list if one intervention is both on demand and a follow-up.
 # kind and applicability are gone; use start instead.
 #
