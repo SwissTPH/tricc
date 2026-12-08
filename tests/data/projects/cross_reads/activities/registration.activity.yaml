@@ -1,0 +1,21 @@
+id: registration
+name: seg_registration
+title: Registration
+process: registration
+nodes:
+  - {id: r_start, type: start}
+  - id: r_sex
+    type: select_one
+    name: sex
+    label: Sex
+    options:
+      - {id: r_sex_f, name: female, label: Female}
+      - {id: r_sex_m, name: male, label: Male}
+  - {id: r_age, type: integer, name: age_months, label: Age in months}
+  - {id: r_infant, type: calculate, name: infant, label: Infant, calculate: '"age_months" < 2'}
+  - {id: r_end, type: activity_end}
+edges:
+  - {id: r_e1, source: r_start, target: r_sex}
+  - {id: r_e2, source: r_sex, target: r_age}
+  - {id: r_e3, source: r_age, target: r_infant}
+  - {id: r_e4, source: r_infant, target: r_end}

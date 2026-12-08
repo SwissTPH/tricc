@@ -1,0 +1,19 @@
+id: history
+name: seg_history
+title: History
+process: history-and-physical
+nodes:
+  - {id: h_start, type: start}
+  - {id: h_cough, type: integer, name: cough_days, label: Days of cough}
+  - {id: h_breastfed, type: integer, name: feeds, label: Breast feeds a day, relevance: '"infant" is true'}
+  - {id: h_pregnant, type: integer, name: pregnancy_weeks, label: Weeks of pregnancy, relevance: "\"sex\" = 'female' and \"age_months\" > 144"}
+  - {id: h_chronic, type: calculate, name: chronic_cough, label: Chronic cough, calculate: '"cough_days" > 14 and "age_months" < 60'}
+  - {id: h_note, type: note, name: chronic_note, label: Chronic cough, relevance: '"chronic_cough" is true'}
+  - {id: h_end, type: activity_end}
+edges:
+  - {id: h_e1, source: h_start, target: h_cough}
+  - {id: h_e2, source: h_cough, target: h_breastfed}
+  - {id: h_e3, source: h_breastfed, target: h_pregnant}
+  - {id: h_e4, source: h_pregnant, target: h_chronic}
+  - {id: h_e5, source: h_chronic, target: h_note}
+  - {id: h_e6, source: h_note, target: h_end}

@@ -259,6 +259,14 @@ define function GetEncounterObservationCodes(code String):
     )
   else null as List<String>
 
+// The options of a select_multiple recorded in the current encounter, as Codings: the
+// initial answers of the hidden repeating item that carries them into a later form
+// (fix/20261208-fhir-cross-questionnaire-reads.md).
+define function GetEncounterObservationCodings(code String):
+  (GetObservations(code)) O
+    where ObservationRepeatIndex(O) is null or ObservationRepeatIndex(O) = 1
+    return ValueAsCoding(O.value)
+
 // Time of the latest Observation of `code` in the current encounter (LatestDate
 // retrieval, feature/20261125-populate-read-date.md).
 define function GetEncounterObservationTime(code String):

@@ -259,18 +259,26 @@ def build_extraction_rule(
     node,
     codesystems=None,
     default_code_system: str = DEFAULT_CODE_SYSTEM,
+    carried: bool = False,
 ) -> Optional[ExtractionRule]:
     """Build an extraction rule for ``node``, or None when it should not be persisted.
 
     Populate nodes are never persisted: their value was received, not captured, and
     writing it back re-recorded a carried-over value as a new Observation dated today.
     See feature/20260929-cql-populate-wiring.md §6.
+
+    ``carried``: a later Questionnaire of the encounter reads the node's value
+    (fix/20261208-fhir-cross-questionnaire-reads.md). It is recorded even when its
+    concept type would not persist it (a calculate), false included, as a status.
     """
     from tricc_oo.models.calculate import TriccNodePopulate
 
     if isinstance(node, TriccNodePopulate):
         return None
     kind = classify_extraction(node, codesystems)
+    forced = kind is None and carried
+    if forced:
+        kind = "observation"
     if kind is None:
         return None
     try:
@@ -301,7 +309,7 @@ def build_extraction_rule(
     # A calculate explicitly declared concept_type="observation" is a status carried to later
     # forms (feature/20260929-cql-populate-wiring.md §8): false must be saved too, or the next
     # visit keeps reading the last true.
-    carried_status = (
+    carried_status = forced or (
         is_calculate_type(getattr(node, "tricc_type", None))
         and str(getattr(node, "concept_type", None) or "").strip().lower() == "observation"
     )
