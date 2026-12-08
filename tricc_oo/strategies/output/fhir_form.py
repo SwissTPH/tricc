@@ -44,6 +44,7 @@ from tricc_oo.converters.fhir.ids import (
     to_fhir_id,
 )
 from tricc_oo.converters.fhir.cql_value import (
+    is_observation_value_accessor,
     cql_helper_value_block,
     wrap_cql_for_item_type,
 )
@@ -62,6 +63,7 @@ from tricc_oo.converters.fhir.populate_helper import (
     is_derived_populate,
     populate_reads_multiple,
     populate_source_concept,
+    populate_logic_type,
     populate_value_type,
     populate_define_name,
     populate_fhir_item_type,
@@ -141,6 +143,7 @@ from tricc_oo.models.tricc import (
     TriccNodeInputModel,
     TriccNodeInteger,
     TriccNodeSelect,
+    TriccNodeSelectOne,
     TriccNodeSelectOption,
     TriccNodeSelectYesNo,
     TriccNodeTrigger,
@@ -2154,10 +2157,10 @@ class FHIRStrategy(BaseOutPutStrategy):
                 cql_expr = resolve_populate_reference(node, qualified=False, multiple=multiple)
                 if not is_retrieval_node(node) and "(" in cql_expr:
                     # the item names a Helper define, never a Helper function call
-                    if item is not None and item_allows_initial(item) and not item.get("answerOption"):
-                        cql_expr = wrap_cql_for_item_type(
-                            cql_expr, item.get("type"), qualified=False, source_type=source_type
-                        )
+                    seeds_item = item is not None and item_allows_initial(item) and not item.get("answerOption")
+                    cql_expr = self._typed_populate_read(
+                        node, cql_expr, multiple, item.get("type") if seeds_item else None
+                    )
                     name = self._helper_define(populate_define_name(node, multiple), cql_expr)
                     cql_expr, source_type = f'Helper."{name}"', None
                 else:
@@ -3083,7 +3086,26 @@ class FHIRStrategy(BaseOutPutStrategy):
         expression = resolve_populate_reference(node, qualified=False, multiple=multiple)
         if is_retrieval_node(node) or "(" not in expression:
             return "Helper." + expression
+        expression = self._typed_populate_read(node, expression, multiple)
         return f'Helper."{self._helper_define(populate_define_name(node, multiple), expression)}"'
+
+    def _typed_populate_read(self, node, expression: str, multiple: bool, item_type: Optional[str] = None) -> str:
+        """A populate read converted from ``Observation.value[x]`` to a system type.
+
+        A raw ``Observation.value[x]`` is a FHIR choice: ``'a' in x``, ``x = true`` and
+        ``Coalesce(<String>, x)`` do not translate, and one such define fails the Helper and
+        every library including it (fix/20261207-cql-typed-populate-reads.md). The read is
+        converted to ``item_type`` (the item it seeds), else to the type the logic compares it
+        with: Boolean for a yes/no, String (the option code) for a select, the item's type
+        otherwise. A select_multiple read is already a list of codes.
+        """
+        source_type = "string" if multiple else populate_value_type(node)
+        if item_type:
+            return wrap_cql_for_item_type(expression, item_type, qualified=False, source_type=source_type)
+        if multiple or not is_observation_value_accessor(expression):
+            return expression
+        logic_type = populate_logic_type(node) or self._cql_reference_item_type(node)
+        return wrap_cql_for_item_type(expression, logic_type, qualified=False)
 
     def _helper_define(self, base: str, body: str) -> str:
         """Name of the generated Helper define holding ``body`` (``base``, ``base:2``… when
@@ -3122,9 +3144,35 @@ class FHIRStrategy(BaseOutPutStrategy):
         if resource == "Condition":
             code = (getattr(node, "name", None) or name).replace("'", "\\'")
             return f"Helper.GetConditionValue('{code}')"
-        return wrap_cql_for_item_type(
-            get_observation_cql_accessor_for_node(node), self._cql_reference_item_type(node)
+        accessor = get_observation_cql_accessor_for_node(node)
+        if self._is_select_multiple_node(node):
+            # the option codes of the answer, like a select_multiple populate read
+            codes = re.sub(r"^Helper\.GetObservationValue\(", "Helper.GetEncounterObservationCodes(", accessor)
+            if codes != accessor:
+                return codes
+        return wrap_cql_for_item_type(accessor, self._cql_reference_item_type(node))
+
+    def _is_select_multiple_node(self, node) -> bool:
+        """True when ``node`` is a select_multiple question (its value is a list of codes)."""
+        return getattr(node, "tricc_type", None) == TriccNodeType.select_multiple or (
+            isinstance(node, TriccNodeSelect) and getattr(node, "name", None) in self._select_multiple_concepts
+            and not isinstance(node, TriccNodeSelectOne)
         )
+
+    def _selected_reads_codes(self, original_ref) -> Optional[str]:
+        """How ``SELECTED`` tests an option on ``original_ref``: ``list`` (a select_multiple read
+        as a list of codes), ``text`` (a history select_multiple, space-separated codes), or None
+        (one code: a select_one)."""
+        ref = self._value_source_reference(original_ref)
+        if isinstance(ref, TriccReference):
+            ref = ref.value
+        if isinstance(ref, TriccNodePopulate):
+            if not self._populate_is_multiple(ref):
+                return None
+            return "text" if ref.context == HISTORY_CONTEXT else "list"
+        if ref is not None and issubclass(ref.__class__, TriccNodeBaseModel):
+            return "list" if self._is_select_multiple_node(ref) else None
+        return "list"
 
     def _calc_define_name(self, node) -> Optional[str]:
         """Name of the node's own ``Calc_`` define when this library already has it, else None."""
@@ -3508,7 +3556,8 @@ class FHIRStrategy(BaseOutPutStrategy):
         return " or ".join(ref_expressions)
 
     def tricc_operation_not(self, ref_expressions, original_references=None):
-        return f"not {ref_expressions[0]}"
+        # CQL ``not`` binds tighter than a comparison: ``not a < 12`` is ``(not a) < 12``.
+        return f"not ({ref_expressions[0]})"
 
     def tricc_operation_plus(self, ref_expressions, original_references=None):
         return " + ".join(bracket_arithmetic(ref_expressions, original_references))
@@ -4148,6 +4197,12 @@ class FHIRStrategy(BaseOutPutStrategy):
         if operands is not ref_expressions:
             # Native boolean item: 'yes' became a boolean literal, so compare.
             return f"({operands[0]} = {operands[1]})"
+        reads = self._selected_reads_codes((original_references or [None])[0])
+        if reads is None:
+            # a select_one is read as its option code: one String
+            return f"({ref_expressions[0]} = {ref_expressions[1]})"
+        if reads == "text":
+            return f"({ref_expressions[1]} in Split({ref_expressions[0]}, ' '))"
         return f"({ref_expressions[1]} in {ref_expressions[0]})"
 
     def tricc_operation_between(self, ref_expressions, original_references=None):
@@ -4343,9 +4398,14 @@ class FHIRStrategy(BaseOutPutStrategy):
         return " else ".join(parts) + f" else {default}"
 
     def tricc_operation_coalesce(self, ref_expressions, original_references=None):
-        # CQL coalesce
-        items = ", ".join(ref_expressions)
-        return f"Coalesce({items})"
+        """``Coalesce(a, b…)``, each operand once; CQL's Coalesce takes 2 to 5 arguments, so
+        more go in a list (``Coalesce({a, b…})``)."""
+        items = list(dict.fromkeys(ref_expressions))
+        if len(items) == 1:
+            return items[0]
+        if len(items) > 5:
+            return f"Coalesce({{{', '.join(items)}}})"
+        return f"Coalesce({', '.join(items)})"
 
     def tricc_operation_get_inherited_value(self, ref_expressions, original_references=None):
         """Multi-version value merge, CQL flavour (see fix/20260820-opensrp-inherited-value.md).

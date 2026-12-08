@@ -218,6 +218,38 @@ def _procedure_value_type(node) -> Optional[str]:
     return "boolean" if node.context == ENCOUNTER_CONTEXT else "date"
 
 
+_LOGIC_TYPE_BY_DATA_TYPE = {
+    "boolean": "boolean",
+    "integer": "integer",
+    "decimal": "decimal",
+    "quantity": "decimal",
+    "date": "date",
+    "datetime": "date",
+    "string": "string",
+    "text": "string",
+    "select_one": "string",
+}
+
+
+def populate_logic_type(node: "TriccNodePopulate") -> Optional[str]:
+    """CQL type the logic compares a populate read with, or None when the populate does not say.
+
+    A boolean, a diagnosis (``Condition``) or its accept / reject answer (``pre_final.``) is
+    Boolean; a select (``option_codes``) its option code, a String; else by ``data_type``
+    (fix/20261207-cql-typed-populate-reads.md).
+    """
+    data_type = (getattr(node, "data_type", None) or "").strip().lower()
+    if (
+        data_type == "boolean"
+        or getattr(node, "concept_type", None) == "Condition"
+        or str(getattr(node, "name", "")).startswith("pre_final.")
+    ):
+        return "boolean"
+    if getattr(node, "option_codes", None):
+        return "string"
+    return _LOGIC_TYPE_BY_DATA_TYPE.get(data_type)
+
+
 def populate_reads_multiple(node: "TriccNodePopulate", select_multiple_concepts=None) -> bool:
     """True when a populate node reads a select_multiple concept (a list of option codes).
 
@@ -234,8 +266,8 @@ def resolve_populate_reference(
 ) -> str:
     """Return author-facing CQL accessor for a populate node (*Value helpers only).
 
-    ``multiple``: the concept is a select_multiple, read as the space-separated option codes
-    of its latest answer (``context=history`` only).
+    ``multiple``: the concept is a select_multiple: in the encounter, the list of its option
+    codes; in the history, the space-separated option codes of its latest answer.
     """
     prefix = "Helper." if qualified else ""
     retrieval = getattr(node, "retrieval", None)
@@ -270,6 +302,8 @@ def resolve_populate_reference(
             return f"{prefix}GetEncounterConditionValue('{code}')"
         if target == "Procedure":
             return f"{prefix}GetEncounterProcedureValue('{code}', {repeat_arg})"
+        if multiple:
+            return f"{prefix}GetEncounterObservationCodes('{code}')"
         return (
             f"{prefix}GetEncounterObservationValue('{code}', {repeat_arg}, "
             f"{_cql_string_literal(node.period)})"
@@ -299,13 +333,14 @@ def resolve_populate_reference(
 def populate_define_name(node: "TriccNodePopulate", multiple: bool = False) -> str:
     """Name of the Helper define a populate node's read becomes (§4 of
     feature/20261125-requires-and-implied-retrievals.md): ``@weight`` (encounter),
-    ``@weight@P1Y`` (history), ``@weight@P1Y.codes`` (a select_multiple's option codes),
+    ``@weight@P1Y`` (history), ``@weight@P1Y.codes`` (a select_multiple's option codes; ``@weight.codes`` in the
+    encounter),
     ``@facility.district`` (master data); ``#<slot>`` for a repeat slot other than 1.
     """
     concept = populate_source_concept(node)
     ctx = getattr(node, "context", None) or "patient"
     if ctx == ENCOUNTER_CONTEXT:
-        name = f"@{concept}"
+        name = f"@{concept}" + (".codes" if multiple else "")
     elif ctx == HISTORY_CONTEXT:
         name = f"@{concept}@{node.period or DEFAULT_HISTORY_PERIOD}" + (".codes" if multiple else "")
     else:
