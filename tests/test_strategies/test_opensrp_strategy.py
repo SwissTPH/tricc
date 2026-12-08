@@ -1029,7 +1029,7 @@ class _PushScriptCase(unittest.TestCase):
         shutil.copytree(self.package, dest)
         return dest
 
-    def _push(self, package: Path, path_dirs, extra_env=None):
+    def _push(self, package: Path, path_dirs, extra_env=None, content_dir: Path = None):
         """Run push-to-fhir.sh with the fake curl first on PATH; return (result, PUT bodies)."""
         import shutil
 
@@ -1052,7 +1052,7 @@ class _PushScriptCase(unittest.TestCase):
             **(extra_env or {}),
         }
         result = subprocess.run(
-            ["bash", str(package / "push-to-fhir.sh"), str(package)],
+            ["bash", str(package / "push-to-fhir.sh"), str(content_dir or package)],
             capture_output=True, text=True, timeout=600, cwd=package, env=env,
         )
         bodies = {}
@@ -1154,6 +1154,25 @@ class TestPushScriptCompilesCql(_PushScriptCase):
         self.assertIn("fever-triage-Helper", includes)
         # The other resources are still sent.
         self.assertTrue(any("/Questionnaire/" in url for url in bodies))
+
+    def test_export_folder_as_content_dir_compiles_the_package_libraries(self):
+        """push-to-fhir.sh is usually given the export folder (CodeSystems on top, the package
+        with library/ one level down): its Libraries still get their ELM."""
+        import shutil
+
+        export = Path(self._tmp.name) / "export-folder"
+        package = export / "fever_triage"
+        shutil.copytree(self.package, package)
+        result, bodies = self._push(
+            package, os.environ["PATH"].split(os.pathsep), self._env(), content_dir=export
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("compile-cql.sh " + str(package / "library"), result.stdout)
+        libraries = self._libraries(bodies)
+        self.assertTrue(libraries)
+        for name, lib in libraries.items():
+            types = [c["contentType"] for c in lib["content"]]
+            self.assertEqual(types, ["text/cql", "application/elm+json"], name)
 
     def test_broken_cql_stops_the_upload(self):
         package = self._copy_package()

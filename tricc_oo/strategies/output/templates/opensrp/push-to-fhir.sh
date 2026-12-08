@@ -105,9 +105,19 @@ cleanup_elm() {
 }
 trap cleanup_elm EXIT
 COMPILE_CQL="${SCRIPT_DIR}/compile-cql.sh"
+# The library/ folders of the package: CONTENT_DIR is the package folder or the export folder
+# above it (CodeSystems at the top, the package with library/ one level down).
+CQL_LIB_DIRS=()
+while IFS= read -r d; do
+  compgen -G "$d/*.cql" >/dev/null && CQL_LIB_DIRS+=("$d")
+done < <(find "$CONTENT_DIR" -maxdepth 3 -type d -name library 2>/dev/null | sort)
 if [[ "$SKIP_CQL_COMPILE" == "1" ]]; then
   echo "=== CQL → ELM skipped (SKIP_CQL_COMPILE=1): Libraries upload as CQL only ==="
-elif type_allowed Library && compgen -G "$CONTENT_DIR/library/*.cql" >/dev/null; then
+elif ! type_allowed Library; then
+  :
+elif [[ ${#CQL_LIB_DIRS[@]} -eq 0 ]]; then
+  echo "=== CQL → ELM: no library/*.cql under $CONTENT_DIR ==="
+else
   if [[ ! -f "$COMPILE_CQL" ]]; then
     echo "ERROR: $COMPILE_CQL missing — re-export with OpenSRPStrategy, or SKIP_CQL_COMPILE=1" >&2
     exit 1
@@ -119,21 +129,25 @@ elif type_allowed Library && compgen -G "$CONTENT_DIR/library/*.cql" >/dev/null;
     ELM_TMP="$(mktemp -d)"
     ELM_OUT="$ELM_TMP"
   fi
-  echo "=== CQL → ELM (compile-cql.sh $CONTENT_DIR/library) ==="
-  set +e
-  bash "$COMPILE_CQL" "$CONTENT_DIR/library" "$ELM_OUT"
-  rc=$?
-  set -e
-  if [[ $rc -eq 0 ]]; then
-    ELM_DIR="$ELM_OUT"
-  elif [[ $rc -eq 3 ]]; then
-    echo "WARN: CQL not compiled (no Java, no docker): Libraries upload as CQL only;" >&2
-    echo "  the app compiles them on first use" >&2
-  else
-    echo "ERROR: E_CQL_COMPILE — CQL → ELM failed for $CONTENT_DIR (translator messages above);" >&2
-    echo "  nothing uploaded. Fix the CQL, or SKIP_CQL_COMPILE=1 to upload CQL only." >&2
-    exit 1
-  fi
+  for lib_dir in "${CQL_LIB_DIRS[@]}"; do
+    echo "=== CQL → ELM (compile-cql.sh $lib_dir) ==="
+    set +e
+    bash "$COMPILE_CQL" "$lib_dir" "$ELM_OUT"
+    rc=$?
+    set -e
+    if [[ $rc -eq 0 ]]; then
+      ELM_DIR="$ELM_OUT"
+    elif [[ $rc -eq 3 ]]; then
+      echo "WARN: CQL not compiled (no Java, no docker): Libraries upload as CQL only;" >&2
+      echo "  the app compiles them on first use" >&2
+      ELM_DIR=""
+      break
+    else
+      echo "ERROR: E_CQL_COMPILE — CQL → ELM failed for $lib_dir (translator messages above);" >&2
+      echo "  nothing uploaded. Fix the CQL, or SKIP_CQL_COMPILE=1 to upload CQL only." >&2
+      exit 1
+    fi
+  done
 fi
 
 # ---------------------------------------------------------------------------
