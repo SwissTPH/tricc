@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for a static `required` without relevance, otherwise a `SETMANDATORYFIELD` rule requires it
 
 ### Added
+- OpenSRP package: `push-to-fhir.sh` compiles the CQL Libraries to ELM (`compile-cql.sh`,
+  cql-to-elm 3.8.0 with the app engine's options) and uploads it next to the CQL, so the app no
+  longer compiles them on the phone; a CQL translation error stops the upload (#172)
 - `tricc.yaml` `parameters.dhis2_org_units`: org units the DHIS2 program is assigned to (#136)
 
 ### Removed
