@@ -480,14 +480,63 @@ class TestOpenSRPStrategyInit(unittest.TestCase):
             }
         }
         strategy.process_chain = ["registration"]
+        strategy.libraries = {"Helper": {"id": "helper-id", "url": "http://example.org/Library/demo-Helper"}}
         pd = strategy.generate_intervention_plandefinition("1.0.0")
         self.assertEqual(pd["title"], "Pediatrics")
         wrapper = pd["action"][0]
         condition = wrapper.get("condition") or []
         self.assertEqual(len(condition), 1)
         self.assertEqual(condition[0]["kind"], "applicability")
-        self.assertEqual(condition[0]["expression"]["language"], "text/cql")
-        self.assertEqual(condition[0]["expression"]["expression"], "AgeInMonths() >= 2")
+        # the condition names a Helper define (fix/20261208-pd-condition-identifier.md)
+        self.assertEqual(
+            condition[0]["expression"], {"language": "text/cql-identifier", "expression": "available-care"}
+        )
+        # the Helper is the primary library, where the identifier resolves
+        self.assertEqual(pd["library"][0], "http://example.org/Library/demo-Helper")
+        self.assertEqual([t["name"] for t in wrapper["trigger"]], ["available-care"])
+
+    def test_start_condition_is_a_helper_define(self):
+        from tricc_oo.strategies.output.opensrp import OpenSRPStrategy
+        from tricc_oo.models.project_config import TriccInterventionConfig
+
+        project = self._make_mock_project()
+        project.config = TriccInterventionConfig(
+            id="pediatrics",
+            title="Pediatrics",
+            activity=["child/*"],
+            start=[{"on": "demand", "condition": "AgeInDays() > 61"}],
+        )
+        strategy = OpenSRPStrategy(project, "/tmp/opensrp_test_out")
+        strategy._helper_defines = {}
+        strategy.cql_defines = {}
+        strategy._assemble_cql_libraries()
+        self.assertEqual(strategy._helper_defines["available-care"], "AgeInDays() > 61")
+
+    def test_task_started_intervention_is_not_available_care(self):
+        from tricc_oo.strategies.output.opensrp import OpenSRPStrategy
+        from tricc_oo.models.project_config import TriccInterventionConfig
+
+        project = self._make_mock_project()
+        project.config = TriccInterventionConfig(
+            id="after_test",
+            title="After test",
+            activity=["child/*"],
+            start=[{"on": "task"}],
+        )
+        strategy = OpenSRPStrategy(project, "/tmp/opensrp_test_out")
+        strategy._form_id = "demo"
+        strategy.questionnaires = {
+            "registration": {
+                "id": "questionnaire-registration",
+                "title": "Registration",
+                "item": [{"linkId": "a", "type": "boolean"}],
+            }
+        }
+        strategy.process_chain = ["registration"]
+        wrapper = strategy.generate_intervention_plandefinition("1.0.0")["action"][0]
+        # started from its task only: Start care does not offer it
+        self.assertNotIn("trigger", wrapper)
+        self.assertNotIn("condition", wrapper)
 
     def test_link_follow_up_related_action(self):
         import tempfile

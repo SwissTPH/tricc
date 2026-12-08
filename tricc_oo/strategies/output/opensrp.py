@@ -105,6 +105,13 @@ DEFAULT_OPENSRP_APP_ID = "cdss"
 # nothing, so it does not make a questionnaire worth emitting.
 STRUCTURAL_ITEM_TYPES = frozenset({"group", "display"})
 
+# A PlanDefinition condition names a Helper define: no CQL in the JSON, and $apply resolves it in the
+# primary library (PD.library[0], the Helper) instead of compiling an inline expression against every
+# library (fix/20261208-pd-condition-identifier.md)
+CQL_IDENTIFIER_LANGUAGE = "text/cql-identifier"
+# Helper define holding the intervention's on: demand start condition
+AVAILABLE_CARE_DEFINE = "available-care"
+
 
 @register_output_strategy("OpenSRPStrategy")
 class OpenSRPStrategy(FHIRStrategy):
@@ -166,6 +173,47 @@ class OpenSRPStrategy(FHIRStrategy):
         Calls the parent FHIR pipeline then adds openSRP-specific resources.
         """
         super().execute()
+
+    def _assemble_cql_libraries(self):
+        """Add the start condition to the Helper defines before the libraries are written, so the
+        Intervention PlanDefinition can name it (fix/20261208-pd-condition-identifier.md)."""
+        demand_cql = self._demand_condition()
+        if demand_cql:
+            self._helper_defines[AVAILABLE_CARE_DEFINE] = demand_cql
+        super()._assemble_cql_libraries()
+
+    def _demand_condition(self) -> Optional[str]:
+        """The intervention's ``on: demand`` start condition (CQL), or None."""
+        intervention = getattr(self.project, "config", None)
+        return intervention.demand_condition() if intervention is not None else None
+
+    def _available_on_demand(self) -> bool:
+        """True when the intervention is offered by Start care (``available-care``): it has an
+        ``on: demand`` start, or no ``tricc.yaml`` start at all. An intervention started only from
+        a task or an event is not."""
+        intervention = getattr(self.project, "config", None)
+        starts = getattr(intervention, "start", None) if intervention is not None else None
+        return not starts or bool(intervention.demand_starts())
+
+    def _helper_library_url(self) -> Optional[str]:
+        """Canonical of the Helper library, or None when no CQL library was built."""
+        helper = (getattr(self, "libraries", None) or {}).get("Helper")
+        if not isinstance(helper, dict) or not helper.get("id"):
+            return None
+        return helper.get("url") or f"{self.base_url}/Library/{helper['id']}"
+
+    @staticmethod
+    def _identifier_condition(define: str) -> List[dict]:
+        """An applicability condition naming a define of the PlanDefinition's primary library."""
+        return [
+            {
+                "kind": "applicability",
+                "expression": {
+                    "language": CQL_IDENTIFIER_LANGUAGE,
+                    "expression": define,
+                },
+            }
+        ]
 
     def export(self, start_pages, version: str = ""):
         """Write all generated resources to the output directory.
@@ -254,7 +302,7 @@ class OpenSRPStrategy(FHIRStrategy):
                 for t in wrapper.get("trigger", [])
                 if t.get("type") == "named-event"
             ]
-            if AVAILABLE_CARE_NAMED_EVENT not in wrapper_trigger_names:
+            if AVAILABLE_CARE_NAMED_EVENT not in wrapper_trigger_names and self._available_on_demand():
                 logger.warning(
                     "Intervention PlanDefinition wrapper action missing named-event "
                     f"'{AVAILABLE_CARE_NAMED_EVENT}'"
@@ -518,7 +566,10 @@ class OpenSRPStrategy(FHIRStrategy):
 
         No applicability/eligibility ``condition`` is emitted unless the project
         was built from ``tricc.yaml`` with an intervention ``start.condition``
-        (``on: demand``). See ``feature/20260915-intervention-start.md``.
+        (``on: demand``). See ``feature/20260915-intervention-start.md``. The condition is
+        the Helper define ``available-care``, named with ``text/cql-identifier``; the Helper is
+        the first (primary) library. An intervention without an ``on: demand`` start gets no
+        ``available-care`` trigger (fix/20261208-pd-condition-identifier.md).
 
         Args:
             version: Build version string.
@@ -532,6 +583,10 @@ class OpenSRPStrategy(FHIRStrategy):
 
         child_actions: List[dict] = []
         lib_urls: List[str] = []
+        # the Helper first: the primary library, where the conditions' identifiers resolve
+        helper_url = self._helper_library_url()
+        if helper_url:
+            lib_urls.append(helper_url)
         custom_orders: Dict[str, int] = {}
         for process in self.process_chain:
             lib_url = self._process_library_url(process)
@@ -572,32 +627,37 @@ class OpenSRPStrategy(FHIRStrategy):
 
         # Wrapper action: carries the available-care named-event once, at "PD level" —
         # fhircore discovers this PlanDefinition via this single trigger, then evaluates
-        # each nested child action's own applicability individually.
+        # each nested child action's own applicability individually. An intervention started
+        # only from a task or an event is not offered by Start care: no trigger.
         wrapper_action = {
             "id": "available-care",
             "title": f"{form_label} – Available care",
-            "trigger": [
+            "action": child_actions,
+        }
+        if self._available_on_demand():
+            wrapper_action["trigger"] = [
                 {
                     "type": "named-event",
                     "name": AVAILABLE_CARE_NAMED_EVENT,
                 },
-            ],
-            "action": child_actions,
-        }
-        intervention = getattr(self.project, "config", None)
-        demand_cql = None
-        if intervention is not None:
-            demand_cql = intervention.demand_condition()
-        if demand_cql:
+            ]
+        demand_cql = self._demand_condition()
+        if demand_cql and helper_url:
+            wrapper_action["condition"] = self._identifier_condition(AVAILABLE_CARE_DEFINE)
+        elif demand_cql:
+            # no CQL library was built for this form: nowhere to put the define
+            logger.warning(
+                "W_PD_CONDITION_INLINE: %s has no Helper library; its start condition stays inline CQL: %s",
+                form_label,
+                demand_cql,
+            )
             wrapper_action["condition"] = [
                 {
                     "kind": "applicability",
-                    "expression": {
-                        "language": "text/cql",
-                        "expression": demand_cql,
-                    },
+                    "expression": {"language": "text/cql", "expression": demand_cql},
                 }
             ]
+        intervention = getattr(self.project, "config", None)
         pd_title = f"{form_label} – Intervention"
         if intervention is not None and getattr(intervention, "title", None):
             pd_title = intervention.title
@@ -676,15 +736,18 @@ class OpenSRPStrategy(FHIRStrategy):
                 child,
                 due=delays[0],
                 window=window,
-                condition=f'Helper."{self.create_task_define(target)}"',
+                condition=self.create_task_define(target),
                 key="create-task",
+                identifier=True,
             )
 
-    def _add_task_action(self, child_strategy, due: int, window, condition: Optional[str], key: str) -> None:
+    def _add_task_action(
+        self, child_strategy, due: int, window, condition: Optional[str], key: str, identifier: bool = False
+    ) -> None:
         """A PlanDefinition action raising the Task of ``child_strategy``'s intervention.
 
         The action runs after this form (``relatedAction`` ``after-end``, offset ``due``), under
-        ``condition`` (CQL), visible for ``window``; its ActivityDefinition (``kind: Task``) names
+        ``condition`` (a Helper define when ``identifier``, else CQL), visible for ``window``; its ActivityDefinition (``kind: Task``) names
         the child Intervention PlanDefinition (``instantiatesCanonical``) and opens its first
         Questionnaire (``focus``). ``key`` tells a Create task action from the rule's, so both
         can exist for one child.
@@ -730,7 +793,15 @@ class OpenSRPStrategy(FHIRStrategy):
                     "valueDuration": to_fhir_duration(window.before),
                 }
             ]
-        if condition:
+        if condition and identifier:
+            follow_action["condition"] = self._identifier_condition(condition)
+        elif condition:
+            # the rule of an on: event start, read from tricc.yaml after this Helper was written
+            logger.warning(
+                "W_PD_CONDITION_INLINE: the follow-up of %s keeps its condition as inline CQL: %s",
+                child_id,
+                condition,
+            )
             follow_action["condition"] = [
                 {
                     "kind": "applicability",
@@ -780,6 +851,8 @@ class OpenSRPStrategy(FHIRStrategy):
             "code": {"text": child_id},
             "dynamicValue": dynamic_values,
         }
+        # built after the package was stamped: tag it, or the app-id sync misses it
+        self.stamp_app_id_tag(ad)
         self.activity_definitions["-".join(id_parts)] = ad
         self._rewrite_follow_up_artifacts()
 

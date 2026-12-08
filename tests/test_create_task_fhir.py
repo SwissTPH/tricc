@@ -52,7 +52,7 @@ def _task_action(out):
 
 def test_the_source_plan_definition_raises_the_task(built):
     action = _task_action(built)
-    assert action["condition"][0]["expression"] == {"language": "text/cql", "expression": 'Helper."task.recheck"'}
+    assert action["condition"][0]["expression"] == {"language": "text/cql-identifier", "expression": "task.recheck"}
     assert action["relatedAction"][0]["relationship"] == "after-end"
     assert action["relatedAction"][0]["offsetDuration"]["value"] == 2  # delay P2D
     assert action["timingTiming"]["repeat"]["boundsDuration"]["value"] == 4  # + window after 2 d
@@ -142,3 +142,22 @@ def test_an_invalid_relevance_stops_the_build(tmp_path):
 @pytest.mark.parametrize("text, seconds", [("P0D", 0), ("P2D", 172800), ("PT6H", 21600), ("P1W", 604800), ("3 d", 259200)])
 def test_iso_and_ucum_delays(text, seconds):
     assert parse_duration(text, "delay") == seconds
+
+
+def test_the_task_condition_resolves_in_the_primary_library(built):
+    """fix/20261208-pd-condition-identifier.md: the identifier names a define of PD.library[0]."""
+    pd = _json(built / "OpenSRPStrategy" / "visit", "PlanDefinition-visit-intervention-PD.json")
+    helper = _json(built / "OpenSRPStrategy" / "visit", "Library-*Helper.json")
+    assert pd["library"][0] == helper["url"]
+
+
+def test_a_task_started_intervention_is_not_offered_by_start_care(built):
+    pd = _json(built / "OpenSRPStrategy" / "recheck", "PlanDefinition-recheck-intervention-PD.json")
+    assert "trigger" not in pd["action"][0]
+    visit = _json(built / "OpenSRPStrategy" / "visit", "PlanDefinition-visit-intervention-PD.json")
+    assert [t["name"] for t in visit["action"][0]["trigger"]] == ["available-care"]
+
+
+def test_the_task_activity_definition_is_tagged_for_sync(built):
+    ad = _json(built / "OpenSRPStrategy" / "visit", "ActivityDefinition-*.json")
+    assert any(t["system"] == "https://smartregister.org/app-id" for t in ad["meta"]["tag"])
