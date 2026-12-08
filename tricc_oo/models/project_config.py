@@ -17,6 +17,10 @@ logger = logging.getLogger("default")
 #: (feature/20261208-create-task-fhir.md).
 StartOn = Literal["demand", "event", "task"]
 FOLLOW_UP_STARTS = ("event", "task")
+# What an intervention is about: the FHIR PlanDefinition subject types
+# (feature/20261208-intervention-subject.md)
+INTERVENTION_SUBJECTS = ("Patient", "Location", "Organization", "Practitioner", "Group", "Device")
+
 _START_MIGRATION = (
     "kind/applicability were replaced by start: — see feature/20260915-intervention-start.md"
 )
@@ -140,6 +144,9 @@ class TriccInterventionConfig(BaseModel):
     # read from the encounter as first versions
     # (feature/20261125-requires-and-implied-retrievals.md §1, §2).
     requires: List[Any] = Field(default_factory=list)
+    # What the intervention is about: a FHIR PlanDefinition subject type (default Patient)
+    # (feature/20261208-intervention-subject.md)
+    subject: str = "Patient"
 
     @model_validator(mode="before")
     @classmethod
@@ -164,6 +171,18 @@ class TriccInterventionConfig(BaseModel):
                 "(feature/20261207-cht-populate-by-start.md)"
             )
         return value
+
+    @field_validator("subject", mode="before")
+    @classmethod
+    def _subject_type(cls, value) -> str:
+        if value is None:
+            return "Patient"
+        found = next((s for s in INTERVENTION_SUBJECTS if s.lower() == str(value).strip().lower()), None)
+        if found is None:
+            raise ValueError(
+                f"E_INTERVENTION_SUBJECT: subject {value!r} is not one of {', '.join(INTERVENTION_SUBJECTS)}"
+            )
+        return found
 
     @field_validator("id", "title")
     @classmethod

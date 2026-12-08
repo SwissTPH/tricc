@@ -109,6 +109,8 @@ STRUCTURAL_ITEM_TYPES = frozenset({"group", "display"})
 # primary library (PD.library[0], the Helper) instead of compiling an inline expression against every
 # library (fix/20261208-pd-condition-identifier.md)
 CQL_IDENTIFIER_LANGUAGE = "text/cql-identifier"
+# PlanDefinition.subjectCodeableConcept coding system: the FHIR resource types
+RESOURCE_TYPES_SYSTEM = "http://hl7.org/fhir/resource-types"
 # Helper define holding the intervention's on: demand start condition
 AVAILABLE_CARE_DEFINE = "available-care"
 
@@ -680,6 +682,11 @@ class OpenSRPStrategy(FHIRStrategy):
                         "code": "clinical-protocol",
                     }
                 ]
+            },
+            # what the intervention is about: a client lists it only for that subject
+            # (feature/20261208-intervention-subject.md)
+            "subjectCodeableConcept": {
+                "coding": [{"system": RESOURCE_TYPES_SYSTEM, "code": self.intervention_subject()}]
             },
             "library": lib_urls,
             "action": [wrapper_action],
@@ -1603,8 +1610,9 @@ class OpenSRPStrategy(FHIRStrategy):
         """Make Questionnaire compatible with openSRP QuestionnaireActivity.
 
         openSRP refuses to open a form without ``Questionnaire.subjectType``
-        (toast: "Missing subject type on questionnaire…"). Client interventions
-        are always subject = Patient.
+        (toast: "Missing subject type on questionnaire…"). It is what the
+        intervention is about, Patient by default
+        (feature/20261208-intervention-subject.md).
 
         Also normalizes ``status`` / ``experimental`` for runtime launch.
 
@@ -1617,13 +1625,14 @@ class OpenSRPStrategy(FHIRStrategy):
         if not isinstance(q, dict) or q.get("resourceType") != "Questionnaire":
             return q
         # FHIR R4: subjectType is code array, e.g. ["Patient"]
+        subject = self.intervention_subject()
         st = q.get("subjectType")
         if not st:
-            q["subjectType"] = ["Patient"]
-        elif isinstance(st, list) and "Patient" not in st:
-            q["subjectType"] = list(st) + ["Patient"]
-        elif isinstance(st, str) and st != "Patient":
-            q["subjectType"] = [st, "Patient"]
+            q["subjectType"] = [subject]
+        elif isinstance(st, list) and subject not in st:
+            q["subjectType"] = list(st) + [subject]
+        elif isinstance(st, str) and st != subject:
+            q["subjectType"] = [st, subject]
         # Prefer active for forms launched from Start care
         if q.get("status") in (None, "", "draft", "preliminary"):
             q["status"] = "active"
@@ -1653,9 +1662,10 @@ class OpenSRPStrategy(FHIRStrategy):
         if self.composition:
             self.stamp_app_id_tag(self.composition)
         logger.info(
-            "OpenSRPStrategy: stamped meta.tag %s|%s and Questionnaire.subjectType=Patient",
+            "OpenSRPStrategy: stamped meta.tag %s|%s and Questionnaire.subjectType=%s",
             APP_ID_TAG_SYSTEM,
             self.app_id,
+            self.intervention_subject(),
         )
 
     @staticmethod
