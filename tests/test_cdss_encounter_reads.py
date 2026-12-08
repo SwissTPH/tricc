@@ -51,8 +51,10 @@ def test_encounter_reads_are_asked_again(tmp_path, strategy):
     convert(xlsform=path)
 
 
-def test_cht_encounter_reads_stay_in_the_inputs_group(tmp_path):
+def test_cht_encounter_reads_are_not_asked_again(tmp_path):
+    # CHT reads the value (consult is on demand: from the contact summary, #163), never asks it
     path = _build(tmp_path, "XLSFormCHTStrategy")
     survey = pd.read_excel(path, sheet_name="survey", dtype=str).fillna("").set_index("name")
-    assert survey.loc["weight_Vv_1", "calculation"] == "../inputs/contact/weight"
+    assert survey.loc["weight_Vv_1", "calculation"] == "coalesce(instance('contact-summary')/context/weight_P1D,'')"
     assert list(survey.index).count("weight_Vv_1") == 1
+    assert "values_recorded_earlier" not in survey.index
