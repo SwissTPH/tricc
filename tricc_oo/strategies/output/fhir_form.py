@@ -415,6 +415,8 @@ class FHIRStrategy(BaseOutPutStrategy):
         self.cql_defines: Dict[str, List[str]] = {}
         # populate concept read -> linkIds reading it (unpersisted-concept warning)
         self._populate_reads: Dict[str, set] = {}
+        # linkIds another Questionnaire carries (fix/20261208-fhir-cross-questionnaire-reads.md)
+        self._carried_link_ids: set = set()
         # generated Helper defines replacing Helper function calls in item defines, by name
         # (feature/20261125-requires-and-implied-retrievals.md §4)
         self._helper_defines: Dict[str, str] = {}
@@ -2522,6 +2524,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             node,
             codesystems=getattr(self.project, "code_systems", None),
             default_code_system=f"{self.base_url}/CodeSystem/tricc",
+            carried=link_id in self._carried_link_ids,
         )
         if rule is not None:
             q_item = self._find_item_anywhere(rule.link_id)
@@ -3522,7 +3525,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             node = self._resolve_reference_node(r)
             if node is not None and not self._is_answerable_item(node):
                 return self._fhirpath_inlined_relevance(node)
-            return self._fhirpath_answer(get_export_name(r.value))
+            return self._fhirpath_node_answer(node if node is not None else r.value)
         elif isinstance(r, TriccStatic):
             if isinstance(r.value, bool):
                 return "true" if r.value else "false"
@@ -3549,7 +3552,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             # (fix/20260828-answer-reference-on-non-answerable-node.md).
             if not self._is_answerable_item(r):
                 return self._fhirpath_inlined_relevance(r)
-            return self._fhirpath_answer(get_export_name(r))
+            return self._fhirpath_node_answer(r)
         else:
             raise NotImplementedError(f"This type of node {r.__class__} is not supported within an operation")
 
@@ -3727,6 +3730,72 @@ class FHIRStrategy(BaseOutPutStrategy):
     def _fhirpath_answer(self, link_id: str) -> str:
         """QuestionnaireResponse.answer collection for ``link_id``."""
         return f"{self._fhirpath_item(link_id)}.answer"
+
+    def _fhirpath_node_answer(self, node) -> str:
+        """Answer collection of ``node``: its item here, or the item carrying it from another form."""
+        link_id = get_export_name(node)
+        carry = self._encounter_carry_item(node, link_id)
+        if carry is None:
+            return self._fhirpath_answer(link_id)
+        return f"%resource.item.where(linkId='{carry}').answer"
+
+    def _encounter_carry_item(self, node, link_id: str) -> Optional[str]:
+        """linkId of the hidden item carrying ``node``'s value from another Questionnaire.
+
+        FHIRPath reaches only the form being filled (``%resource``): an item of another
+        process's Questionnaire is always empty there. Its value was recorded in the current
+        encounter, so a hidden item of this form reads it at ``$populate``, as a populate node
+        does (CQL ``initialExpression`` on the encounter's Observations / Conditions), and the
+        expression reads that item. Same type as the source item, so every operator reads it
+        alike. None when the item is in this form, or in none.
+        See fix/20261208-fhir-cross-questionnaire-reads.md.
+        """
+        segment = getattr(self, "_current_segment", None)
+        q = (self.questionnaires or {}).get(segment) if segment else None
+        if q is None or self._find_item_by_link_id(q.get("item", []), link_id) is not None:
+            return None
+        source = self._find_item_anywhere(link_id)
+        if source is None or not item_allows_initial(source):
+            return None
+        carry_id = f"enc_{link_id}"
+        if self._find_item_by_link_id(q.get("item", []), carry_id) is not None:
+            return carry_id
+        item = {
+            "linkId": carry_id,
+            "text": source.get("text") or link_id,
+            "type": source["type"],
+            "extension": [build_hidden_extension()],
+        }
+        if source.get("repeats"):
+            item["repeats"] = True
+        from tricc_oo.converters.fhir.concept_mapper import resolve_concept_type
+
+        code = str(getattr(node, "save", None) or getattr(node, "name", None) or link_id)
+        safe_code = code.replace("'", "\\'")
+        concept_type = resolve_concept_type(node, getattr(self.project, "code_systems", None))
+        resource, _, _ = get_fhir_resource(concept_type, getattr(node, "tricc_type", None))
+        source_type = None
+        if isinstance(node, TriccNodePopulate):
+            # the source form received it (not recorded): read it the same way here
+            multiple = self._populate_is_multiple(node)
+            cql = resolve_populate_reference(node, qualified=False, multiple=multiple)
+            if is_retrieval_node(node) or "(" not in cql:
+                cql = "Helper." + cql
+            else:
+                cql = self._typed_populate_read(node, cql, multiple, item_type=item["type"])
+                cql = f'Helper."{self._helper_define(populate_define_name(node, multiple), cql)}"'
+        elif resource == "Condition":
+            cql, source_type = f"Helper.GetConditionValue('{safe_code}')", "boolean"
+        elif item.get("repeats"):
+            cql = f"Helper.GetEncounterObservationCodings('{safe_code}')"
+        else:
+            cql = get_observation_cql_accessor(code, get_repeat(node))
+        self._attach_cql_initial_expression(segment, item, f"Calc_{carry_id}", cql, source_type=source_type)
+        q.setdefault("item", []).append(item)
+        self._carried_link_ids.add(link_id)
+        if not isinstance(node, TriccNodePopulate):  # a populate reports its own read
+            self._populate_reads.setdefault(code, set()).add(carry_id)
+        return carry_id
 
     @staticmethod
     def _sanitize_hidden_item_text(node, label) -> str:

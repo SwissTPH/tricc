@@ -1,0 +1,15 @@
+# fix/20261208-fhir-cross-questionnaire-reads.md: the second process reads values recorded in
+# the first one (a select, an integer, a calculate). FHIRPath reaches only the form being
+# filled, so each value is carried into the second Questionnaire by a hidden item filled from
+# the encounter at $populate.
+title: Cross reads
+input_strategy: YamlStrategy
+output_strategies:
+  - OpenSRPStrategy
+interventions:
+  - id: visit
+    name: visit
+    title: Visit
+    activity:
+      - activities/registration.activity.yaml
+      - activities/history.activity.yaml
