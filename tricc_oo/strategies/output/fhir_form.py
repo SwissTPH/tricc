@@ -434,7 +434,11 @@ class FHIRStrategy(BaseOutPutStrategy):
         self.libraries: Dict[str, dict] = {}   # Phase 2: actual FHIR Library resources
         self.fml_mappings: Dict[str, str] = {}
         # Simple stack for building nested Questionnaire items (groups/activities)
-        self._group_stack: list[tuple[str, dict]] = []
+        # The group item of each activity instance (id) and its Questionnaire: an item nests
+        # in its activity's group, an activity's group in its caller's. Keyed by activity, not
+        # by walk order: the walk stashes a called activity and goes on with the next segment
+        # (fix/20261208-fhir-flow-order.md).
+        self._activity_items: Dict[int, Tuple[str, dict]] = {}
         # Item order: path_len (flowchart distance) then emit sequence.
         self._item_sort_keys: Dict[int, tuple] = {}
         self._item_seq: int = 0
@@ -536,7 +540,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         # Resolve form id before library assembly so Library ids match PlanDefinitions
         self.resolve_form_id()
         if "main" in self.project.start_pages:
-            self._group_stack = []  # reset nesting stack for a fresh run
+            self._activity_items = {}  # reset nesting for a fresh run
             self._pending_text_expressions = []
             self.process_base(self.project.start_pages, pages=self.project.pages, version=version)
         else:
@@ -774,12 +778,7 @@ class FHIRStrategy(BaseOutPutStrategy):
 
         if fhir_type is None:
             # Purely structural/navigation node (activity_end, end, goto, link_in,
-            # link_out, exclusive) — never rendered as a Questionnaire item. Still
-            # pop the group stack for end/activity_end so nesting stays balanced.
-            if tricc_type in ("end", "activity_end") and self._group_stack:
-                parent_segment, _ = self._group_stack[-1]
-                if parent_segment == segment:
-                    self._group_stack.pop()
+            # link_out, exclusive) — never rendered as a Questionnaire item.
             return True
 
         # Special case requested: treat "yesno" style select_one as native boolean
@@ -895,12 +894,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         )
 
         target_list = q["item"]
-
-        if self._group_stack:
-            parent_segment, parent_item = self._group_stack[-1]
-            # Only nest inside a group that belongs to this Questionnaire.
-            if parent_segment == segment:
-                target_list = parent_item.setdefault("item", [])
+        parent = self._parent_group_item(node, segment, is_group_starter)
+        if parent is not None:
+            target_list = parent.setdefault("item", [])
 
         self._item_seq += 1
         self._item_sort_keys[id(item)] = (
@@ -912,9 +908,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         if text_operation is not None:
             self._pending_text_expressions.append((node, item, text_operation))
 
-        if is_group_starter:
-            # Push this item onto the stack so children attach under it
-            self._group_stack.append((segment, item))
+        if is_group_starter and getattr(node, "activity", None) is not None:
+            # the items of this activity instance nest under it
+            self._activity_items[id(node.activity)] = (segment, item)
 
         if not hidden:
             self._attach_help_hint_items(item, node)
@@ -1096,8 +1092,21 @@ class FHIRStrategy(BaseOutPutStrategy):
             self._item_seq += 1
             self._item_sort_keys[id(child)] = (path_len, self._item_seq)
 
+    def _parent_group_item(self, node, segment: str, is_group_starter: bool) -> Optional[dict]:
+        """The group item ``node`` nests in: its activity's group, or for the group of an
+        activity (its start), the group of the activity calling it; None at the top level.
+        Only a group of the same Questionnaire."""
+        owner = getattr(node, "activity", None)
+        if is_group_starter:
+            caller = getattr(owner, "activity", None)
+            owner = caller if caller is not owner else None
+        entry = self._activity_items.get(id(owner)) if owner is not None else None
+        if entry is None or entry[0] != segment:
+            return None
+        return entry[1]
+
     def process_base(self, start_pages, **kwargs):
-        self._group_stack = []
+        self._activity_items = {}
         self._item_sort_keys = {}
         self._item_seq = 0
         self._item_path_index = None
@@ -1107,10 +1116,21 @@ class FHIRStrategy(BaseOutPutStrategy):
         self._group_units = {}
         self._absorbed = {}
         super().process_base(start_pages, **kwargs)
+        self._sort_questionnaires()
         self._sort_questionnaire_items()
         # expressions are written after this, so every item path resolves on the flat tree
         self._flatten_sections()
         self._item_path_index = None
+
+    def _sort_questionnaires(self) -> None:
+        """Questionnaires in the order of the care processes (``main`` first), as the flow runs
+        them, not in the order the walk reached them (fix/20261208-fhir-flow-order.md)."""
+        from tricc_oo.visitors.utils import PROCESSES
+
+        order = ["main", *PROCESSES]
+        walked = list(self.questionnaires or {})
+        ranked = sorted(walked, key=lambda k: (order.index(k) if k in order else len(order), walked.index(k)))
+        self.questionnaires = {k: self.questionnaires[k] for k in ranked}
 
     def _sort_questionnaire_items(self) -> None:
         """Put earlier flowchart nodes first within each Questionnaire / group."""

@@ -1,0 +1,16 @@
+# fix/20261208-fhir-flow-order.md: two segments of one process, the first calling an activity
+# through a goto (Global ALMANACH's registration), and a later process. The FHIR export keeps
+# the flow order: the called activity before the next segment, the processes in care order.
+title: Flow order
+input_strategy: YamlStrategy
+output_strategies:
+  - OpenSRPStrategy
+interventions:
+  - id: visit
+    name: visit
+    title: Visit
+    activity:
+      - activities/segment-history.activity.yaml
+      - activities/segment-registration.activity.yaml
+      - activities/segment-danger.activity.yaml
+      - activities/registration.activity.yaml

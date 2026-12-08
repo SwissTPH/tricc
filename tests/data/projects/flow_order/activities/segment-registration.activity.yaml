@@ -1,0 +1,11 @@
+id: segment-registration
+name: seg_registration
+title: Registration (segment)
+process: registration
+nodes:
+  - {id: sr_start, type: start}
+  - {id: sr_goto, type: goto, link: registration}
+  - {id: sr_end, type: activity_end}
+edges:
+  - {id: sr_e1, source: sr_start, target: sr_goto}
+  - {id: sr_e2, source: sr_goto, target: sr_end}

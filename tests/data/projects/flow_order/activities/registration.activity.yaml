@@ -1,0 +1,11 @@
+id: registration
+title: Registration
+nodes:
+  - {id: r_start, type: activity_start, name: registration, label: Registration}
+  - {id: r_age, type: integer, name: age_years, label: Age in years}
+  - {id: r_name, type: text, name: first_name, label: First name}
+  - {id: r_end, type: activity_end, name: registration_end, label: End of registration}
+edges:
+  - {id: r_e1, source: r_start, target: r_age}
+  - {id: r_e2, source: r_age, target: r_name}
+  - {id: r_e3, source: r_name, target: r_end}

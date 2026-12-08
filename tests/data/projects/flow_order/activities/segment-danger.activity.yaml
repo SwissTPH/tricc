@@ -1,0 +1,11 @@
+id: segment-danger
+name: seg_danger
+title: Danger signs (segment)
+process: registration
+nodes:
+  - {id: sd_start, type: start}
+  - {id: sd_convulsing, type: integer, name: convulsions, label: Convulsions count}
+  - {id: sd_end, type: activity_end}
+edges:
+  - {id: sd_e1, source: sd_start, target: sd_convulsing}
+  - {id: sd_e2, source: sd_convulsing, target: sd_end}

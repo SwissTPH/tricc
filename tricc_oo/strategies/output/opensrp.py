@@ -182,7 +182,7 @@ class OpenSRPStrategy(FHIRStrategy):
 
         # Drop empty questionnaires before PD / Task / catalog generation
         self._prune_empty_questionnaires()
-        # Graph discovery order: questionnaires keys are insertion-ordered during walk
+        # Care process order (FHIRStrategy._sort_questionnaires)
         self.process_chain = list(self.questionnaires.keys())
 
         # Build openSRP-specific resources before writing.

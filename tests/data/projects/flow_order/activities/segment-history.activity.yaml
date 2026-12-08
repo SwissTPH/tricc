@@ -1,0 +1,11 @@
+id: segment-history
+name: seg_history
+title: History (segment)
+process: history-and-physical
+nodes:
+  - {id: sh_start, type: start}
+  - {id: sh_cough, type: integer, name: cough_days, label: Days of cough}
+  - {id: sh_end, type: activity_end}
+edges:
+  - {id: sh_e1, source: sh_start, target: sh_cough}
+  - {id: sh_e2, source: sh_cough, target: sh_end}
