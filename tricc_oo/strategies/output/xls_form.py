@@ -7,6 +7,7 @@ import datetime
 import logging
 import os
 import re
+from contextlib import contextmanager
 import pandas as pd
 from pyxform import create_survey_from_xls
 
@@ -106,6 +107,8 @@ class XLSFormStrategy(BaseOutPutStrategy):
     function_calls = True
     # XPath has no null: an empty answer makes a test false
     null_values = False
+    # the node whose `calculation` cell is being written (see value_owner); None elsewhere
+    _value_owner = None
     pd.set_option("display.max_colwidth", None)
     df_survey = pd.DataFrame(columns=SURVEY_MAP.keys())
     df_calculate = pd.DataFrame(columns=SURVEY_MAP.keys())
@@ -1145,6 +1148,21 @@ class XLSFormStrategy(BaseOutPutStrategy):
 
     def tricc_operation_cast_date(self, ref_expressions, original_references=None):
         return f"date({ref_expressions[0]})"
+
+    @contextmanager
+    def value_owner(self, node):
+        """Mark ``node`` as the field whose own ``calculation`` cell is being written.
+
+        Only the strategies that refer to the field's current value (``.``) read it: CHT
+        keeps what was typed in a question pre-filled from an earlier version
+        (fix/20261209-cht-calculate-inherited-value.md).
+        """
+        previous = self._value_owner
+        self._value_owner = node
+        try:
+            yield
+        finally:
+            self._value_owner = previous
 
     def tricc_operation_get_inherited_value(self, ref_expressions, original_references=None):
         return self.tricc_operation_coalesce(ref_expressions, original_references=None)

@@ -14,7 +14,7 @@ from tricc_oo.models.lang import SingletonLangClass
 from tricc_oo.converters.fhir.populate_helper import ENCOUNTER_CONTEXT, populate_uses_inputs_group
 from tricc_oo.models.calculate import TriccNodeEnd, TriccNodePopulate
 from tricc_oo.models.base import TriccOperation, TriccReference
-from tricc_oo.models.tricc import TriccNodeDisplayModel
+from tricc_oo.models.tricc import TriccNodeDisplayModel, TriccNodeInputModel
 from tricc_oo.serializers.xls_form import (
     SURVEY_MAP,
     get_input_line,
@@ -1224,6 +1224,16 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
             logger.error(f"Failed to download ODK Validate JAR: {str(e)}")
             return None
 
-    def tricc_operation_get_inherited_value(self, ref_expressions, original_references=None):  
-        """CHT supports coalesce(., …) for the current question value."""
-        return self.tricc_operation_coalesce([".", *ref_expressions])
+    def tricc_operation_get_inherited_value(self, ref_expressions, original_references=None):
+        """The value inherited from earlier versions.
+
+        In the ``calculation`` of a question (``TriccNodeInputModel``) CHT pre-fills it from
+        the earlier versions and keeps what was typed: ``coalesce(., …)``, ``.`` being that
+        question. Anywhere else ``.`` would be the field being computed, not the value read:
+        in a calculate's own rule it latches the first value for ever (a boolean turns into
+        the string "false", which is true), so the operands are coalesced alone
+        (fix/20261209-cht-calculate-inherited-value.md).
+        """
+        if isinstance(self._value_owner, TriccNodeInputModel):
+            return self.tricc_operation_coalesce([".", *ref_expressions])
+        return super().tricc_operation_get_inherited_value(ref_expressions, original_references)
