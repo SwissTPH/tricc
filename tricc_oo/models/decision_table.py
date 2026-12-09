@@ -87,6 +87,9 @@ class TableColumn:
     retrievals: List[str] = field(default_factory=list)
     #: ``quantity`` columns: the UCUM unit the cells are written in (``kg``, ``mo``, ``mL``)
     unit: Optional[str] = None
+    #: ``False`` when the YAML gives no ``type:`` (read as ``string``): a call reading that output
+    #: is untyped (fix/20261209-mixed-branch-types.md)
+    typed: bool = field(default=True, compare=False)
 
 
 @dataclass
@@ -188,7 +191,14 @@ def _decode_columns(value: Any, path: str, key: str) -> List[TableColumn]:
             )
         unit = None if rec.get("unit") is None else str(rec.get("unit"))
         columns.append(
-            TableColumn(name=name, type=column_type, concept=concept, retrievals=list(retrievals), unit=unit)
+            TableColumn(
+                name=name,
+                type=column_type,
+                concept=concept,
+                retrievals=list(retrievals),
+                unit=unit,
+                typed=bool(rec.get("type")),
+            )
         )
     return columns
 

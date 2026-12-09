@@ -1,0 +1,39 @@
+# A calculate whose if branches have different types (false and a text).
+# See fix/20261209-mixed-branch-types.md (#177): the import reports it (E_CQL_MIXED_BRANCH_TYPES).
+# tests/test_mixed_branch_types.py also loads it with `then null`, which builds.
+
+id: mixed_branch_types
+title: Mixed branch types
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: mixed_branch_types
+    label: "Start"
+
+  - id: q_temp
+    type: integer
+    name: temp
+    label: "Temperature"
+
+  - id: calc_category
+    type: calculate
+    name: category
+    label: "Temperature category"
+    calculate: "if \"temp\" = 0 then false else if \"temp\" < 37 then 'Low' else 'High'"
+
+  - id: end
+    type: end
+    label: "End"
+
+edges:
+  - id: e1
+    source: start
+    target: q_temp
+  - id: e2
+    source: q_temp
+    target: calc_category
+  - id: e3
+    source: calc_category
+    target: end

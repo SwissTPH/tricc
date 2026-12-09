@@ -16,6 +16,14 @@ grammars shared with the editor (tricc-frontend), in one versioned folder, `tric
 - `functions.json`: the function catalogue (arguments, result, what each reads: `patient`,
   `encounter`, `history`, `context`, and whether the build may fold it). A call to a function
   outside it, the project libraries and the decision-table aliases is `W_CQL_UNKNOWN_FUNCTION`.
+- Result types: an `if` / `case` takes the type of its result branches. Branches of different
+  types (`then false else 'Low'`) are an import error, `E_CQL_MIXED_BRANCH_TYPES`; a `null`
+  branch, a node, and a call whose definition declares no type (a table output without `type:`,
+  an undeclared function) do not count (`fix/20261209-mixed-branch-types.md`).
+- XLSForm `number()` cast: a numeric calculate is written `number(…)` only when its value cannot
+  be empty. A call (decision table, function, native) and an `if` / `case` with a `null` or call
+  branch, or no `else`, can be: they are written as is, since `number('')` is NaN
+  (`fix/20261209-mixed-branch-types.md` §6).
 - `meaning.json`: the meaning rules both sides test (`"x"` is a reference, `'x'` and a bare word
   are text, which block arguments are calculated).
 

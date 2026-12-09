@@ -863,6 +863,7 @@ def test_quantity_project_converts_in_the_form(tmp_path):
     finally:
         logging.disable(logging.NOTSET)
     calc = _calculations(tmp_path / "out")
+    # a table call may be empty: not cast with number() (fix/20261209-mixed-branch-types.md §6)
     assert calc["dose"].startswith("if(coalesce(${weight_g},'')*0.001>=20,2.5,")
     assert calc["dose_by_age"] == "1.2"
     assert calc["big_dose"].endswith(">=1.5)")
@@ -894,5 +895,5 @@ def test_instance_lookup_tests_empty_on_the_question(tmp_path):
     finally:
         logging.disable(logging.NOTSET)
     dose = _calculations(tmp_path / "out")["dose"]
-    assert dose.startswith("instance('dmn_diazepam')/root/item[")
+    assert dose.startswith("instance('dmn_diazepam')/root/item[")  # a table call: no number()
     assert "if(${weight_g}='','',coalesce(${weight_g},'')*0.001)!=''" in dose

@@ -1,0 +1,76 @@
+# Numeric calculates, with and without a value that can be empty.
+# See fix/20261209-mixed-branch-types.md §6 (#178): the XLSForm family casts a numeric calculate
+# with number() only when its value cannot be empty (number('') is NaN, '' stays empty).
+# tests/test_number_cast_empty.py builds it with XLSFormStrategy.
+
+id: number_cast_empty
+title: Number cast of empty values
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: number_cast_empty
+    label: "Start"
+
+  - id: q_temp
+    type: integer
+    name: temp
+    label: "Temperature"
+
+  - id: calc_zinc
+    type: calculate
+    name: zinc
+    label: "Zinc"
+    calculate: "if \"temp\" < 37 then 0.5 else 1"
+
+  - id: calc_plus
+    type: calculate
+    name: temp_plus
+    label: "Temperature plus one"
+    calculate: "\"temp\" + 1"
+
+  - id: calc_fever
+    type: calculate
+    name: fever
+    label: "Fever"
+    calculate: "\"temp\" >= 38"
+
+  - id: calc_null
+    type: calculate
+    name: dose_or_null
+    label: "Dose or null"
+    calculate: "if \"temp\" < 37 then null else 1.5"
+
+  - id: calc_nested_null
+    type: calculate
+    name: nested_null
+    label: "Nested null"
+    calculate: "if \"temp\" < 37 then 2 else if \"temp\" < 39 then null else 3"
+
+  - id: end
+    type: end
+    label: "End"
+
+edges:
+  - id: e1
+    source: start
+    target: q_temp
+  - id: e2
+    source: q_temp
+    target: calc_zinc
+  - id: e3
+    source: calc_zinc
+    target: calc_plus
+  - id: e4
+    source: calc_plus
+    target: calc_fever
+  - id: e5
+    source: calc_fever
+    target: calc_null
+  - id: e6
+    source: calc_null
+    target: calc_nested_null
+  - id: e7
+    source: calc_nested_null
+    target: end

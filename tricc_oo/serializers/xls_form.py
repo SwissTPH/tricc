@@ -12,7 +12,7 @@ from tricc_oo.converters.utils import clean_name, remove_html, remove_html_full,
 from tricc_oo.converters.fhir.populate_helper import is_derived_populate
 from tricc_oo.models.base import (
     TriccOperator,
-    TriccOperation, TriccNull, TriccStatic, TriccReference, and_join, TriccNodeType, TriccGroup
+    TriccOperation, TriccNull, TriccStatic, TriccReference, and_join, TriccNodeType, TriccGroup, branch_values
 )
 from tricc_oo.text.model import TriccText
 from tricc_oo.models.calculate import (
@@ -364,6 +364,50 @@ CHOICE_MAP = {
 
 TRAD_MAP = ["label", "constraint_message", "required_message", "hint", "help"]
 
+#: calls whose result is empty when nothing matches or an argument is empty: a decision table
+#: (DMN, kept DMN_CALL, rendered inline, from an instance or as a CHT extension-lib call), a
+#: calculate function (kept FUNCTION_CALL) and a function called as written (NATIVE)
+EMPTY_RESULT_CALLS = (
+    TriccOperator.DMN,
+    TriccOperator.DMN_CALL,
+    TriccOperator.FUNCTION_CALL,
+    TriccOperator.NATIVE,
+)
+
+
+def may_be_empty(expr) -> bool:
+    """True when the XPath value of ``expr`` can be empty (fix/20261209-mixed-branch-types.md §6).
+
+    Empty: ``null`` and ``''``; a call (``EMPTY_RESULT_CALLS``); an ``if`` / ``ifs`` / ``case``
+    with such a branch, or with no ``else`` (it gives ``''``). ``number('')`` is NaN while ``''``
+    stays empty, so a numeric calculate that may be empty is not cast with ``number()``.
+
+    Args:
+        expr: an operation, a literal, ``null``, a reference or a node.
+
+    Returns:
+        bool: whether the value can be empty.
+    """
+    if expr is None or isinstance(expr, TriccNull):
+        return True
+    if isinstance(expr, TriccStatic):
+        return expr.value is None or expr.value == ""
+    if not isinstance(expr, TriccOperation):
+        return False
+    if expr.operator in EMPTY_RESULT_CALLS:
+        return True
+    if expr.operator == TriccOperator.PARENTHESIS:
+        return any(may_be_empty(r) for r in expr.reference or [])
+    if expr.operator == TriccOperator.IF:
+        return len(expr.reference or []) < 3 or any(may_be_empty(b) for b in branch_values(expr))
+    if expr.operator in (TriccOperator.IFS, TriccOperator.CASE):
+        refs = list(expr.reference or [])
+        if expr.operator == TriccOperator.CASE and refs and not isinstance(refs[0], list):
+            refs = refs[1:]
+        no_else = all(isinstance(r, list) for r in refs)
+        return no_else or any(may_be_empty(b) for b in branch_values(expr))
+    return False
+
 
 def get_xfrom_trad(strategy, node, column, mapping, clean_html=False):
     arr = column.split("::")
@@ -377,6 +421,12 @@ def get_xfrom_trad(strategy, node, column, mapping, clean_html=False):
         and not (value.startswith("number") or value.startswith("round"))
         and getattr(node, "expression", None)
         and node.expression.get_datatype() in ("number", "boolean")
+        and not (
+            # number('') is NaN, '' stays empty: a number that may be empty is not cast
+            # (fix/20261209-mixed-branch-types.md §6); number() of a boolean is never NaN
+            node.expression.get_datatype() == "number"
+            and may_be_empty(gated_calculation(node, node.expression))
+        )
     ):
         value = f"number({value})" if str(value) not in ["0", "1"] else value
     # ODK/CHT display columns: TriccText / leftover CONCATENATE → "text ${export} text"
@@ -486,6 +536,33 @@ def _empty_calculation_default(node, column):
     return ""
 
 
+def gated_calculation(node, value):
+    """The calculation of a node without previous node, gated by its applicability.
+
+    Boolean value and applicability: ``applicability and value``; otherwise
+    ``if(applicability, value, false() or '')``. Any other node or value: unchanged.
+    """
+    if (
+        len(getattr(node, "prev_nodes", None) or []) == 0
+        and value
+        and isinstance(
+            getattr(node, "applicability", None),
+            (TriccOperation, TriccStatic, TriccReference, TriccNull),
+        )
+    ):
+        if value.get_datatype() == "boolean" and node.applicability.get_datatype() == "boolean":
+            return and_join([node.applicability, value])
+        return TriccOperation(
+            TriccOperator.IF,
+            [
+                node.applicability,
+                value,
+                (TriccStatic(False) if node.applicability.get_datatype() == "boolean" else TriccStatic("")),
+            ],
+        )
+    return value
+
+
 def get_attr_if_exists(strategy, node, column, map_array):
     if column in map_array:
         mapping = map_array[column]
@@ -497,26 +574,8 @@ def get_attr_if_exists(strategy, node, column, map_array):
                 return tricc_type
         elif hasattr(node, map_array[column]):
             value = getattr(node, map_array[column])
-            if (
-                column == "calculation"
-                and len(node.prev_nodes) == 0
-                and value
-                and isinstance(
-                    getattr(node, "applicability", None),
-                    (TriccOperation, TriccStatic, TriccReference, TriccNull),
-                )
-            ):
-                if value.get_datatype() == "boolean" and node.applicability.get_datatype() == "boolean":
-                    value = and_join([node.applicability, value])
-                else:
-                    value = TriccOperation(
-                        TriccOperator.IF,
-                        [
-                            node.applicability,
-                            value,
-                            (TriccStatic(False) if node.applicability.get_datatype() == "boolean" else TriccStatic("")),
-                        ],
-                    )
+            if column == "calculation":
+                value = gated_calculation(node, value)
             if column == "name":
                 if issubclass(value.__class__, (TriccNodeBaseModel)):
                     return get_export_name(value)
@@ -530,6 +589,10 @@ def get_attr_if_exists(strategy, node, column, map_array):
                 # Display text (label/hint/help/messages): ODK ${export} form, not concat()
                 if column in TRAD_MAP:
                     return serialize_injection_for_js_text(value, get_export_name)
+                if column == "calculation" and hasattr(strategy, "value_owner"):
+                    # `.` in this cell is `node` itself (fix/20261209-cht-calculate-inherited-value.md)
+                    with strategy.value_owner(node):
+                        return strategy.get_tricc_operation_expression(value)
                 expression = strategy.get_tricc_operation_expression(value)
                 return expression
             elif isinstance(value, TriccNodeBaseModel) and column in TRAD_MAP:

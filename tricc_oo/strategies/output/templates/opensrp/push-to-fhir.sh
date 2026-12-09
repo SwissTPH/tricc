@@ -12,8 +12,15 @@
 #   ./push-to-fhir.sh /path/to/export/<form_id>
 #   DRY_RUN=1 ./push-to-fhir.sh
 #   SKIP_AUTH=1 FHIR_BASE_URL=http://localhost:8082/fhir ./push-to-fhir.sh
+#   SKIP_CQL_COMPILE=1 ./push-to-fhir.sh      # upload the Libraries as CQL text only
 #
 # Env (see env.fhir.example): FHIR_BASE_URL, APP_ID, KEYCLOAK_*, SKIP_AUTH, …
+#
+# CQL Libraries: library/*.cql is compiled once to ELM (compile-cql.sh: cql-to-elm with the
+# app engine's options) and each Library is PUT with an application/elm+json content after its
+# text/cql one, so the app does not compile the CQL on the phone. A CQL translation error stops
+# the upload; with no Java and no docker the Libraries go up as CQL only, with a warning.
+# CQL_ELM_DIR=<dir> keeps the compiled ELM there; DRY_RUN=1 SKIP_AUTH=1 compiles without upload.
 
 set -euo pipefail
 
@@ -59,6 +66,8 @@ KEYCLOAK_USER="${KEYCLOAK_USER:-demo}"
 KEYCLOAK_PASSWORD="${KEYCLOAK_PASSWORD:-demo}"
 FHIR_ACCESS_TOKEN="${FHIR_ACCESS_TOKEN:-}"
 FHIR_RESOURCE_TYPES="${FHIR_RESOURCE_TYPES:-}"
+SKIP_CQL_COMPILE="${SKIP_CQL_COMPILE:-0}"
+CQL_ELM_DIR="${CQL_ELM_DIR:-}"
 
 # Curl insecure optional (self-signed)
 CURL_OPTS=(-sS)
@@ -70,7 +79,76 @@ echo "=== push TRICC OpenSRP package ==="
 echo "CONTENT_DIR=$CONTENT_DIR"
 echo "FHIR_BASE_URL=$FHIR_BASE_URL"
 echo "APP_ID=$APP_ID"
-echo "SKIP_AUTH=$SKIP_AUTH DRY_RUN=$DRY_RUN"
+echo "SKIP_AUTH=$SKIP_AUTH DRY_RUN=$DRY_RUN SKIP_CQL_COMPILE=$SKIP_CQL_COMPILE"
+
+# Optional type filter
+type_allowed() {
+  local rt="$1"
+  [[ -z "$FHIR_RESOURCE_TYPES" ]] && return 0
+  local IFS=','
+  for t in $FHIR_RESOURCE_TYPES; do
+    [[ "$(echo "$t" | tr -d '[:space:]')" == "$rt" ]] && return 0
+  done
+  return 1
+}
+
+# ---------------------------------------------------------------------------
+# Compile CQL → ELM once, before auth and any upload (fails fast)
+# ---------------------------------------------------------------------------
+# ELM_DIR stays empty when the Libraries go up as CQL only.
+ELM_DIR=""
+ELM_TMP=""
+cleanup_elm() {
+  if [[ -n "$ELM_TMP" ]]; then
+    rm -rf "$ELM_TMP"
+  fi
+}
+trap cleanup_elm EXIT
+COMPILE_CQL="${SCRIPT_DIR}/compile-cql.sh"
+# The library/ folders of the package: CONTENT_DIR is the package folder or the export folder
+# above it (CodeSystems at the top, the package with library/ one level down).
+CQL_LIB_DIRS=()
+while IFS= read -r d; do
+  compgen -G "$d/*.cql" >/dev/null && CQL_LIB_DIRS+=("$d")
+done < <(find "$CONTENT_DIR" -maxdepth 3 -type d -name library 2>/dev/null | sort)
+if [[ "$SKIP_CQL_COMPILE" == "1" ]]; then
+  echo "=== CQL → ELM skipped (SKIP_CQL_COMPILE=1): Libraries upload as CQL only ==="
+elif ! type_allowed Library; then
+  :
+elif [[ ${#CQL_LIB_DIRS[@]} -eq 0 ]]; then
+  echo "=== CQL → ELM: no library/*.cql under $CONTENT_DIR ==="
+else
+  if [[ ! -f "$COMPILE_CQL" ]]; then
+    echo "ERROR: $COMPILE_CQL missing — re-export with OpenSRPStrategy, or SKIP_CQL_COMPILE=1" >&2
+    exit 1
+  fi
+  if [[ -n "$CQL_ELM_DIR" ]]; then
+    mkdir -p "$CQL_ELM_DIR"
+    ELM_OUT="$CQL_ELM_DIR"
+  else
+    ELM_TMP="$(mktemp -d)"
+    ELM_OUT="$ELM_TMP"
+  fi
+  for lib_dir in "${CQL_LIB_DIRS[@]}"; do
+    echo "=== CQL → ELM (compile-cql.sh $lib_dir) ==="
+    set +e
+    bash "$COMPILE_CQL" "$lib_dir" "$ELM_OUT"
+    rc=$?
+    set -e
+    if [[ $rc -eq 0 ]]; then
+      ELM_DIR="$ELM_OUT"
+    elif [[ $rc -eq 3 ]]; then
+      echo "WARN: CQL not compiled (no Java, no docker): Libraries upload as CQL only;" >&2
+      echo "  the app compiles them on first use" >&2
+      ELM_DIR=""
+      break
+    else
+      echo "ERROR: E_CQL_COMPILE — CQL → ELM failed for $lib_dir (translator messages above);" >&2
+      echo "  nothing uploaded. Fix the CQL, or SKIP_CQL_COMPILE=1 to upload CQL only." >&2
+      exit 1
+    fi
+  done
+fi
 
 # ---------------------------------------------------------------------------
 # Auth
@@ -114,6 +192,7 @@ mapfile -t FILES < <(
     ! -path '*/fsh/*' \
     ! -path '*/contract/*' \
     ! -name 'env.fhir.example' \
+    ! -name '*.elm.json' \
     ! -name 'resource-ids.json' \
     ! -name 'related-person-contract.json' \
     ! -name '.secrets' \
@@ -155,17 +234,6 @@ if not re.match(r"^[A-Za-z0-9.\-]{1,64}$", str(rid)):
 # filename is informational only
 print(f"{rt}\t{rid}")
 PY
-}
-
-# Optional type filter
-type_allowed() {
-  local rt="$1"
-  [[ -z "$FHIR_RESOURCE_TYPES" ]] && return 0
-  local IFS=','
-  for t in $FHIR_RESOURCE_TYPES; do
-    [[ "$(echo "$t" | tr -d '[:space:]')" == "$rt" ]] && return 0
-  done
-  return 1
 }
 
 # Prefer non-Composition first, Composition last (gateway ACL often needs Composition
@@ -292,6 +360,77 @@ structuremap_payload() {
   printf '%s\n' "$merged"
 }
 
+# Add the compiled ELM, compacted (no annotated source, localId or locator), to a Library:
+# {contentType: application/elm+json, data: base64} right
+# after its text/cql content. The ELM file is found by library identifier (= Library.name),
+# else by the .cql file stem.
+library_payload() {
+  local file="$1"
+  local out
+  out="$(mktemp)"
+  if ! python3 - "$file" "$ELM_DIR" "$out" <<'PY'; then
+import base64, json, os, sys
+lib_path, elm_dir, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(lib_path, encoding="utf-8") as f:
+    lib = json.load(f)
+by_name = {}
+for fn in sorted(os.listdir(elm_dir)):
+    if not fn.endswith(".elm.json"):
+        continue
+    p = os.path.join(elm_dir, fn)
+    by_name.setdefault(fn[: -len(".elm.json")], p)
+    try:
+        with open(p, encoding="utf-8") as f:
+            by_name[json.load(f)["library"]["identifier"]["id"]] = p
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+name = lib.get("name") or ""
+elm_path = by_name.get(name)
+if not elm_path:
+    sys.exit(f"no compiled ELM for Library name={name!r} in {elm_dir}")
+
+
+def compact(node, top=False):
+    # Drop what only the editor and error messages use (the annotated CQL source, localId,
+    # locator): about 90 % of the ELM. Keep the CqlToElmInfo annotation, which the engine
+    # compares with its own options to decide whether to reuse the ELM.
+    if isinstance(node, list):
+        return [compact(n) for n in node]
+    if not isinstance(node, dict):
+        return node
+    out = {}
+    for k, v in node.items():
+        if k in ("localId", "locator"):
+            continue
+        if k == "annotation":
+            info = [a for a in v if top and isinstance(a, dict) and a.get("type") == "CqlToElmInfo"]
+            if info:
+                out[k] = info
+            continue
+        out[k] = compact(v)
+    return out
+
+
+with open(elm_path, encoding="utf-8") as f:
+    doc = json.load(f)
+doc["library"] = compact(doc["library"], top=True)
+elm = base64.b64encode(json.dumps(doc, separators=(",", ":")).encode("utf-8")).decode("ascii")
+content = [c for c in lib.get("content") or [] if c.get("contentType") != "application/elm+json"]
+at = next((i + 1 for i, c in enumerate(content) if c.get("contentType") == "text/cql"), len(content))
+content.insert(at, {"contentType": "application/elm+json", "data": elm})
+lib["content"] = content
+with open(out_path, "w", encoding="utf-8") as f:
+    json.dump(lib, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+print(f"  ELM ← {os.path.basename(elm_path)}", file=sys.stderr)
+PY
+    rm -f "$out"
+    echo "ERROR: could not add the ELM to $file" >&2
+    return 1
+  fi
+  printf '%s\n' "$out"
+}
+
 put_one() {
   # Always re-read resourceType + id from the JSON body for the REST URL.
   # Package filenames are human-readable and must not drive PUT paths.
@@ -312,6 +451,9 @@ put_one() {
     if [[ "$payload" != "$file" ]]; then
       cleanup="$payload"
     fi
+  elif [[ "$rt" == "Library" && -n "$ELM_DIR" ]]; then
+    payload="$(library_payload "$file")" || return 1
+    cleanup="$payload"
   fi
   if [[ "$DRY_RUN" == "1" ]]; then
     rm -f "$cleanup"

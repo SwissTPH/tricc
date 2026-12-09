@@ -60,6 +60,8 @@ tests/output/opensrp/
 │   └── Binary-<image-uuid>.json   # question/answer illustrations
 ├── Composition.json            # id inside is UUID
 ├── push-to-fhir.sh             # PUT {resourceType}/{json.id} — never the filename
+├── compile-structuremap.sh + CompileStructureMap.java   # FML → StructureMap JSON
+├── compile-cql.sh + CompileCql.java                     # library/*.cql → ELM JSON
 └── env.fhir.example
 ```
 
@@ -69,7 +71,7 @@ Package **filenames** are human-readable. Server REST paths use the JSON **`id`*
 ### Push export to a FHIR server
 
 After export, the package root contains `push-to-fhir.sh`, `compile-structuremap.sh`,
-`env.fhir.example`, and a **`.env` seeded only if it does not already exist**
+`compile-cql.sh`, `env.fhir.example`, and a **`.env` seeded only if it does not already exist**
 (re-export will not overwrite your credentials).
 
 StructureMaps are authored as FML (`.map`). The JSON `group[]` TRicc writes is a
@@ -89,6 +91,28 @@ SKIP_AUTH=1 FHIR_BASE_URL=http://localhost:8082/fhir ./push-to-fhir.sh
 The compiler needs `java` plus either a JDK (`javac`), Docker (`eclipse-temurin`),
 or `FHIR_SM_COMPILER_JAR` / `FHIR_SM_COMPILER_CLASSPATH`. Postman uploads must
 use the compiled JSON, not the stub file.
+
+**CQL Libraries are uploaded with their compiled ELM** (`feature/20261208-opensrp-library-elm.md`),
+so the app does not compile the CQL on the phone on first use. Before any upload,
+`push-to-fhir.sh` runs `compile-cql.sh library/ <tmp>` once; each Library is then PUT with
+`{contentType: "application/elm+json", data: <base64>}` after its `text/cql` content. The ELM is
+compacted first (no annotated CQL source, `localId` or `locator`; the `CqlToElmInfo` annotation
+stays): about a tenth of the size, so the app can download all Libraries in one bundle.
+
+- The translator is `info.cqframework:cql-to-elm` **3.8.0** with the options of the app's engine
+  (android-fhir `FhirOperator`, cqf-fhir-cql 3.8 `CqlOptions.defaultOptions()`):
+  `EnableAnnotations, EnableLocators, DisableListDemotion, DisableListPromotion`,
+  `SignatureLevel.All`, compatibility level 1.5, error level Info. The engine compares these
+  with the `CqlToElmInfo` annotation of the ELM and recompiles the CQL when they differ, so only
+  change `FHIR_CQL_TRANSLATOR_VERSION` / `FHIR_CQL_OPTIONS` when the app changes.
+- Includes (the Helper) are resolved from `library/` by each file's `library "<name>"` line.
+- A Library that does not translate stops the package (`E_CQL_COMPILE`, translator messages
+  with line:column); nothing is uploaded.
+- No Java and no docker: a warning, and the Libraries go up as CQL only (as before).
+  `SKIP_CQL_COMPILE=1` does the same on purpose. `CQL_ELM_DIR=<dir>` keeps the ELM.
+- Jars resolve like the FML compiler: `FHIR_CQL_COMPILER_JAR`, `FHIR_CQL_COMPILER_CLASSPATH`,
+  else pinned Maven Central jars cached in `~/.cache/tricc/cql-to-elm-compiler/<version>/`,
+  `CompileCql.java` built with `javac` (`JAVA_HOME` first) or the `eclipse-temurin` image.
 
 Credentials are read from the environment, then `.env`, then `.secrets` (later wins).
 Do **not** commit `.env` / `.secrets`. Template sources:
@@ -1004,7 +1028,7 @@ if any resource `id` is invalid. Re-export cleans stale UUID-named files from ol
 | File | Purpose |
 |---|---|
 | `tricc_oo/strategies/output/opensrp.py` | `OpenSRPStrategy` class |
-| `tricc_oo/strategies/output/templates/opensrp/` | `push-to-fhir.sh` + `env.fhir.example` (copied into export) |
+| `tricc_oo/strategies/output/templates/opensrp/` | `push-to-fhir.sh`, FML / CQL compilers, `env.fhir.example` (copied into export) |
 | `tricc_oo/converters/fhir/related_person.py` | RelatedPerson contract helpers (PI identifier, roles) |
 | `feature/opensrp-register.md` | Flexible client register + available-care export contract |
 | `tricc_oo/strategies/output/fhir_form.py` | `FHIRStrategy` base class |

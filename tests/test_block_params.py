@@ -12,7 +12,9 @@ from tricc_oo.converters.xml_to_tricc import parse_expression
 from tricc_oo.models.base import TriccOperator
 from tricc_oo.models.params import (
     E_BLOCK_CYCLE,
+    DYNAMIC,
     E_PARAM_CONFLICT,
+    E_PARAM_PLACEHOLDER,
     E_PARAM_REQUIRED,
     E_PARAM_TYPE,
     E_PARAM_UNKNOWN,
@@ -112,6 +114,44 @@ class TestPlaceholders:
     def test_expression_not_in_text(self):
         with pytest.raises(TriccParamError):
             substitute("{{t}}", self.env(t="1 + 1"), TEXT, "w")
+
+    # fix/20261209-block-param-quoted-literal.md (#179): a quoted rendering inside quotes
+
+    @pytest.mark.parametrize(
+        "text, values",
+        [
+            ("'{{site}}' = 'axillary'", {"site": "axillary"}),
+            ('"temp_{{site}}" > 1', {"site": "axillary"}),
+            ("'x' = 'a {{site}} b'", {"site": "axillary"}),
+            ("'{{c}}' = 'x'", {"c": {"system": None, "code": "body_temperature"}}),
+            ("'{{threshold}}' = 'x'", {"threshold": {DYNAMIC: "arg_t_1"}}),
+        ],
+    )
+    def test_quoted_placeholder_inside_quotes(self, text, values):
+        with pytest.raises(TriccParamError) as err:
+            substitute(text, self.env(**values), EXPRESSION, "page node n.relevance")
+        assert err.value.code == E_PARAM_PLACEHOLDER
+        name = next(iter(values))
+        assert f"{{{{{name}}}}} without the quotes" in str(err.value)
+        assert "page node n.relevance" in str(err.value)
+
+    @pytest.mark.parametrize(
+        "text, values, expected",
+        [
+            ("{{site}} = 'axillary'", {"site": "axillary"}, "'axillary' = 'axillary'"),
+            ('"temp_{{site|raw}}" > 1', {"site": "axillary"}, '"temp_axillary" > 1'),
+            ("'{{threshold}}' = '37.5'", {"threshold": 37.5}, "'37.5' = '37.5'"),
+            ("'{{lab}}' = 'true'", {"lab": True}, "'true' = 'true'"),
+            ("'it\\'s' = {{site}}", {"site": "axillary"}, "'it\\'s' = 'axillary'"),
+            ('"a" = \'b\' and {{site}} = \'axillary\'', {"site": "axillary"},
+             '"a" = \'b\' and \'axillary\' = \'axillary\''),
+        ],
+    )
+    def test_placeholder_outside_quotes_or_unquoted_rendering(self, text, values, expected):
+        assert substitute(text, self.env(**values), EXPRESSION, "w") == expected
+
+    def test_quotes_in_a_text_field_are_kept(self):
+        assert substitute("Site '{{site}}'", self.env(site="axillary"), TEXT, "w") == "Site 'axillary'"
 
 
 # ---------------------------------------------------------------------------
@@ -470,3 +510,48 @@ class TestCalculateDictionary:
 
         project = load(copy_fixture(tmp_path))
         assert has_role(project.code_systems["calculate"], CALCULATE_ROLE)
+
+
+# ---------------------------------------------------------------------------
+# fix/20261209-block-param-quoted-literal.md (#179)
+# ---------------------------------------------------------------------------
+
+QUOTED_FIXTURE = os.path.join(os.path.dirname(__file__), "data", "projects", "block_param_quoted_literal")
+
+
+class TestQuotedLiteralProject:
+    def copy(self, tmp_path):
+        root = tmp_path / "project"
+        shutil.copytree(QUOTED_FIXTURE, root)
+        return root
+
+    def visit(self, root):
+        assert run_project_build(str(root), str(root / "out")) == 0
+        (xlsx,) = glob.glob(str(root / "out" / "**" / "visit.xlsx"), recursive=True)
+        rows = pd.read_excel(xlsx, sheet_name="survey", dtype=str).fillna("")
+        return {r["name"]: r for _, r in rows.iterrows()}
+
+    def test_choice_inside_quotes_is_reported_at_import(self, tmp_path):
+        with pytest.raises(TriccParamError) as err:
+            load(self.copy(tmp_path))
+        assert err.value.code == E_PARAM_PLACEHOLDER
+        message = str(err.value)
+        assert "o-task" in message and "relevance" in message
+        assert "{{after}} without the quotes" in message
+        assert "'recheck'" in message
+
+    def test_choice_without_quotes_builds(self, tmp_path):
+        root = self.copy(tmp_path)
+        edit_yaml(root / "blocks" / "order.block.yaml",
+                  lambda d: node(d, "o-task").update(relevance="{{after}} = 'recheck'"))
+        rows = self.visit(root)
+        # 'recheck' = 'recheck' folds to true: the task is its condition only
+        assert rows["task_recheck"]["calculation"] == "number(coalesce(${temperature},-2147483648)>38)"
+
+    def test_other_choice_value_drops_the_task(self, tmp_path):
+        root = self.copy(tmp_path)
+        edit_yaml(root / "blocks" / "order.block.yaml",
+                  lambda d: node(d, "o-task").update(relevance="{{after}} = 'recheck'"))
+        edit_yaml(root / "tricc.yaml", lambda d: d["interventions"][0]["args"].update(after="other"))
+        rows = self.visit(root)
+        assert "task_recheck" not in rows or rows["task_recheck"]["calculation"] in ("0", "false()", "")
