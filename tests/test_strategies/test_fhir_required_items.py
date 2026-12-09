@@ -164,7 +164,9 @@ class TestFhirRequiredEmission(unittest.TestCase):
             TriccOperator.MORE, [TriccReference("age"), TriccStatic(1)]
         )
         item = self._item(node)
-        self.assertNotIn("required", item)
+        # the primitive keeps a value: HAPI's getRequired() throws on an extension alone
+        # (fix/20261209-fhir-required-expression-value.md)
+        self.assertIs(item["required"], False)
         ext = item["_required"]["extension"][0]
         self.assertEqual(ext["url"], CQF_EXPRESSION_EXT)
         value = ext["valueExpression"]
@@ -180,7 +182,7 @@ class TestFhirRequiredEmission(unittest.TestCase):
         item = self._item(node)
         expression = item["_required"]["extension"][0]["valueExpression"]["expression"]
         self.assertIn("= true", expression)
-        self.assertNotIn("required", item)
+        self.assertIs(item["required"], False)
 
     def test_display_group_hidden_and_trigger_omit_required(self):
         cases = [
@@ -214,7 +216,7 @@ class TestFhirRequiredEmission(unittest.TestCase):
         node.relevance = TriccStatic(False)
         item = self._item(node)
         self.strategy.generate_relevance(node)
-        self.assertNotIn("required", item)
+        self.assertIs(item["required"], False)
         self.assertIn("_required", item)
         expression = item["_required"]["extension"][0]["valueExpression"]["expression"]
         self.assertIn("empty()", expression)

@@ -974,6 +974,11 @@ class FHIRStrategy(BaseOutPutStrategy):
             return
         finally:
             self._leave_serialisation_context()
+        # The primitive keeps a value next to its expression: HAPI's getRequired() throws on a
+        # required with an extension and no value, which crashed the openSRP form as it drew the
+        # item. A renderer that evaluates the expression ignores the value; android-fhir does not
+        # evaluate it (fix/20261209-fhir-required-expression-value.md).
+        item["required"] = False
         item["_required"] = build_required_expression(fhirpath_expr)
 
     def _display_text_and_operation(self, value) -> Tuple[Optional[str], Optional[object]]:
