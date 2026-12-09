@@ -951,5 +951,244 @@ class TestRelatedPersonContract(unittest.TestCase):
             relationship_coding("cousin")
 
 
+# ---------------------------------------------------------------------------
+# CQL → ELM in the push script (feature/20261208-opensrp-library-elm.md)
+# ---------------------------------------------------------------------------
+
+_REPO = Path(__file__).resolve().parents[2]
+_FEVER_YAML = _REPO / "tests" / "data" / "yaml" / "fever_encounter_populate.yaml"
+
+# Records every PUT body instead of uploading: the push script must never reach a server here.
+# Other calls (the Maven jar downloads of compile-cql.sh) go to the real curl.
+_FAKE_CURL = r"""#!/usr/bin/env bash
+args=("$@")
+out="" data="" url="" method=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -w) shift 2 ;;
+    -X) method="$2"; shift 2 ;;
+    -H|-d) shift 2 ;;
+    --data-binary) data="${2#@}"; shift 2 ;;
+    http*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+if [[ "$method" != "PUT" ]]; then
+  [[ -n "$REAL_CURL" ]] || { echo "fake curl: no real curl for $url" >&2; exit 7; }
+  exec "$REAL_CURL" "${args[@]}"
+fi
+n=$(ls "$PUT_LOG" | wc -l)
+cp "$data" "$PUT_LOG/$n.json"
+printf '%s %s\n' "$method" "$url" > "$PUT_LOG/$n.url"
+[[ -n "$out" ]] && printf '{}' > "$out"
+printf '200'
+"""
+
+
+def _find_jdk():
+    """Return (java, javac) from JAVA_HOME or PATH, or None when either is missing."""
+    import shutil
+
+    home = os.environ.get("JAVA_HOME")
+    if home and Path(home, "bin", "javac").is_file():
+        return str(Path(home, "bin", "java")), str(Path(home, "bin", "javac"))
+    java, javac = shutil.which("java"), shutil.which("javac")
+    return (java, javac) if java and javac else None
+
+
+class _PushScriptCase(unittest.TestCase):
+    """Builds the fever fixture with OpenSRPStrategy once and runs its push script offline."""
+
+    package: Path
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        out = Path(cls._tmp.name) / "out"
+        result = subprocess.run(
+            [sys.executable, "tests/build.py", "-i", str(_FEVER_YAML), "-o", str(out),
+             "-I", "YamlStrategy", "-O", "OpenSRPStrategy", "-l", "w"],
+            capture_output=True, text=True, timeout=300, cwd=_REPO,
+            env={**os.environ, "PYTHONPATH": str(_REPO)},
+        )
+        if result.returncode != 0:
+            raise AssertionError(f"build failed:\n{result.stdout}\n{result.stderr}")
+        cls.package = out / "fever-triage"
+        # The seeded .env points at a real server; the tests must not load it.
+        (cls.package / ".env").unlink()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def _copy_package(self) -> Path:
+        import shutil
+
+        dest = Path(self._tmp.name) / f"pkg-{self.id().rsplit('.', 1)[-1]}"
+        shutil.copytree(self.package, dest)
+        return dest
+
+    def _push(self, package: Path, path_dirs, extra_env=None, content_dir: Path = None):
+        """Run push-to-fhir.sh with the fake curl first on PATH; return (result, PUT bodies)."""
+        import shutil
+
+        stub = package / "_stub"
+        log = package / "_puts"
+        stub.mkdir()
+        log.mkdir()
+        curl = stub / "curl"
+        curl.write_text(_FAKE_CURL)
+        curl.chmod(0o755)
+        env = {
+            "HOME": os.environ.get("HOME", "/tmp"),
+            "PATH": os.pathsep.join([str(stub), *path_dirs]),
+            "PUT_LOG": str(log),
+            "REAL_CURL": shutil.which("curl") or "",
+            "SKIP_AUTH": "1",
+            "FHIR_BASE_URL": "http://fhir.invalid/fhir",
+            # StructureMaps need the FML compiler, which is not under test here.
+            "FHIR_RESOURCE_TYPES": "Library,Questionnaire",
+            **(extra_env or {}),
+        }
+        result = subprocess.run(
+            ["bash", str(package / "push-to-fhir.sh"), str(content_dir or package)],
+            capture_output=True, text=True, timeout=600, cwd=package, env=env,
+        )
+        bodies = {}
+        for url_file in sorted(log.glob("*.url")):
+            url = url_file.read_text().split()[1]
+            bodies[url] = json.loads(url_file.with_suffix(".json").read_text())
+        return result, bodies
+
+    @staticmethod
+    def _libraries(bodies):
+        return {b["name"]: b for b in bodies.values() if b.get("resourceType") == "Library"}
+
+
+class TestPushScriptCqlTemplates(unittest.TestCase):
+    """The package carries the CQL compiler next to the StructureMap one."""
+
+    def test_package_has_cql_compiler_and_push_calls_it(self):
+        from tricc_oo.strategies.output.opensrp import OpenSRPStrategy
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            OpenSRPStrategy._copy_push_scripts(MagicMock(), base)
+            script = base / "compile-cql.sh"
+            self.assertTrue(script.is_file())
+            self.assertTrue(os.access(script, os.X_OK))
+            java = (base / "CompileCql.java").read_text()
+            self.assertIn("public final class CompileCql", java)
+            for option in ("EnableAnnotations,EnableLocators,DisableListDemotion,DisableListPromotion,",
+                           "signatureLevel=All,compatibilityLevel=1.5,errorLevel=Info"):
+                self.assertIn(option, java)
+            self.assertIn('CQL_VER="${FHIR_CQL_TRANSLATOR_VERSION:-3.8.0}"', script.read_text())
+            push = (base / "push-to-fhir.sh").read_text()
+            self.assertIn("compile-cql.sh", push)
+            self.assertIn("SKIP_CQL_COMPILE", push)
+            self.assertIn("application/elm+json", push)
+
+
+class TestPushScriptWithoutJava(_PushScriptCase):
+    """No Java and no docker: warn and upload the Libraries as CQL only."""
+
+    def test_no_toolchain_uploads_cql_only(self):
+        import shutil
+
+        package = self._copy_package()
+        tools = package / "_tools"
+        tools.mkdir()
+        for name in ("bash", "python3", "find", "sort", "mktemp", "rm", "head", "cat", "tr", "dirname",
+                     "basename", "chmod", "cp", "ls", "wc", "mkdir", "cmp", "id", "env"):
+            found = shutil.which(name)
+            if found:
+                (tools / name).symlink_to(found)
+        result, bodies = self._push(package, [str(tools)], {"JAVA_HOME": ""})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("no Java and no docker", result.stderr)
+        libraries = self._libraries(bodies)
+        self.assertEqual(len(libraries), 2)
+        for lib in libraries.values():
+            self.assertEqual([c["contentType"] for c in lib["content"]], ["text/cql"])
+
+    def test_skip_cql_compile_uploads_cql_only(self):
+        package = self._copy_package()
+        result, bodies = self._push(package, os.environ["PATH"].split(os.pathsep), {"SKIP_CQL_COMPILE": "1"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("compile-cql.sh " + str(package), result.stdout)
+        for lib in self._libraries(bodies).values():
+            self.assertEqual([c["contentType"] for c in lib["content"]], ["text/cql"])
+
+
+@unittest.skipUnless(_find_jdk(), "needs a JDK (java + javac on PATH or in JAVA_HOME)")
+class TestPushScriptCompilesCql(_PushScriptCase):
+    """With a JDK the push script compiles the CQL and sends the ELM with each Library."""
+
+    def _env(self):
+        java, _ = _find_jdk()
+        return {"JAVA_HOME": str(Path(java).parent.parent)}
+
+    def test_libraries_carry_cql_then_elm(self):
+        import base64
+
+        package = self._copy_package()
+        result, bodies = self._push(package, os.environ["PATH"].split(os.pathsep), self._env())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        libraries = self._libraries(bodies)
+        self.assertEqual(len(libraries), 2, sorted(libraries))
+        for name, lib in libraries.items():
+            types = [c["contentType"] for c in lib["content"]]
+            self.assertEqual(types, ["text/cql", "application/elm+json"], name)
+            elm = json.loads(base64.b64decode(lib["content"][1]["data"]))
+            self.assertEqual(elm["library"]["identifier"]["id"], name)
+            info = next(a for a in elm["library"]["annotation"] if a.get("type") == "CqlToElmInfo")
+            self.assertEqual(info["translatorVersion"], "3.8.0")
+            self.assertEqual(info["translatorOptions"],
+                             "EnableAnnotations,EnableLocators,DisableListDemotion,DisableListPromotion")
+            self.assertEqual(info["signatureLevel"], "All")
+            # Compacted: only the CqlToElmInfo annotation, no localId / locator.
+            self.assertEqual(len(elm["library"]["annotation"]), 1, name)
+            text = json.dumps(elm["library"]["statements"])
+            for key in ('"localId"', '"locator"', '"annotation"'):
+                self.assertNotIn(key, text, name)
+        # The segment library includes the Helper, resolved from library/.
+        child = next(lib for name, lib in libraries.items() if not name.endswith("Helper"))
+        elm = json.loads(base64.b64decode(child["content"][1]["data"]))
+        includes = [i["path"] for i in elm["library"]["includes"]["def"]]
+        self.assertIn("fever-triage-Helper", includes)
+        # The other resources are still sent.
+        self.assertTrue(any("/Questionnaire/" in url for url in bodies))
+
+    def test_export_folder_as_content_dir_compiles_the_package_libraries(self):
+        """push-to-fhir.sh is usually given the export folder (CodeSystems on top, the package
+        with library/ one level down): its Libraries still get their ELM."""
+        import shutil
+
+        export = Path(self._tmp.name) / "export-folder"
+        package = export / "fever_triage"
+        shutil.copytree(self.package, package)
+        result, bodies = self._push(
+            package, os.environ["PATH"].split(os.pathsep), self._env(), content_dir=export
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("compile-cql.sh " + str(package / "library"), result.stdout)
+        libraries = self._libraries(bodies)
+        self.assertTrue(libraries)
+        for name, lib in libraries.items():
+            types = [c["contentType"] for c in lib["content"]]
+            self.assertEqual(types, ["text/cql", "application/elm+json"], name)
+
+    def test_broken_cql_stops_the_upload(self):
+        package = self._copy_package()
+        child = next(p for p in (package / "library").glob("*.cql") if not p.stem.endswith("Helper"))
+        child.write_text(child.read_text() + "\ndefine \"Broken\": NoSuchThing + 1\n")
+        result, bodies = self._push(package, os.environ["PATH"].split(os.pathsep), self._env())
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("E_CQL_COMPILE", result.stderr)
+        self.assertIn(child.name, result.stderr)
+        self.assertEqual(bodies, {})
+
+
 if __name__ == "__main__":
     unittest.main()

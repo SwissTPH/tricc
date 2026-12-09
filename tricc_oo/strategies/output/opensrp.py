@@ -1447,6 +1447,10 @@ class OpenSRPStrategy(FHIRStrategy):
         ``push-to-fhir.postman_environment.json`` into Postman for the same
         auth + PUT calls done manually / one resource at a time.
 
+        ``compile-cql.sh`` / ``CompileCql.java`` let ``push-to-fhir.sh`` compile ``library/*.cql``
+        to ELM and upload it next to the CQL (feature/20261208-opensrp-library-elm.md), like
+        ``compile-structuremap.sh`` / ``CompileStructureMap.java`` do for the FML maps.
+
         ``push-to-fhir.sh``, ``env.fhir.example``, and the Postman collection/
         environment are always refreshed from the package templates. ``.env``
         is only written when it does **not** already exist (preserves local
@@ -1465,6 +1469,8 @@ class OpenSRPStrategy(FHIRStrategy):
             "push-to-fhir.sh",
             "compile-structuremap.sh",
             "CompileStructureMap.java",
+            "compile-cql.sh",
+            "CompileCql.java",
             "env.fhir.example",
             "push-to-fhir.postman_collection.json",
             "push-to-fhir.postman_environment.json",
