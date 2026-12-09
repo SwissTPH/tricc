@@ -42,6 +42,41 @@ def bracket_arithmetic(ref_expressions, original_references=None):
     return out
 
 
+def _has_top_level_or(text: str) -> bool:
+    """True when ``text`` has an ``or`` / ``xor`` / ``implies`` outside brackets and quotes."""
+    depth, quote, i = 0, None, 0
+    lowered = text.lower()
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+        elif c in "'\"":
+            quote = c
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif depth == 0 and c == " ":
+            for word in (" or ", " xor ", " implies "):
+                if lowered.startswith(word, i):
+                    return True
+        i += 1
+    return False
+
+
+def bracket_or_operands(ref_expressions):
+    """The operands of an ``and``, one holding a top-level ``or`` in brackets.
+
+    CQL and FHIRPath bind ``and`` tighter than ``or``: joined as they are, ``a and (b or c)``
+    was written ``a and b or c`` (fix/20261209-fhir-and-or-brackets.md).
+    """
+    return [f"({e})" if _has_top_level_or(str(e)) else str(e) for e in ref_expressions]
+
+
 class BaseOutPutStrategy(abc.ABC):
     processes = ["main"]
     # the output language has a null (FHIRPath, CQL, JavaScript). False: every test is true or

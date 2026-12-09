@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of replacing them (`coalesce(false, …)`).
 
 ### Fixed
+- FHIR: a decision table larger than `decision_table_max_inline_rows` (every WHO growth chart) is
+  read from a `Parameters` contained in the Questionnaire; written inline, a zscore was up to 2 MB of
+  FHIRPath and the form never opened (`fix/20261209-fhir-decision-table-contained-lookup.md`).
+- FHIR / CQL: an `or` inside an `and` keeps its brackets (`a and (b or c)` was written
+  `a and b or c`) (`fix/20261209-fhir-and-or-brackets.md`).
 - FHIR: a calculate computed only from populated data (the patient's age, populates, calculates on
   them) is not recorded; a later form computes it again instead of reading it back
   (`fix/20261209-fhir-populate-derived-not-recorded.md`).

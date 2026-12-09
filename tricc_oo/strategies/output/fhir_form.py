@@ -149,7 +149,11 @@ from tricc_oo.models.tricc import (
     TriccNodeTrigger,
 )
 from tricc_oo.models.calculate import TriccNodeCreateTask, TriccNodeDisplayCalculateBase, TriccNodePopulate
-from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic
+from tricc_oo.strategies.output.base_output_strategy import (
+    BaseOutPutStrategy,
+    bracket_arithmetic,
+    bracket_or_operands,
+)
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.visitors.tricc import (
     get_applicability_expression,
@@ -379,6 +383,10 @@ class FHIRStrategy(BaseOutPutStrategy):
     # calculate functions are kept as FUNCTION_CALL: FHIRPath writes the body inline, CQL calls
     # a ``define function`` written once in the Helper library (feature/20261125-calculate-functions.md)
     function_calls = True
+    # decision table calls are kept as DMN_CALL: CQL writes the table inline, FHIRPath reads a
+    # large table from a Parameters contained in the Questionnaire
+    # (fix/20261209-fhir-decision-table-contained-lookup.md)
+    decision_table_calls = True
     project = None
     output_path = None
 
@@ -417,6 +425,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         self._populate_reads: Dict[str, set] = {}
         # linkIds another Questionnaire carries (fix/20261208-fhir-cross-questionnaire-reads.md)
         self._carried_link_ids: set = set()
+        # decision tables read from a contained Parameters, by id: (table, policy)
+        # (fix/20261209-fhir-decision-table-contained-lookup.md)
+        self._contained_tables: Dict[str, tuple] = {}
         # calculate node id -> computed only from populated data
         # (fix/20261209-fhir-populate-derived-not-recorded.md)
         self._populate_derived: Dict[str, bool] = {}
@@ -490,6 +501,9 @@ class FHIRStrategy(BaseOutPutStrategy):
             return self.get_tricc_operation_operand(operation)
         if operation.operator == TriccOperator.FUNCTION_CALL:
             return self.function_call_cql(operation)
+        if operation.operator == TriccOperator.DMN_CALL:
+            # computed once at $populate: the inline expansion
+            return self.convert_expression_to_cql(operation.reference[0])
         for r in operation.reference:
             if isinstance(r, list):
                 r_expr = [
@@ -582,6 +596,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         self._assemble_cql_libraries()
         self._attach_target_structuremap_extensions()
         self._attach_cqf_library_extensions()
+        self._attach_decision_table_resources()
         self.export(self.project.start_pages, version=version)
         logger.info("FHIRStrategy: validating")
         self.validate()
@@ -3449,6 +3464,60 @@ class FHIRStrategy(BaseOutPutStrategy):
             ]
         return library
 
+    def _fhirpath_table_argument(self, arg) -> str:
+        """A ``DMN_CALL`` argument as a FHIRPath value (empty when not answered)."""
+        expr = self.convert_expression_to_fhirpath(arg)
+        return expr if isinstance(arg, TriccOperation) else self._wrap_operand_if_needed(expr, arg)
+
+    def fhirpath_table_call(self, operation) -> str:
+        """A kept decision table call (``DMN_CALL``) in FHIRPath: inline when the table is small,
+        else a lookup in the ``Parameters`` the Questionnaire contains
+        (fix/20261209-fhir-decision-table-contained-lookup.md).
+
+        Written inline, a growth chart is one ``iif`` per row and per lookup: 2 MB for a
+        weight-for-length zscore, which the SDK scans and evaluates before the form shows.
+        """
+        from tricc_oo.converters.decision_table import conversion_source, resolve_table
+        from tricc_oo.serializers.dmn_instance import fhirpath_lookup_expression, valid_row_count
+
+        table_id, policy, output = (r.value for r in operation.reference[1:4])
+        table = resolve_table(table_id, getattr(self.project, "decision_tables", None) or {})
+        limit = getattr(self.project, "decision_table_max_inline_rows", 10)
+        if table is None or policy == "rule_order" or valid_row_count(table) <= limit:
+            return self.convert_expression_to_fhirpath(operation.reference[0])
+        arguments = []
+        for column, arg in zip(table.inputs, operation.reference[4:]):
+            raw = self._fhirpath_table_argument(arg)
+            source = conversion_source(arg)
+            if source is not arg:  # a unit conversion: empty when its question is
+                raw = f"iif(({self._fhirpath_table_argument(source)}).empty(), {{}}, {raw})"
+            number = f"({raw}).toDecimal()"
+            if column.type == "integer":
+                number = f"{number}.floor()"
+
+            def boolean_test(value, arg=arg):
+                return self.convert_expression_to_fhirpath(
+                    TriccOperation(TriccOperator.EQUAL, [arg, TriccStatic(value=value)])
+                )
+
+            arguments.append((raw, number, boolean_test))
+        self._contained_tables[table.id] = (table, policy)
+        return fhirpath_lookup_expression(table, policy, output, arguments)
+
+    def _attach_decision_table_resources(self) -> None:
+        """Contain each looked-up table in the Questionnaires whose expressions read it."""
+        from tricc_oo.serializers.dmn_instance import contained_id, contained_parameters
+
+        for q in (self.questionnaires or {}).values():
+            text = json.dumps(q.get("item") or [])
+            for table, policy in self._contained_tables.values():
+                resource_id = contained_id(table.id)
+                if f"contained.where(id='{resource_id}')" not in text:
+                    continue
+                contained = q.setdefault("contained", [])
+                if not any(c.get("id") == resource_id for c in contained):
+                    contained.append(contained_parameters(table, policy))
+
     def convert_expression_to_fhirpath(self, expression):
         # For FHIRPath, similar to CQL but in FHIR context
         # For questionnaire, references to other questions
@@ -3498,6 +3567,8 @@ class FHIRStrategy(BaseOutPutStrategy):
             return inline_function_call(
                 operation, self.get_tricc_operation_expression_fhirpath, type(self).__name__
             )
+        if operation.operator == TriccOperator.DMN_CALL:
+            return self.fhirpath_table_call(operation)
         for r in operation.reference:
             if isinstance(r, list):
                 r_expr = [
@@ -3575,7 +3646,7 @@ class FHIRStrategy(BaseOutPutStrategy):
 
     # FHIRPath operations, same as CQL for now
     def tricc_operation_fhirpath_and(self, ref_expressions, original_references=None):
-        return " and ".join(ref_expressions)
+        return " and ".join(bracket_or_operands(ref_expressions))
 
     def tricc_operation_fhirpath_or(self, ref_expressions, original_references=None):
         return " or ".join(ref_expressions)
@@ -3619,7 +3690,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         return f"{operands[0]} {operator} {operands[1]}"
 
     def tricc_operation_and(self, ref_expressions, original_references=None):
-        return " and ".join(ref_expressions)
+        return " and ".join(bracket_or_operands(ref_expressions))
 
     def tricc_operation_or(self, ref_expressions, original_references=None):
         return " or ".join(ref_expressions)
@@ -3963,13 +4034,13 @@ class FHIRStrategy(BaseOutPutStrategy):
 
         Parenthesis, and ``get_inherited_value`` with a single operand: a calculate's
         ``coalesce(get_inherited_value(<rule>), get_inherited_value(<itself>))`` has the
-        type of ``<rule>``.
+        type of ``<rule>``. A kept table call (``DMN_CALL``) has its inline expansion's type.
         """
         while (
             isinstance(expr, TriccOperation)
             and expr.reference
             and (
-                expr.operator == TriccOperator.PARENTHESIS
+                expr.operator in (TriccOperator.PARENTHESIS, TriccOperator.DMN_CALL)
                 or (expr.operator == TriccOperator.GET_INHERITED_VALUE and len(expr.reference) == 1)
             )
         ):
@@ -4058,8 +4129,11 @@ class FHIRStrategy(BaseOutPutStrategy):
     def _apply_calculate_item_type(self, item: Optional[dict], expression) -> None:
         """Coerce a default ``string`` calculate item to boolean / integer / decimal.
 
-        A decision table list (``DMNList``) gives several answers: the item repeats.
+        A decision table list (``DMNList``) gives several answers: the item repeats. A kept table
+        call (``DMN_CALL``) has the type of its inline expansion.
         """
+        if isinstance(expression, TriccOperation) and expression.operator == TriccOperator.DMN_CALL:
+            expression = expression.reference[0]
         if item and isinstance(expression, TriccOperation) and expression.operator == TriccOperator.LIST_IF:
             item["repeats"] = True
         if not item or item.get("type") != "string":

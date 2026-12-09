@@ -1,0 +1,25 @@
+id: measure
+name: seg_measure
+title: Measure
+process: history-and-physical
+nodes:
+  - {id: m_start, type: start}
+  - id: m_sex
+    type: select_one
+    name: sex
+    label: Sex
+    options:
+      - {id: m_sex_f, name: female, label: Female}
+      - {id: m_sex_m, name: male, label: Male}
+  - {id: m_height, type: decimal, name: height, label: Height (cm)}
+  - {id: m_weight, type: decimal, name: weight, label: Weight (kg)}
+  - {id: m_wfh, type: calculate, name: wfh_z, label: WFH, calculate: "Zscore('wfh', \"sex\", \"height\", \"weight\")"}
+  - {id: m_note, type: note, name: wasted, label: Wasted, relevance: '"wfh_z" < -2'}
+  - {id: m_end, type: activity_end}
+edges:
+  - {id: m_e1, source: m_start, target: m_sex}
+  - {id: m_e2, source: m_sex, target: m_height}
+  - {id: m_e3, source: m_height, target: m_weight}
+  - {id: m_e4, source: m_weight, target: m_wfh}
+  - {id: m_e5, source: m_wfh, target: m_note}
+  - {id: m_e6, source: m_note, target: m_end}
