@@ -106,3 +106,8 @@ None.
   read as is.
 - 2026-12-08: includes are resolved by the `library` declaration of each file, not by file name
   (implementation; TRICC file names contain hyphens).
+- 2026-12-09: the uploaded ELM is compacted: the annotated CQL source, `localId` and `locator`
+  are dropped and only the `CqlToElmInfo` annotation is kept (the engine compares it). With
+  annotations and locators the Global ALMANACH ELM was 39 MB for child + yi (14.5 MB for the
+  child Helper); the app downloads all Libraries in one bundle and ran out of memory. Compacted:
+  2.9 MB. `CQL_ELM_DIR` still keeps the full ELM.

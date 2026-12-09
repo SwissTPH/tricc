@@ -360,7 +360,8 @@ structuremap_payload() {
   printf '%s\n' "$merged"
 }
 
-# Add the compiled ELM to a Library: {contentType: application/elm+json, data: base64} right
+# Add the compiled ELM, compacted (no annotated source, localId or locator), to a Library:
+# {contentType: application/elm+json, data: base64} right
 # after its text/cql content. The ELM file is found by library identifier (= Library.name),
 # else by the .cql file stem.
 library_payload() {
@@ -387,8 +388,33 @@ name = lib.get("name") or ""
 elm_path = by_name.get(name)
 if not elm_path:
     sys.exit(f"no compiled ELM for Library name={name!r} in {elm_dir}")
-with open(elm_path, "rb") as f:
-    elm = base64.b64encode(f.read()).decode("ascii")
+
+
+def compact(node, top=False):
+    # Drop what only the editor and error messages use (the annotated CQL source, localId,
+    # locator): about 90 % of the ELM. Keep the CqlToElmInfo annotation, which the engine
+    # compares with its own options to decide whether to reuse the ELM.
+    if isinstance(node, list):
+        return [compact(n) for n in node]
+    if not isinstance(node, dict):
+        return node
+    out = {}
+    for k, v in node.items():
+        if k in ("localId", "locator"):
+            continue
+        if k == "annotation":
+            info = [a for a in v if top and isinstance(a, dict) and a.get("type") == "CqlToElmInfo"]
+            if info:
+                out[k] = info
+            continue
+        out[k] = compact(v)
+    return out
+
+
+with open(elm_path, encoding="utf-8") as f:
+    doc = json.load(f)
+doc["library"] = compact(doc["library"], top=True)
+elm = base64.b64encode(json.dumps(doc, separators=(",", ":")).encode("utf-8")).decode("ascii")
 content = [c for c in lib.get("content") or [] if c.get("contentType") != "application/elm+json"]
 at = next((i + 1 for i, c in enumerate(content) if c.get("contentType") == "text/cql"), len(content))
 content.insert(at, {"contentType": "application/elm+json", "data": elm})

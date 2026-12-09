@@ -1147,6 +1147,11 @@ class TestPushScriptCompilesCql(_PushScriptCase):
             self.assertEqual(info["translatorOptions"],
                              "EnableAnnotations,EnableLocators,DisableListDemotion,DisableListPromotion")
             self.assertEqual(info["signatureLevel"], "All")
+            # Compacted: only the CqlToElmInfo annotation, no localId / locator.
+            self.assertEqual(len(elm["library"]["annotation"]), 1, name)
+            text = json.dumps(elm["library"]["statements"])
+            for key in ('"localId"', '"locator"', '"annotation"'):
+                self.assertNotIn(key, text, name)
         # The segment library includes the Helper, resolved from library/.
         child = next(lib for name, lib in libraries.items() if not name.endswith("Helper"))
         elm = json.loads(base64.b64decode(child["content"][1]["data"]))

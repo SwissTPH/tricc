@@ -95,7 +95,9 @@ use the compiled JSON, not the stub file.
 **CQL Libraries are uploaded with their compiled ELM** (`feature/20261208-opensrp-library-elm.md`),
 so the app does not compile the CQL on the phone on first use. Before any upload,
 `push-to-fhir.sh` runs `compile-cql.sh library/ <tmp>` once; each Library is then PUT with
-`{contentType: "application/elm+json", data: <base64>}` after its `text/cql` content.
+`{contentType: "application/elm+json", data: <base64>}` after its `text/cql` content. The ELM is
+compacted first (no annotated CQL source, `localId` or `locator`; the `CqlToElmInfo` annotation
+stays): about a tenth of the size, so the app can download all Libraries in one bundle.
 
 - The translator is `info.cqframework:cql-to-elm` **3.8.0** with the options of the app's engine
   (android-fhir `FhirOperator`, cqf-fhir-cql 3.8 `CqlOptions.defaultOptions()`):
