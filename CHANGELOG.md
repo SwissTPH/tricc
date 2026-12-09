@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of replacing them (`coalesce(false, …)`).
 
 ### Fixed
+- FHIR: a calculate `AgeInDays()` / `AgeInMonths()` / `AgeInYears()` without an argument reads the
+  patient's age (`Helper.AgeInDays`…); it failed and the item read an earlier Observation instead
+  (`fix/20261209-fhir-patient-age-calculate.md`).
 - OpenSRP Questionnaires link their extraction StructureMap and CQL Library once: the OpenSRP
   wiring appended a second copy, which the app reads as no StructureMap, so nothing was extracted
   (`fix/20261209-opensrp-duplicate-questionnaire-extensions.md`).

@@ -2262,7 +2262,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             try:
                 cql_expr = self.convert_expression_to_cql(expression)
             except Exception as e:
-                logger.debug(f"Could not convert calculate expression for {link_id}: {e}")
+                logger.warning(f"Could not convert calculate expression for {link_id}: {e!r}")
                 return True
 
             if item is not None:
@@ -4444,14 +4444,16 @@ class FHIRStrategy(BaseOutPutStrategy):
     def tricc_operation_content_version(self, ref_expressions, original_references=None):
         return "Helper.GetContentVersion()"
 
+    # No argument: the patient's age, the Helper define of the same name
+    # (fix/20261209-fhir-patient-age-calculate.md).
     def tricc_operation_age_day(self, ref_expressions, original_references=None):
-        return f"AgeInDays({ref_expressions[0]})"
+        return f"AgeInDays({ref_expressions[0]})" if ref_expressions else "Helper.AgeInDays"
 
     def tricc_operation_age_month(self, ref_expressions, original_references=None):
-        return f"AgeInMonths({ref_expressions[0]})"
+        return f"AgeInMonths({ref_expressions[0]})" if ref_expressions else "Helper.AgeInMonths"
 
     def tricc_operation_age_year(self, ref_expressions, original_references=None):
-        return f"AgeInYears({ref_expressions[0]})"
+        return f"AgeInYears({ref_expressions[0]})" if ref_expressions else "Helper.AgeInYears"
 
     def tricc_operation_format_date(self, ref_expressions, original_references=None):
         # ref[0] = date, ref[1] = XLSForm format string (optional). CQL has no
