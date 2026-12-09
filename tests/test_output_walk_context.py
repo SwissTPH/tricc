@@ -19,7 +19,7 @@ from tricc_oo.models.tricc import (
     TriccNodeNote,
     TriccIntervention,
 )
-from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
+from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, InlineDecisionTables
 from tricc_oo.strategies.output.html_form import HTMLStrategy
 from tricc_oo.visitors.tricc import (
     stashed_node_func,
@@ -140,7 +140,7 @@ class TestOperatorDispatchAcceptsOriginalReferences(unittest.TestCase):
         self.assertIn("original_references", params)
 
 
-class _CountingStrategy(BaseOutPutStrategy):
+class _CountingStrategy(InlineDecisionTables, BaseOutPutStrategy):
     def __init__(self, project, output_path):
         super().__init__(project, output_path)
         self.relevance_calls = 0

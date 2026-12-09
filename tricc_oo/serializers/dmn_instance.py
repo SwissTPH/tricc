@@ -1,14 +1,17 @@
-"""A decision table as an ODK secondary instance, read by an XPath predicate.
+"""A decision table as a list of items read by one predicate (no output language here).
 
-feature/20261123-dmn-instance-lookup.md. A table too large to write inline becomes the choice
-list ``dmn_<table>``: one item per row (per value of a list cell), with flag and bound columns
-per input and one column per output. The predicate is the same for every item, so each
-argument appears once per test kind instead of once per row:
+feature/20261123-dmn-instance-lookup.md. A table too large to write inline becomes a list: one
+item per row (per value of a list cell), with flag and bound columns per input and one column per
+output. The predicate is the same for every item, so each argument appears once per test kind
+instead of once per row.
 
-``instance('dmn_t')/root/item[pred][1]/o0`` (``first``, ``unique``) or
-``join(' ', instance('dmn_t')/root/item[pred]/o0)`` (``rule_order``).
+This module encodes the items and assembles the predicate's tests. The syntax comes from the
+output strategy (``BaseOutPutStrategy.table_item_column``, ``table_empty_test``,
+``table_not_empty_test``), which also writes the lookup around them: an ODK secondary instance in
+XLSForm, a ``Parameters`` contained in the Questionnaire in FHIR
+(fix/20261209-fhir-decision-table-contained-lookup.md).
 
-pyxform leaves empty cells out of an item, so a bound is only read when its flag says it is set.
+An empty cell is left out of an item, so a bound is only read when its flag says it is set.
 """
 
 from __future__ import annotations
@@ -138,50 +141,16 @@ def item_columns(table: DecisionTable) -> List[str]:
     return columns + [f"o{j}" for j in range(len(table.outputs))]
 
 
-class Dialect:
-    """How the predicate reads an item column and tests an empty argument: XPath (the ODK
-    instance, the default) or FHIRPath (a ``Parameters`` contained in the Questionnaire,
-    :class:`FhirPathDialect`)."""
-
-    def column(self, name: str) -> str:
-        return name
-
-    def empty(self, raw: str) -> str:
-        return f"{raw}=''"
-
-    def not_empty(self, raw: str) -> str:
-        return f"{raw}!=''"
-
-
-XPATH = Dialect()
-
-
-class FhirPathDialect(Dialect):
-    """A row is a ``Parameters.parameter``; column ``c`` is its part named ``c``."""
-
-    def column(self, name: str) -> str:
-        return f"part.where(name='{name}').value"
-
-    def empty(self, raw: str) -> str:
-        return f"({raw}).empty()"
-
-    def not_empty(self, raw: str) -> str:
-        return f"({raw}).exists()"
-
-
-FHIRPATH = FhirPathDialect()
-
-
 def _bound(
-    items: Sequence[Dict[str, str]], column: str, number: str, ops: Tuple[str, str], dialect: Dialect = XPATH
+    items: Sequence[Dict[str, str]], column: str, number: str, ops: Tuple[str, str], syntax
 ) -> Optional[str]:
     """The test on one bound, from the bound kinds the items use (``None``: always holds)."""
     kinds: Set[str] = {i[column + "_k"] for i in items if column + "_k" in i}
-    kind_column = dialect.column(column + "_k")
+    kind_column = syntax.table_item_column(column + "_k")
     parts = []
     for kind, op in ((INCLUSIVE, ops[0]), (EXCLUSIVE, ops[1])):
         if kind in kinds:
-            test = f"{number}{op}{dialect.column(column)}"
+            test = f"{number}{op}{syntax.table_item_column(column)}"
             parts.append(test if len(kinds) == 1 else f"({kind_column}='{kind}' and {test})")
     if not parts:
         return None
@@ -196,16 +165,17 @@ def input_predicate(
     raw: str,
     number: str,
     boolean_test: Callable[[bool], str],
-    dialect: Dialect = XPATH,
+    syntax,
 ) -> Optional[str]:
     """The test of input ``k`` on an item; ``None`` when every item accepts any value.
 
     Args:
         items: The table's items (``instance_items``).
-        raw: The argument as an expression of the dialect (empty when not entered).
-        number: The argument as a number (``int(raw)`` for an integer column).
-        boolean_test: The test "argument equals true / false".
-        dialect: XPath (default) or FHIRPath.
+        raw: The argument in the output language (empty when not entered).
+        number: The argument as a number (``int(raw)`` for an integer column in XPath).
+        boolean_test: The test "argument equals true / false" in the output language.
+        syntax: The output strategy: ``table_item_column``, ``table_empty_test``,
+            ``table_not_empty_test``.
     """
     p = f"i{k}_"
     kinds = {i[p + "k"] for i in items}
@@ -215,26 +185,26 @@ def input_predicate(
     if ANY in kinds:
         branches.append((ANY, None))
     if NULL in kinds:
-        branches.append((NULL, dialect.empty(raw)))
+        branches.append((NULL, syntax.table_empty_test(raw)))
     if NOT_NULL in kinds:
-        branches.append((NOT_NULL, dialect.not_empty(raw)))
+        branches.append((NOT_NULL, syntax.table_not_empty_test(raw)))
     if EQUAL in kinds:
-        branches.append((EQUAL, f"{raw}={dialect.column(p + 'eq')}"))
+        branches.append((EQUAL, f"{raw}={syntax.table_item_column(p + 'eq')}"))
     if TRUE in kinds:
         branches.append((TRUE, boolean_test(True)))
     if FALSE in kinds:
         branches.append((FALSE, boolean_test(False)))
     if RANGE in kinds:
         rows = [i for i in items if i[p + "k"] == RANGE]
-        tests = [dialect.not_empty(raw)]
+        tests = [syntax.table_not_empty_test(raw)]
         for column, ops in ((p + "lo", (">=", ">")), (p + "hi", ("<=", "<"))):
-            bound = _bound(rows, column, number, ops, dialect)
+            bound = _bound(rows, column, number, ops, syntax)
             if bound:
                 tests.append(bound)
         branches.append((RANGE, " and ".join(tests)))
     if len(branches) == 1:
         return f"({branches[0][1]})"
-    kind_column = dialect.column(p + "k")
+    kind_column = syntax.table_item_column(p + "k")
     parts = [
         f"{kind_column}='{kind}'" if test is None else f"({kind_column}='{kind}' and {test})"
         for kind, test in branches
@@ -242,96 +212,24 @@ def input_predicate(
     return f"({' or '.join(parts)})"
 
 
-def lookup_expression(
+def table_tests(
     table: DecisionTable,
     policy: str,
-    output: str,
     arguments: Sequence[Tuple[str, str, Callable[[bool], str]]],
-) -> str:
-    """The XPath reading the table's instance.
+    syntax,
+) -> List[str]:
+    """The tests of the lookup predicate, one per input that is not always accepted; the output
+    strategy joins them with its ``and`` and writes the lookup around them.
 
     Args:
         arguments: Per input ``(raw, number, boolean_test)`` (see ``input_predicate``).
+        syntax: The output strategy (see ``input_predicate``).
     """
     items = instance_items(table, policy)
-    tests = [
-        t
-        for t in (input_predicate(items, k, raw, number, bt) for k, (raw, number, bt) in enumerate(arguments))
-        if t
-    ]
-    out = f"o{table.output_index(output) or 0}"
-    path = f"instance('{list_name(table.id)}')/root/item"
-    predicate = f"[{' and '.join(tests)}]" if tests else ""
-    if policy == "rule_order":
-        return f"join(' ', {path}{predicate}/{out})"
-    return f"{path}{predicate}[1]/{out}"
+    tests = (input_predicate(items, k, raw, number, bt, syntax) for k, (raw, number, bt) in enumerate(arguments))
+    return [t for t in tests if t]
 
 
-# ---------------------------------------------------------------- FHIR (contained Parameters)
-
-#: id of the ``Parameters`` holding a table, contained in the Questionnaire that reads it
-FHIR_CONTAINED_PREFIX = "dmn-"
-
-
-def contained_id(table_id: str) -> str:
-    """The id of the contained ``Parameters`` of a table: ``dmn-<table>``."""
-    return FHIR_CONTAINED_PREFIX + re.sub(r"[^A-Za-z0-9\-.]", "-", table_id)
-
-
-def _fhir_part(name: str, value) -> Dict[str, object]:
-    if isinstance(value, bool):
-        return {"name": name, "valueBoolean": value}
-    if isinstance(value, int):
-        return {"name": name, "valueInteger": value}
-    if isinstance(value, float):
-        return {"name": name, "valueDecimal": value}
-    return {"name": name, "valueString": str(value)}
-
-
-def contained_parameters(table: DecisionTable, policy: str = "first") -> Dict[str, object]:
-    """The table as a ``Parameters`` resource: one ``parameter`` per item of :func:`instance_items`,
-    one ``part`` per set column. Bounds are decimals; outputs keep their type (decimal, integer,
-    boolean, string) so the lookup returns what the inline expansion returns."""
-    outputs = [row.outputs for row in compile_table(table).rows]
-    parameters = []
-    for item in instance_items(table, policy):
-        parts = []
-        for column, value in item.items():
-            if column == "name" or column.startswith("o"):
-                continue
-            if column.endswith(("_lo", "_hi")):
-                parts.append(_fhir_part(column, float(value)))
-            else:
-                parts.append(_fhir_part(column, value))
-        row = outputs[int(item["name"][1:].split("_")[0])]
-        for j, value in enumerate(row):
-            if value is not None and value != "":
-                parts.append(_fhir_part(f"o{j}", value))
-        parameters.append({"name": item["name"], "part": parts})
-    return {"resourceType": "Parameters", "id": contained_id(table.id), "parameter": parameters}
-
-
-def fhirpath_lookup_expression(
-    table: DecisionTable,
-    policy: str,
-    output: str,
-    arguments: Sequence[Tuple[str, str, Callable[[bool], str]]],
-) -> str:
-    """The FHIRPath reading the table from the Questionnaire's contained ``Parameters``
-    (``first`` / ``unique``: the first row that matches).
-
-    Args:
-        arguments: Per input ``(raw, number, boolean_test)`` as FHIRPath (see ``input_predicate``).
-    """
-    items = instance_items(table, policy)
-    tests = [
-        t
-        for t in (
-            input_predicate(items, k, raw, number, bt, FHIRPATH) for k, (raw, number, bt) in enumerate(arguments)
-        )
-        if t
-    ]
-    out = f"o{table.output_index(output) or 0}"
-    rows = f"%questionnaire.contained.where(id='{contained_id(table.id)}').parameter"
-    where = f".where({' and '.join(tests)})" if tests else ""
-    return f"{rows}{where}.first().{FHIRPATH.column(out)}"
+def output_column(table: DecisionTable, output: str) -> str:
+    """The item column holding ``output``: ``o<j>``."""
+    return f"o{table.output_index(output) or 0}"

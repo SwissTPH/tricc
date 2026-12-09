@@ -918,7 +918,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
         is read from the secondary instance ``dmn_<table>`` (feature/20261123-dmn-instance-lookup.md);
         CHT overrides this with its library.
         """
-        from tricc_oo.serializers.dmn_instance import lookup_expression, valid_row_count
+        from tricc_oo.serializers.dmn_instance import valid_row_count
         from tricc_oo.converters.decision_table import conversion_source
 
         table_id, policy, output = (r.value for r in operation.reference[1:4])
@@ -941,11 +941,39 @@ class XLSFormStrategy(BaseOutPutStrategy):
                 )
 
             arguments.append((raw, number, boolean_test))
-        expression = lookup_expression(table, policy, output, arguments)
+        expression = self.table_lookup_expression(table, policy, output, arguments)
         previous = self.instance_tables.get(table_id)
         if previous is None or policy == "rule_order":
             self.instance_tables[table_id] = (table, policy)
         return expression
+
+    def table_lookup_expression(self, table, policy, output, arguments) -> str:
+        """The XPath reading the table's secondary instance ``dmn_<table>``:
+        ``instance('dmn_t')/root/item[pred][1]/o0`` (``first``, ``unique``) or
+        ``join(' ', instance('dmn_t')/root/item[pred]/o0)`` (``rule_order``).
+
+        Args:
+            arguments: Per input ``(raw, number, boolean_test)`` as XPath.
+        """
+        from tricc_oo.serializers.dmn_instance import list_name, output_column, table_tests
+
+        tests = table_tests(table, policy, arguments, self)
+        path = f"instance('{list_name(table.id)}')/root/item"
+        predicate = f"[{' and '.join(tests)}]" if tests else ""
+        out = output_column(table, output)
+        if policy == "rule_order":
+            return f"join(' ', {path}{predicate}/{out})"
+        return f"{path}{predicate}[1]/{out}"
+
+    # an item of the instance: its columns are child nodes; pyxform leaves empty cells out
+    def table_item_column(self, name: str) -> str:
+        return name
+
+    def table_empty_test(self, raw: str) -> str:
+        return f"{raw}=''"
+
+    def table_not_empty_test(self, raw: str) -> str:
+        return f"{raw}!=''"
 
     def tricc_operation_floor(self, ref_expressions, original_references=None):
         # ODK XPath has no floor(); int() truncates, the same for the non-negative values

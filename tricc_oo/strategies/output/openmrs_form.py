@@ -13,7 +13,7 @@ from tricc_oo.visitors.tricc import (
 )
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
 import datetime
-from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
+from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, InlineDecisionTables
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.models.base import (
     not_clean, TriccOperation,
@@ -59,7 +59,7 @@ CONCEPT_COLUMNS = [
 
 
 @register_output_strategy("OpenMRSStrategy")
-class OpenMRSStrategy(BaseOutPutStrategy):
+class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
     processes = ["main"]
     project = None
     output_path = None

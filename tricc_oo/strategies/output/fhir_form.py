@@ -3474,16 +3474,16 @@ class FHIRStrategy(BaseOutPutStrategy):
         expr = self.convert_expression_to_fhirpath(arg)
         return expr if isinstance(arg, TriccOperation) else self._wrap_operand_if_needed(expr, arg)
 
-    def fhirpath_table_call(self, operation) -> str:
+    def table_call_expression(self, operation) -> str:
         """A kept decision table call (``DMN_CALL``) in FHIRPath: inline when the table is small,
         else a lookup in the ``Parameters`` the Questionnaire contains
-        (fix/20261209-fhir-decision-table-contained-lookup.md).
+        (fix/20261209-fhir-decision-table-contained-lookup.md). CQL writes the inline expansion.
 
         Written inline, a growth chart is one ``iif`` per row and per lookup: 2 MB for a
         weight-for-length zscore, which the SDK scans and evaluates before the form shows.
         """
         from tricc_oo.converters.decision_table import conversion_source, resolve_table
-        from tricc_oo.serializers.dmn_instance import fhirpath_lookup_expression, valid_row_count
+        from tricc_oo.serializers.dmn_instance import valid_row_count
 
         table_id, policy, output = (r.value for r in operation.reference[1:4])
         table = resolve_table(table_id, getattr(self.project, "decision_tables", None) or {})
@@ -3507,11 +3507,36 @@ class FHIRStrategy(BaseOutPutStrategy):
 
             arguments.append((raw, number, boolean_test))
         self._contained_tables[table.id] = (table, policy)
-        return fhirpath_lookup_expression(table, policy, output, arguments)
+        return self.table_lookup_expression(table, policy, output, arguments)
+
+    def table_lookup_expression(self, table, policy, output, arguments) -> str:
+        """The FHIRPath reading the table from the Questionnaire's contained ``Parameters``
+        (``first`` / ``unique``: the first row that matches).
+
+        Args:
+            arguments: Per input ``(raw, number, boolean_test)`` as FHIRPath.
+        """
+        from tricc_oo.converters.fhir.decision_table_resource import contained_id
+        from tricc_oo.serializers.dmn_instance import output_column, table_tests
+
+        tests = table_tests(table, policy, arguments, self)
+        rows = f"%questionnaire.contained.where(id='{contained_id(table.id)}').parameter"
+        where = f".where({' and '.join(tests)})" if tests else ""
+        return f"{rows}{where}.first().{self.table_item_column(output_column(table, output))}"
+
+    # a row of the contained Parameters: column ``c`` is its part named ``c``
+    def table_item_column(self, name: str) -> str:
+        return f"part.where(name='{name}').value"
+
+    def table_empty_test(self, raw: str) -> str:
+        return f"({raw}).empty()"
+
+    def table_not_empty_test(self, raw: str) -> str:
+        return f"({raw}).exists()"
 
     def _attach_decision_table_resources(self) -> None:
         """Contain each looked-up table in the Questionnaires whose expressions read it."""
-        from tricc_oo.serializers.dmn_instance import contained_id, contained_parameters
+        from tricc_oo.converters.fhir.decision_table_resource import contained_id, contained_parameters
 
         for q in (self.questionnaires or {}).values():
             text = json.dumps(q.get("item") or [])
@@ -3573,7 +3598,7 @@ class FHIRStrategy(BaseOutPutStrategy):
                 operation, self.get_tricc_operation_expression_fhirpath, type(self).__name__
             )
         if operation.operator == TriccOperator.DMN_CALL:
-            return self.fhirpath_table_call(operation)
+            return self.table_call_expression(operation)
         for r in operation.reference:
             if isinstance(r, list):
                 r_expr = [

@@ -77,6 +77,29 @@ def bracket_or_operands(ref_expressions):
     return [f"({e})" if _has_top_level_or(str(e)) else str(e) for e in ref_expressions]
 
 
+class InlineDecisionTables:
+    """For a strategy that writes every decision table inline (``decision_table_calls`` false):
+    it never receives a ``DMN_CALL``, so the table contract of :class:`BaseOutPutStrategy` refuses.
+    Declare it explicitly; a new strategy otherwise has to implement the contract."""
+
+    def _no_table_calls(self):
+        raise NotImplementedError(
+            f"{type(self).__name__} writes decision tables inline (decision_table_calls is false)"
+        )
+
+    def table_call_expression(self, operation) -> str:
+        self._no_table_calls()
+
+    def table_item_column(self, name: str) -> str:
+        self._no_table_calls()
+
+    def table_empty_test(self, raw: str) -> str:
+        self._no_table_calls()
+
+    def table_not_empty_test(self, raw: str) -> str:
+        self._no_table_calls()
+
+
 class BaseOutPutStrategy(abc.ABC):
     processes = ["main"]
     # the output language has a null (FHIRPath, CQL, JavaScript). False: every test is true or
@@ -248,6 +271,26 @@ class BaseOutPutStrategy(abc.ABC):
     @abc.abstractmethod
     def validate(self):
         pass
+
+    # Decision table calls kept as DMN_CALL (``decision_table_calls``): every strategy says how it
+    # writes them. A large table is read as a list of items by one predicate whose tests are built
+    # by tricc_oo.serializers.dmn_instance with the three syntax methods below
+    # (feature/20261123-dmn-instance-lookup.md, fix/20261209-fhir-decision-table-contained-lookup.md).
+    @abc.abstractmethod
+    def table_call_expression(self, operation) -> str:
+        """A kept decision table call (``DMN_CALL``): its inline expansion, or a lookup."""
+
+    @abc.abstractmethod
+    def table_item_column(self, name: str) -> str:
+        """Read column ``name`` of the table item the lookup predicate is testing."""
+
+    @abc.abstractmethod
+    def table_empty_test(self, raw: str) -> str:
+        """True when the call argument ``raw`` has no value."""
+
+    @abc.abstractmethod
+    def table_not_empty_test(self, raw: str) -> str:
+        """True when the call argument ``raw`` has a value."""
 
     def tricc_operation_equal(self, ref_expressions, original_references=None):
         # r[0] = r[1]

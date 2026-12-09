@@ -1,7 +1,7 @@
 import logging
 import os
 import datetime
-from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
+from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, InlineDecisionTables
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.models.base import (
     TriccOperation,
@@ -18,7 +18,7 @@ logger = logging.getLogger("default")
 
 
 @register_output_strategy("HTMLStrategy")
-class HTMLStrategy(BaseOutPutStrategy):
+class HTMLStrategy(InlineDecisionTables, BaseOutPutStrategy):
     processes = ["main"]
     project = None
     output_path = None

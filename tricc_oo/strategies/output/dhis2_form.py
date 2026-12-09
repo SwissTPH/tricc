@@ -13,7 +13,7 @@ from tricc_oo.visitors.tricc import (
 )
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
 import datetime
-from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
+from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, InlineDecisionTables
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.models.base import (
     not_clean, TriccOperation,
@@ -44,7 +44,7 @@ YESNO_FALSE_NAMES = {"false", "no", "0", "n"}
 
 
 @register_output_strategy("DHIS2Strategy")
-class DHIS2Strategy(BaseOutPutStrategy):
+class DHIS2Strategy(InlineDecisionTables, BaseOutPutStrategy):
     processes = ["main"]
     # program rule expressions have no null literal: null is written false
     null_values = False
