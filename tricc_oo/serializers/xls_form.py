@@ -589,6 +589,10 @@ def get_attr_if_exists(strategy, node, column, map_array):
                 # Display text (label/hint/help/messages): ODK ${export} form, not concat()
                 if column in TRAD_MAP:
                     return serialize_injection_for_js_text(value, get_export_name)
+                if column == "calculation" and hasattr(strategy, "value_owner"):
+                    # `.` in this cell is `node` itself (fix/20261209-cht-calculate-inherited-value.md)
+                    with strategy.value_owner(node):
+                        return strategy.get_tricc_operation_expression(value)
                 expression = strategy.get_tricc_operation_expression(value)
                 return expression
             elif isinstance(value, TriccNodeBaseModel) and column in TRAD_MAP:

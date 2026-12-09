@@ -1,0 +1,69 @@
+# A calculate and a question that both appear twice in one form
+# (fix/20261209-cht-calculate-inherited-value.md).
+#
+# - `severe` is defined twice, each time with its own rule: the second version is
+#   "its own rule OR the first version", never coalesce(., <rule>).
+# - `weight` is asked twice: the second question is pre-filled from the first one
+#   and keeps what the user types, coalesce(., ${weight}) in CHT.
+
+id: inheritance_calculate_rule
+title: "Inheritance of a calculate rule"
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: inheritance_calculate_rule
+    label: "Start"
+
+  - id: q_weight_1
+    type: decimal
+    name: weight
+    label: "Weight (kg)"
+
+  - id: calc_severe_1
+    type: calculate
+    name: severe
+    label: "Severe (first rule)"
+    calculate: '"weight" < 3'
+
+  - id: q_cough
+    type: select_yesno
+    name: cough
+    label: "Cough?"
+
+  - id: q_weight_2
+    type: decimal
+    name: weight
+    label: "Weight again (kg)"
+
+  - id: calc_severe_2
+    type: calculate
+    name: severe
+    label: "Severe (second rule)"
+    calculate: '"cough" is true and "weight" < 5'
+
+  - id: end
+    type: end
+    label: "End"
+
+edges:
+  - id: e1
+    source: start
+    target: q_weight_1
+  - id: e2
+    source: q_weight_1
+    target: calc_severe_1
+  - id: e3
+    source: calc_severe_1
+    target: q_cough
+  - id: e4
+    source: q_cough
+    target: q_weight_2
+    value: follow
+  - id: e5
+    source: q_weight_2
+    target: calc_severe_2
+  - id: e6
+    source: calc_severe_2
+    target: end
