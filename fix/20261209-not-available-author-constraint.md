@@ -7,7 +7,7 @@
 | **Status**        | Implemented                                                                 |
 | **Approved**      | 2026-12-09, in conversation                                                 |
 | **Branch target** | `fix/not-available-author-constraint` → `develop`                           |
-| **Scope**         | `visitors/tricc` (not-available coupling), `strategies/input/yaml` (`YamlNode`) |
+| **Scope**         | `visitors/tricc` (not-available coupling), `converters/drawio_type_map`, `strategies/input/yaml` (`YamlNode`) |
 | **Related**       | global-almanach #135 (CHE.B6.DE20), `fix/20261204-not-available-single-option.md` |
 
 ---
@@ -25,7 +25,9 @@ CHE_B6_DE20  constraint = coalesce(${CHE_B6_DE19},'')=''
              constraint_message = Cannot be selected with a value entered above
 ```
 
-The author's constraint and message are gone, without a word in the log. In the same project as
+The author's constraint and message are gone, without a word in the log: the draw.io type map does
+not read `constraint` / `constraint_message` on a not-available node, and the coupling would replace
+them anyway. In the same project as
 YAML (`global.tricc`), `constraint` / `constraintMessage` on any question are not read at all:
 `YamlNode` has no such fields and unknown keys are ignored, although DrawTRICC writes them
 (`schema/activity.ts`).
@@ -57,6 +59,8 @@ YAML (`global.tricc`), `constraint` / `constraintMessage` on any question are no
   (an operation or a reference), the coupling constraint is joined to it with `and`, and the
   author's message is kept (the generic message only fills an empty one). Without a constraint
   the behaviour is unchanged.
+- `converters/drawio_type_map.py`: the not-available entry reads `constraint` and
+  `constraint_message`, like the other questions.
 - `strategies/input/yaml.py`: `YamlNode` reads `constraint` and `constraint_message`
   (`constraintMessage`, DrawTRICC's key, accepted), and every question type (integer, decimal,
   quantity, text, select_one, select_multiple, select_yesno, not_available) passes them to the
@@ -69,5 +73,5 @@ question (what #135 does: on CHE.B6.DE20, not on select_length_height).
 
 ### Tests
 
-`tests/test_not_available_options.py`: `test_cht_not_available_keeps_the_author_constraint` (fails
-before the fix), `test_cht_not_available_without_constraint_keeps_the_default_message`.
+`tests/test_not_available_options.py`: `test_cht_not_available_keeps_the_author_constraint` and
+`TestNotAvailableDrawioConstraint` (both fail before the fix), `test_cht_not_available_without_constraint_keeps_the_default_message`.

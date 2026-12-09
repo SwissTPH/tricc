@@ -106,6 +106,24 @@ class TestNotAvailableDrawioParse(unittest.TestCase):
 
 
 
+class TestNotAvailableDrawioConstraint(unittest.TestCase):
+    def test_constraint_and_message_are_read(self):
+        """fix/20261209-not-available-author-constraint.md: the draw.io map read neither."""
+        node = _parse_not_available(
+            """
+            <diagram id="d1">
+              <root>
+                <object id="n1" odk_type="not_available" name="muac_na" label="MUAC cannot be measured"
+                        constraint="&quot;height_choice&quot; != &#39;none&#39;"
+                        constraint_message="Height and MUAC are both missing"/>
+              </root>
+            </diagram>
+            """
+        )
+        self.assertIsNotNone(node.constraint)
+        self.assertEqual(node.constraint_message, "Height and MUAC are both missing")
+
+
 class TestNotAvailableYaml(unittest.TestCase):
     def test_titled_options(self):
         project = load_yaml_project("tests/data/yaml/not_available_titled.yaml")
