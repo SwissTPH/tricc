@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of replacing them (`coalesce(false, …)`).
 
 ### Fixed
+- FHIR / CQL: `is true` / `is false` on an integer or decimal item reads `>= 1` / `= 0`, as XLSForm;
+  FHIRPath compared the number with a boolean and never matched (`fix/20261209-fhir-is-true-on-number.md`).
 - FHIR: an item with a `required` expression also has `required: false`; with the expression alone
   HAPI's `getRequired()` threw and the openSRP form crashed (`fix/20261209-fhir-required-expression-value.md`).
 - FHIR: a decision table larger than `decision_table_max_inline_rows` (every WHO growth chart) is

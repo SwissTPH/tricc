@@ -4448,17 +4448,40 @@ class FHIRStrategy(BaseOutPutStrategy):
             return f"ToBoolean({expr})"
         return expr
 
+    #: ``is true`` / ``is false`` on a number, as XLSForm reads them (booleans are 1 / 0 there):
+    #: a number never equals true / false in CQL or FHIRPath
+    #: (fix/20261209-fhir-is-true-on-number.md)
+    _NUMBER_TRUTH = {"true": ">= 1", "false": "= 0"}
+
+    def _is_number_operand(self, original_references) -> bool:
+        """True when the operand of ``is [not] true/false`` is an integer or decimal item."""
+        operand = (original_references or [None])[0]
+        if isinstance(operand, TriccReference):
+            operand = operand.value
+        return (
+            isinstance(operand, TriccNodeBaseModel)
+            and not _read_populate(operand)
+            and self._cql_reference_item_type(operand) in ("integer", "decimal")
+        )
+
+    def _cql_truth(self, ref_expressions, original_references, value: str, negated: bool) -> str:
+        if self._is_number_operand(original_references):
+            test = f"({ref_expressions[0]} {self._NUMBER_TRUTH[value]})"
+            return f"({test} is {'not ' if negated else ''}true)"
+        operand = self._cql_boolean_operand(ref_expressions, original_references)
+        return f"({operand} is {'not ' if negated else ''}{value})"
+
     def tricc_operation_istrue(self, ref_expressions, original_references=None):
-        return f"({self._cql_boolean_operand(ref_expressions, original_references)} is true)"
+        return self._cql_truth(ref_expressions, original_references, "true", False)
 
     def tricc_operation_isnottrue(self, ref_expressions, original_references=None):
-        return f"({self._cql_boolean_operand(ref_expressions, original_references)} is not true)"
+        return self._cql_truth(ref_expressions, original_references, "true", True)
 
     def tricc_operation_isfalse(self, ref_expressions, original_references=None):
-        return f"({self._cql_boolean_operand(ref_expressions, original_references)} is false)"
+        return self._cql_truth(ref_expressions, original_references, "false", False)
 
     def tricc_operation_isnotfalse(self, ref_expressions, original_references=None):
-        return f"({self._cql_boolean_operand(ref_expressions, original_references)} is not false)"
+        return self._cql_truth(ref_expressions, original_references, "false", True)
 
     def tricc_operation_isnull(self, ref_expressions, original_references=None):
         return f"({ref_expressions[0]} is null)"
@@ -4855,21 +4878,22 @@ class FHIRStrategy(BaseOutPutStrategy):
     # and one empty operand blanks a whole `and` (a calculatedExpression then sets no
     # value). These follow CQL instead: `is true` / `is false` are false for null,
     # `is not true` / `is not false` are true for null.
-    def tricc_operation_fhirpath_istrue(self, ref_expressions, original_references=None):
-        r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where($this = true).exists())"
+    def _fhirpath_truth(self, ref_expressions, original_references, value: str, negated: bool) -> str:
+        test = f"$this {self._NUMBER_TRUTH[value]}" if self._is_number_operand(original_references) else f"$this = {value}"
+        r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where({test}).{'empty' if negated else 'exists'}())"
         return self._wrap_operand_if_needed(r_expr, original_references)
+
+    def tricc_operation_fhirpath_istrue(self, ref_expressions, original_references=None):
+        return self._fhirpath_truth(ref_expressions, original_references, "true", False)
 
     def tricc_operation_fhirpath_isnottrue(self, ref_expressions, original_references=None):
-        r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where($this = true).empty())"
-        return self._wrap_operand_if_needed(r_expr, original_references)
+        return self._fhirpath_truth(ref_expressions, original_references, "true", True)
 
     def tricc_operation_fhirpath_isfalse(self, ref_expressions, original_references=None):
-        r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where($this = false).exists())"
-        return self._wrap_operand_if_needed(r_expr, original_references)
+        return self._fhirpath_truth(ref_expressions, original_references, "false", False)
 
     def tricc_operation_fhirpath_isnotfalse(self, ref_expressions, original_references=None):
-        r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where($this = false).empty())"
-        return self._wrap_operand_if_needed(r_expr, original_references)
+        return self._fhirpath_truth(ref_expressions, original_references, "false", True)
 
     def tricc_operation_fhirpath_isnull(self, ref_expressions, original_references=None):
         # FHIRPath has no "is null"; test the answer collection directly —

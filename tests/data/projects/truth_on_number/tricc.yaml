@@ -1,0 +1,12 @@
+# fix/20261209-fhir-is-true-on-number.md: "is false" on a 1 / 0 calculate (Global ALMANACH
+# skin: "No skin problem"). XLSForm reads it as "= 0"; FHIRPath compared the integer with false.
+title: Truth on number
+input_strategy: YamlStrategy
+output_strategies:
+  - FHIRStrategy
+interventions:
+  - id: visit
+    name: visit
+    title: Visit
+    activity:
+      - activities/skin.activity.yaml
