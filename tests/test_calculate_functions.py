@@ -639,8 +639,9 @@ def test_xlsform_writes_the_body_inline(built, strategy):
         "number(coalesce(coalesce(${declared_adult},'')='yes', coalesce(${age_estimated},-2147483648)>=18))"
     )
     assert calc["bmi_bmi_height"] == "number(coalesce(${height_cm},'') div 100)"
-    assert calc["bmi"] == "number(coalesce(${weight},'') div (${bmi_bmi_height}*${bmi_bmi_height}))"
-    assert calc["bmi_record"] == "number(${r_last_weight} div (1.7*1.7))"
+    # a numeric function call may be empty: no number() (fix/20261209-mixed-branch-types.md §6)
+    assert calc["bmi"] == "coalesce(${weight},'') div (${bmi_bmi_height}*${bmi_bmi_height})"
+    assert calc["bmi_record"] == "${r_last_weight} div (1.7*1.7)"
     assert calc["adult_const"] == "1"
 
 

@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `true` / `false` literal now has the `boolean` data type (#121). A calculate whose later
   version is the literal `false` is OR-ed with its earlier versions, like any boolean calculate,
   instead of replacing them (`coalesce(false, …)`).
+- An `if` / `ifs` / `case` whose result branches have different types (`then false else 'Low'`)
+  is an import error, `E_CQL_MIXED_BRANCH_TYPES`, naming the node and the types (#177). It was
+  typed from its first branch. A `null` branch and a call whose definition declares no type do
+  not count, so `then null else 'Low'` is a text; a call is no longer typed from its first
+  argument. Literals are typed `string` / `number` (`<class 'str'>` before), so an XLSForm
+  calculate returning decimals is cast with `number()`, like one returning integers.
+- The XLSForm family no longer casts with `number()` a numeric calculate whose value can be
+  empty: a decision table or function call (inline, from an instance or a CHT `extension-lib`
+  call), or an `if` / `case` with a `null` branch, a call branch or no `else` (#178).
+  `number('')` is NaN; the value now stays empty. Boolean calculates are still cast.
 
 ### Fixed
 - `DHIS2Strategy` is selectable by name (`-O DHIS2Strategy`) and validates its metadata file (#117)

@@ -303,9 +303,15 @@ class BaseInputStrategy:
 
         One ``CallState`` per project is shared by every ``process_pages``: a call in an earlier
         walk counts as an earlier call (feature/20261125-calculate-functions.md §2.6).
+
+        Raises:
+            ExpressionTypeError: ``E_CQL_MIXED_BRANCH_TYPES``, an ``if`` / ``case`` whose branches
+                have different types (fix/20261209-mixed-branch-types.md), checked before the walk.
         """
         from tricc_oo.visitors.calls import CallState
+        from tricc_oo.visitors.expression_checks import check_branch_types
 
+        check_branch_types(project)
         project.call_state = CallState(project)
         app = self.execute_linked_process(project)
         if app:
