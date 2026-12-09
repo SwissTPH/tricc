@@ -86,7 +86,7 @@ NODE_TYPE_TO_FHIR: Dict[str, Tuple[str, bool, bool]] = {
     TriccNodeType.start:            (FHIR_TYPE_GROUP,    False, True),
     TriccNodeType.activity_start:   (FHIR_TYPE_GROUP,    False, True),
     TriccNodeType.activity_end:     (None,    False, True),
-    TriccNodeType.end:              (None,    False, True),
+    TriccNodeType.end:              (FHIR_TYPE_BOOLEAN, False, True),
     TriccNodeType.rhombus:          (FHIR_TYPE_BOOLEAN,  False, True),
     TriccNodeType.factor:           (FHIR_TYPE_DECIMAL,  False, True),
     TriccNodeType.populate:         (FHIR_TYPE_STRING,   False, True),
@@ -256,6 +256,7 @@ CALCULATE_NODE_TYPES = {
     TriccNodeType.diagnosis,
     TriccNodeType.proposed_diagnosis,
     TriccNodeType.populate,
+    TriccNodeType.end,
 }
 
 
@@ -674,6 +675,48 @@ def build_initial_expression(cql_expr: str, library_name: Optional[str] = None) 
             "expression": expr,
         },
     }
+
+
+SDC_EXT_LAUNCH_CONTEXT = "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-launchContext"
+SDC_LAUNCH_CONTEXT_SYSTEM = "http://hl7.org/fhir/uv/sdc/CodeSystem/launchContext"
+# The visit's completed QuestionnaireResponses, most recent first, as a Bundle
+# (feature/20261209-fhir-session-values.md)
+SESSION_LAUNCH_CONTEXT = "session"
+
+
+def build_initial_expression_fhirpath(fhirpath_expr: str) -> dict:
+    """Build an SDC initialExpression extension dict (FHIRPath), evaluated once at populate."""
+    return {
+        "url": SDC_EXT_INITIAL_EXPR,
+        "valueExpression": {
+            "language": "text/fhirpath",
+            "expression": fhirpath_expr,
+        },
+    }
+
+
+def build_launch_context_extension(name: str, resource_type: str, description: str = "") -> dict:
+    """Build an SDC launchContext extension: ``%<name>`` is a ``resource_type`` given at launch."""
+    extension = [
+        {"url": "name", "valueCoding": {"system": SDC_LAUNCH_CONTEXT_SYSTEM, "code": name}},
+        {"url": "type", "valueCode": resource_type},
+    ]
+    if description:
+        extension.append({"url": "description", "valueString": description})
+    return {"url": SDC_EXT_LAUNCH_CONTEXT, "extension": extension}
+
+
+def session_answer_fhirpath(questionnaire_id: str, link_id: str) -> str:
+    """FHIRPath answer value(s) of ``link_id`` in the most recent visit response of a Questionnaire.
+
+    ``%session`` is a Bundle of the visit's completed responses, most recent first. ``$this``
+    is explicit: in the form, a bare ``questionnaire`` names the current Questionnaire.
+    """
+    item = f"repeat(item).where(linkId = '{link_id}')"
+    return (
+        f"%{SESSION_LAUNCH_CONTEXT}.entry.resource.where($this.questionnaire = 'Questionnaire/{questionnaire_id}'"
+        f" and $this.{item}.answer.exists()).first().{item}.answer.value"
+    )
 
 
 def build_calculated_expression_fhirpath(fhirpath_expr: str) -> dict:

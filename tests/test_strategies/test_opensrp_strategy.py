@@ -1108,7 +1108,7 @@ class TestPushScriptWithoutJava(_PushScriptCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("no Java and no docker", result.stderr)
         libraries = self._libraries(bodies)
-        self.assertEqual(len(libraries), 2)
+        self.assertEqual(len(libraries), len(list(package.rglob("Library-*.json"))))
         for lib in libraries.values():
             self.assertEqual([c["contentType"] for c in lib["content"]], ["text/cql"])
 

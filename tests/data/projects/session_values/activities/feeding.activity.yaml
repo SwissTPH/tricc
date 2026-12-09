@@ -1,0 +1,11 @@
+id: feeding
+name: seg_feeding
+title: Feeding
+process: history-and-physical
+nodes:
+  - {id: f_start, type: start}
+  - {id: f_meals, type: integer, name: meals, label: Meals a day}
+  - {id: f_end, type: activity_end}
+edges:
+  - {id: f_e1, source: f_start, target: f_meals}
+  - {id: f_e2, source: f_meals, target: f_end}

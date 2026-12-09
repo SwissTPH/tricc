@@ -3,7 +3,8 @@
 fix/20261209-fhir-populate-derived-not-recorded.md: the patient's age (``AgeInMonths()``) and the
 calculates built only on it (``yi``) are generated, not collected. They are not extracted as
 Observations, and a later form computes them again from the same data. A calculate that also
-reads an answer (``low_weight`` reads ``weight``) is recorded and read back as before.
+reads an answer (``low_weight`` reads ``weight``) is read from the visit's response to its form
+(feature/20261209-fhir-session-values.md), not recorded either.
 """
 
 from __future__ import annotations
@@ -58,8 +59,9 @@ def test_generated_values_are_not_recorded(built):
     fml = _text(built, "StructureMap-*-registration-extract.map")
     assert "'age_in_months'" not in fml
     assert "linkId = 'yi'" not in fml
-    # read by the next form and computed from an answer: recorded as before
-    assert "low_weight" in fml
+    # read by the next form from the visit's responses (%session): not recorded
+    assert "low_weight" not in fml
+    # the answer itself is recorded
     assert "linkId = 'weight'" in fml
 
 
@@ -74,6 +76,6 @@ def test_next_form_computes_them_again(built):
         define = defines[_initial_define(items[carried])]
         assert "AgeInMonths" in define, define
         assert "GetObservationValue" not in define and "@" not in define, define
-    # recorded, read back from the encounter
-    low = defines[_initial_define(items["enc_low_weight"])]
-    assert "AgeInMonths" not in low, low
+    # read from the visit's response to the registration form
+    low = _initial_define(items["enc_low_weight"])
+    assert low.startswith("%session.entry.resource.where(") and "linkId = 'low_weight'" in low, low
