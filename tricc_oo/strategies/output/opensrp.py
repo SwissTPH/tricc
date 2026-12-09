@@ -1282,8 +1282,11 @@ class OpenSRPStrategy(FHIRStrategy):
         extensions = q.setdefault("extension", [])
 
         # cqf-library — the canonical fhircore evaluates CQL initialExpressions against
+        # cqf-library and targetStructureMap are already set by FHIRStrategy: set, never append.
+        # The SDK reads targetStructureMap with singleOrNull, so a second copy reads as none
+        # and nothing is extracted (fix/20261209-opensrp-duplicate-questionnaire-extensions.md).
         if lib_url and self._questionnaire_has_cql(q.get("item")):
-            extensions.append({"url": CQF_EXT_LIBRARY, "valueCanonical": lib_url})
+            self._set_questionnaire_extension(q, {"url": CQF_EXT_LIBRARY, "valueCanonical": lib_url})
 
         # cqlInputResources — only when the Library exists in this package
         if lib_url:
@@ -1306,7 +1309,7 @@ class OpenSRPStrategy(FHIRStrategy):
 
         extract_sm = (self.extraction_maps or {}).get(process)
         if isinstance(extract_sm, dict) and extract_sm.get("url"):
-            extensions.append(target_structuremap_extension(extract_sm["url"]))
+            self._set_questionnaire_extension(q, target_structuremap_extension(extract_sm["url"]))
 
     @classmethod
     def _questionnaire_has_cql(cls, items) -> bool:

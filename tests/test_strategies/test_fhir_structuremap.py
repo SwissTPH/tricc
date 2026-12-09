@@ -360,6 +360,45 @@ class TestOpenSRPTargetStructureMap(unittest.TestCase):
         )
         self.assertEqual(ext["valueCanonical"], "https://fhir.tricc.io/StructureMap/sm-extract")
 
+    def test_extensions_already_set_by_fhir_strategy_are_not_duplicated(self):
+        """FHIRStrategy has linked the map and the Library already; OpenSRP wiring must not add a
+        second copy. The SDK reads targetStructureMap with singleOrNull: two copies read as none,
+        and the answers are extracted by definition, i.e. nothing is extracted
+        (fix/20261209-opensrp-duplicate-questionnaire-extensions.md)."""
+        from tricc_oo.strategies.output.opensrp import CQF_EXT_LIBRARY, OpenSRPStrategy
+
+        project = MagicMock()
+        project.start_pages = {}
+        project.pages = {}
+        project.code_systems = {}
+        strategy = OpenSRPStrategy(project, "/tmp/opensrp-sm-out")
+        strategy._form_id = "demo"
+        strategy.questionnaires["main"] = {
+            "resourceType": "Questionnaire",
+            "id": "q-main",
+            "item": [{
+                "linkId": "a",
+                "type": "string",
+                "extension": [{
+                    "url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-initialExpression",
+                    "valueExpression": {"language": "text/cql-identifier", "expression": "Calc_a"},
+                }],
+            }],
+        }
+        strategy.extraction_maps["main"] = {
+            "id": "sm-extract",
+            "url": "https://fhir.tricc.io/StructureMap/sm-extract",
+        }
+        strategy.libraries["main"] = {"id": "lib-main", "url": "https://fhir.tricc.io/Library/lib-main"}
+        # what FHIRStrategy.execute does before the OpenSRP wiring
+        strategy._attach_target_structuremap_extensions()
+        strategy._attach_cqf_library_extensions()
+
+        strategy._wire_questionnaire_extensions("main", {"id": "pd-1"}, "1.0.0")
+        urls = [e["url"] for e in strategy.questionnaires["main"]["extension"]]
+        self.assertEqual(urls.count(SDC_EXT_TARGET_STRUCTUREMAP), 1, urls)
+        self.assertEqual(urls.count(CQF_EXT_LIBRARY), 1, urls)
+
 
 if __name__ == "__main__":
     unittest.main()
