@@ -6,7 +6,7 @@
 | ----------------- | ----- |
 | **Status**        | Implemented |
 | **Branch target** | `fix/opensrp-duplicate-questionnaire-extensions` → `develop` |
-| **Scope**         | `FHIRStrategy` (`tricc_operation_and`, `tricc_operation_fhirpath_and`), `base_output_strategy.bracket_or_operands` |
+| **Scope**         | `BaseOutPutStrategy` (`logic_or_operators`, abstract; `bracket_or_operands`), `FHIRStrategy`, `XLSFormStrategy`, `DHIS2Strategy`, `OpenMRSStrategy`, `HTMLStrategy` |
 | **Related**       | `feature/20261123-dmn-instance-lookup.md` (same bracketing rule for arithmetic, `bracket_arithmetic`) |
 
 Valid status values: `Draft` → `Approved` → `Implemented` → `Superseded`.
@@ -56,18 +56,27 @@ tighter than `or`.
 
 ### Fix approach
 
-Rule: an operand of `and` with an `or` / `xor` / `implies` outside brackets and quotes is
-bracketed (`bracket_or_operands`, text based so inlined relevances are covered).
+Rule: an operand of `and` with an operator of the language that binds looser than `and`, outside
+brackets and quotes, is bracketed (text based so inlined relevances are covered).
+
+The operators belong to the output strategy (review on #181): `BaseOutPutStrategy.logic_or_operators()`
+is abstract, `bracket_or_operands()` is a base method using it. CQL / FHIRPath: `or`, `xor`,
+`implies`; XPath: `or` (its writers already bracket); DHIS2, OpenMRS, HTML: `||`. HTML's `&&` now
+brackets an `||` operand (DHIS2 and OpenMRS already bracket every `||`).
 
 ### Code checklist
 
-- [x] `tricc_oo/strategies/output/base_output_strategy.py`: `bracket_or_operands`.
-- [x] `tricc_oo/strategies/output/fhir_form.py`: both `and` writers use it.
+- [x] `tricc_oo/strategies/output/base_output_strategy.py`: abstract `logic_or_operators`,
+      method `bracket_or_operands`.
+- [x] Each strategy implements `logic_or_operators`; FHIR's two `and` writers and HTML's `&&` use
+      `bracket_or_operands`.
 
 ### Tests
 
 - [x] `tests/test_and_or_brackets.py`: the helper (bracketed, already bracketed, quoted, inside a
-      call), both writers, the CQL of an `and` over an `or`. The writer test fails before the fix.
+      call), both writers, the CQL of an `and` over an `or`, HTML's `||`. The writer test fails
+      before the fix.
+- [x] `tests/test_table_contract.py`: `logic_or_operators` is abstract; each strategy's operators.
 
 ### Acceptance criteria
 

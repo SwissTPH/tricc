@@ -609,6 +609,14 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
                 select, original_references[1], ref_expressions[1])
         return f"{ref_expressions[0]} !== {ref_expressions[1]}"
 
+    # JavaScript: ``&&`` binds tighter than ``||``
+    def logic_or_operators(self):
+        return ("||",)
+
+    # a number is true from 1 (TRICC reads 1 / 0 as true / false)
+    def number_truth(self, value: bool) -> str:
+        return ">= 1" if value else "=== 0"
+
     def tricc_operation_and(self, ref_expressions, original_references=None):
         if len(ref_expressions) == 1:
             return ref_expressions[0]

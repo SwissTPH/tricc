@@ -742,17 +742,25 @@ class XLSFormStrategy(BaseOutPutStrategy):
             else:
                 return f"{ref_expressions[0]}({','.join(map(str, ref_expressions[1:]))})"
 
+    # XPath: ``and`` binds tighter than ``or``. The and / or writers bracket on their own (any
+    # operand holding `` or ``); the contract is used where an ``and`` is built elsewhere.
+    def logic_or_operators(self):
+        return (" or ",)
+
+    # booleans are 1 / 0 in the form (BOOLEAN_MAP): a number is true from 1
+    def number_truth(self, value: bool) -> str:
+        if value:
+            return f">={BOOLEAN_MAP[str(TRICC_TRUE_VALUE)]}"
+        return f"={BOOLEAN_MAP[str(TRICC_FALSE_VALUE)]}"
+
     def tricc_operation_istrue(self, ref_expressions, original_references=None):
         if str(BOOLEAN_MAP[str(TRICC_TRUE_VALUE)]).isnumeric():
-            return f"{ref_expressions[0]}>={BOOLEAN_MAP[str(TRICC_TRUE_VALUE)]}"
+            return f"{ref_expressions[0]}{self.number_truth(True)}"
         else:
             return f"{ref_expressions[0]}={BOOLEAN_MAP[str(TRICC_TRUE_VALUE)]}"
 
     def tricc_operation_isfalse(self, ref_expressions, original_references=None):
-        if str(BOOLEAN_MAP[str(TRICC_FALSE_VALUE)]).isnumeric():
-            return f"{ref_expressions[0]}={BOOLEAN_MAP[str(TRICC_FALSE_VALUE)]}"
-        else:
-            return f"{ref_expressions[0]}={BOOLEAN_MAP[str(TRICC_FALSE_VALUE)]}"
+        return f"{ref_expressions[0]}{self.number_truth(False)}"
 
     def tricc_operation_parenthesis(self, ref_expressions, original_references=None):
         return f"({ref_expressions[0]})"

@@ -34,7 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `table_item_column`, `table_empty_test`, `table_not_empty_test`, abstract); `serializers/dmn_instance`
   has no output syntax, and a strategy writing tables inline declares `InlineDecisionTables`.
 - FHIR / CQL: an `or` inside an `and` keeps its brackets (`a and (b or c)` was written
-  `a and b or c`) (`fix/20261209-fhir-and-or-brackets.md`).
+  `a and b or c`) (`fix/20261209-fhir-and-or-brackets.md`). The operators binding looser than `and`
+  (`logic_or_operators`) and the number-as-boolean comparison (`number_truth`) are abstract in
+  `BaseOutPutStrategy`, written by each strategy; HTML's `&&` now brackets an `||` operand.
 - FHIR: a calculate computed only from populated data (the patient's age, populates, calculates on
   them) is not recorded; a later form computes it again instead of reading it back
   (`fix/20261209-fhir-populate-derived-not-recorded.md`).

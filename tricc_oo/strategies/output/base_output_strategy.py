@@ -1,4 +1,5 @@
 import abc
+from typing import List, Tuple
 import logging
 from tricc_oo.visitors.tricc import stashed_node_func
 import datetime
@@ -42,8 +43,8 @@ def bracket_arithmetic(ref_expressions, original_references=None):
     return out
 
 
-def _has_top_level_or(text: str) -> bool:
-    """True when ``text`` has an ``or`` / ``xor`` / ``implies`` outside brackets and quotes."""
+def _has_top_level_operator(text: str, operators) -> bool:
+    """True when ``text`` has one of ``operators`` outside brackets and quotes."""
     depth, quote, i = 0, None, 0
     lowered = text.lower()
     while i < len(text):
@@ -60,21 +61,10 @@ def _has_top_level_or(text: str) -> bool:
             depth += 1
         elif c in ")]}":
             depth -= 1
-        elif depth == 0 and c == " ":
-            for word in (" or ", " xor ", " implies "):
-                if lowered.startswith(word, i):
-                    return True
+        elif depth == 0 and any(lowered.startswith(op, i) for op in operators):
+            return True
         i += 1
     return False
-
-
-def bracket_or_operands(ref_expressions):
-    """The operands of an ``and``, one holding a top-level ``or`` in brackets.
-
-    CQL and FHIRPath bind ``and`` tighter than ``or``: joined as they are, ``a and (b or c)``
-    was written ``a and b or c`` (fix/20261209-fhir-and-or-brackets.md).
-    """
-    return [f"({e})" if _has_top_level_or(str(e)) else str(e) for e in ref_expressions]
 
 
 class InlineDecisionTables:
@@ -291,6 +281,24 @@ class BaseOutPutStrategy(abc.ABC):
     @abc.abstractmethod
     def table_not_empty_test(self, raw: str) -> str:
         """True when the call argument ``raw`` has a value."""
+
+    # Logic every output language writes its own way (fix/20261209-fhir-and-or-brackets.md,
+    # fix/20261209-fhir-is-true-on-number.md).
+    @abc.abstractmethod
+    def logic_or_operators(self) -> Tuple[str, ...]:
+        """The operators of this language that bind looser than its ``and`` (``" or "``,
+        ``"||"``…), as written between operands; an ``and`` brackets an operand holding one."""
+
+    @abc.abstractmethod
+    def number_truth(self, value: bool) -> str:
+        """The comparison reading a number as a boolean, appended to the number: TRICC reads 1 /
+        0 as true / false (XLSForm), so true is ``>= 1`` and false ``= 0`` in most languages."""
+
+    def bracket_or_operands(self, ref_expressions) -> List[str]:
+        """The operands of an ``and``, one holding a top-level ``or`` of this language in
+        brackets: ``and`` binds tighter, so ``a and (b or c)`` was written ``a and b or c``."""
+        operators = tuple(op.lower() for op in self.logic_or_operators())
+        return [f"({e})" if _has_top_level_operator(str(e), operators) else str(e) for e in ref_expressions]
 
     def tricc_operation_equal(self, ref_expressions, original_references=None):
         # r[0] = r[1]

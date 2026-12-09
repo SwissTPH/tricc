@@ -141,6 +141,12 @@ class TestOperatorDispatchAcceptsOriginalReferences(unittest.TestCase):
 
 
 class _CountingStrategy(InlineDecisionTables, BaseOutPutStrategy):
+    def logic_or_operators(self):
+        return (" or ",)
+
+    def number_truth(self, value):
+        return ">= 1" if value else "= 0"
+
     def __init__(self, project, output_path):
         super().__init__(project, output_path)
         self.relevance_calls = 0

@@ -149,11 +149,7 @@ from tricc_oo.models.tricc import (
     TriccNodeTrigger,
 )
 from tricc_oo.models.calculate import TriccNodeCreateTask, TriccNodeDisplayCalculateBase, TriccNodePopulate
-from tricc_oo.strategies.output.base_output_strategy import (
-    BaseOutPutStrategy,
-    bracket_arithmetic,
-    bracket_or_operands,
-)
+from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.visitors.tricc import (
     get_applicability_expression,
@@ -3676,7 +3672,7 @@ class FHIRStrategy(BaseOutPutStrategy):
 
     # FHIRPath operations, same as CQL for now
     def tricc_operation_fhirpath_and(self, ref_expressions, original_references=None):
-        return " and ".join(bracket_or_operands(ref_expressions))
+        return " and ".join(self.bracket_or_operands(ref_expressions))
 
     def tricc_operation_fhirpath_or(self, ref_expressions, original_references=None):
         return " or ".join(ref_expressions)
@@ -3720,7 +3716,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         return f"{operands[0]} {operator} {operands[1]}"
 
     def tricc_operation_and(self, ref_expressions, original_references=None):
-        return " and ".join(bracket_or_operands(ref_expressions))
+        return " and ".join(self.bracket_or_operands(ref_expressions))
 
     def tricc_operation_or(self, ref_expressions, original_references=None):
         return " or ".join(ref_expressions)
@@ -4473,10 +4469,14 @@ class FHIRStrategy(BaseOutPutStrategy):
             return f"ToBoolean({expr})"
         return expr
 
-    #: ``is true`` / ``is false`` on a number, as XLSForm reads them (booleans are 1 / 0 there):
-    #: a number never equals true / false in CQL or FHIRPath
-    #: (fix/20261209-fhir-is-true-on-number.md)
-    _NUMBER_TRUTH = {"true": ">= 1", "false": "= 0"}
+    # CQL and FHIRPath: ``and`` binds tighter than ``or`` / ``xor`` / ``implies``
+    def logic_or_operators(self):
+        return (" or ", " xor ", " implies ")
+
+    # a number never equals true / false in CQL or FHIRPath: read it as XLSForm does
+    # (fix/20261209-fhir-is-true-on-number.md)
+    def number_truth(self, value: bool) -> str:
+        return ">= 1" if value else "= 0"
 
     def _is_number_operand(self, original_references) -> bool:
         """True when the operand of ``is [not] true/false`` is an integer or decimal item."""
@@ -4491,7 +4491,7 @@ class FHIRStrategy(BaseOutPutStrategy):
 
     def _cql_truth(self, ref_expressions, original_references, value: str, negated: bool) -> str:
         if self._is_number_operand(original_references):
-            test = f"({ref_expressions[0]} {self._NUMBER_TRUTH[value]})"
+            test = f"({ref_expressions[0]} {self.number_truth(value == 'true')})"
             return f"({test} is {'not ' if negated else ''}true)"
         operand = self._cql_boolean_operand(ref_expressions, original_references)
         return f"({operand} is {'not ' if negated else ''}{value})"
@@ -4904,7 +4904,11 @@ class FHIRStrategy(BaseOutPutStrategy):
     # value). These follow CQL instead: `is true` / `is false` are false for null,
     # `is not true` / `is not false` are true for null.
     def _fhirpath_truth(self, ref_expressions, original_references, value: str, negated: bool) -> str:
-        test = f"$this {self._NUMBER_TRUTH[value]}" if self._is_number_operand(original_references) else f"$this = {value}"
+        test = (
+            f"$this {self.number_truth(value == 'true')}"
+            if self._is_number_operand(original_references)
+            else f"$this = {value}"
+        )
         r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where({test}).{'empty' if negated else 'exists'}())"
         return self._wrap_operand_if_needed(r_expr, original_references)
 

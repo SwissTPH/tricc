@@ -6,7 +6,7 @@
 | ----------------- | ----- |
 | **Status**        | Implemented |
 | **Branch target** | `fix/opensrp-duplicate-questionnaire-extensions` → `develop` |
-| **Scope**         | `FHIRStrategy` (CQL and FHIRPath `istrue` / `isnottrue` / `isfalse` / `isnotfalse`) |
+| **Scope**         | `BaseOutPutStrategy` (`number_truth`, abstract), `FHIRStrategy` (CQL and FHIRPath `istrue` / `isnottrue` / `isfalse` / `isnotfalse`), `XLSFormStrategy`, `DHIS2Strategy`, `OpenMRSStrategy`, `HTMLStrategy` |
 | **Related**       | XLSForm `tricc_operation_istrue` / `isfalse` (booleans as 1 / 0: `>= 1`, `= 0`) |
 
 Valid status values: `Draft` → `Approved` → `Implemented` → `Superseded`.
@@ -56,10 +56,18 @@ Rule: when the operand of `is [not] true / false` is an integer or decimal item,
 `>= 1` and `false` means `= 0`, as in XLSForm: FHIRPath `.where($this >= 1).exists()` (`empty()`
 for `not`), CQL `((x >= 1) is true)` (`is not true` for `not`). Other operands are unchanged.
 
+The comparison belongs to the output strategy (review on #181): `BaseOutPutStrategy.number_truth(value)`
+is abstract. XPath `>=1` / `=0` (XLSForm's `is true` / `is false` use it), CQL / FHIRPath
+`>= 1` / `= 0`, DHIS2 `>= 1` / `== 0`, OpenMRS and HTML `>= 1` / `=== 0`. DHIS2, OpenMRS and HTML
+do not yet detect a numeric operand in their `is true` / `is false`; the method is there for it.
+
 ### Code checklist
 
+- [x] `tricc_oo/strategies/output/base_output_strategy.py`: abstract `number_truth`.
 - [x] `tricc_oo/strategies/output/fhir_form.py`: `_is_number_operand`, `_cql_truth`,
-      `_fhirpath_truth`; the eight writers use them.
+      `_fhirpath_truth` (with `number_truth`); the eight writers use them.
+- [x] XLSForm, DHIS2, OpenMRS, HTML implement `number_truth`; XLSForm's `is true` / `is false`
+      use it.
 
 ### Tests
 

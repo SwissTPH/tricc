@@ -10,18 +10,32 @@ import os
 
 from tests.helpers import load_yaml_project
 from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
-from tricc_oo.strategies.output.base_output_strategy import bracket_or_operands
 from tricc_oo.strategies.output.fhir_form import FHIRStrategy
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "data", "yaml", "content_version.yaml")
 
 
+def _fhir():
+    return FHIRStrategy(load_yaml_project(FIXTURE), "/tmp/and_or_out")
+
+
 def test_or_operand_is_bracketed():
-    assert bracket_or_operands(["a = true", "b < 12 or b >= 12"]) == ["a = true", "(b < 12 or b >= 12)"]
+    assert _fhir().bracket_or_operands(["a = true", "b < 12 or b >= 12"]) == ["a = true", "(b < 12 or b >= 12)"]
 
 
 def test_or_already_bracketed_or_quoted_is_left_alone():
-    assert bracket_or_operands(["(c or d)", "x = 'a or b'", "f(a or b)"]) == ["(c or d)", "x = 'a or b'", "f(a or b)"]
+    operands = ["(c or d)", "x = 'a or b'", "f(a or b)"]
+    assert _fhir().bracket_or_operands(operands) == operands
+
+
+def test_the_or_operators_are_the_strategy_language():
+    from tricc_oo.strategies.output.html_form import HTMLStrategy
+
+    # HTMLStrategy has no validate() (abstract): a subclass supplies it for the test
+    runnable = type("RunnableHTML", (HTMLStrategy,), {"validate": lambda self: True})
+    html = runnable.__new__(runnable)
+    assert html.bracket_or_operands(["a", "b || c", "d or e"]) == ["a", "(b || c)", "d or e"]
+    assert html.tricc_operation_and(["a", "b || c"]) == "a && (b || c)"
 
 
 def test_writers_keep_the_or_together():
