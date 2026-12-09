@@ -173,6 +173,9 @@ E_CQL_MIXED_BRANCH_TYPES: 'CHE.B6.DE04' (Measurements): an if has branches of di
 - [x] `visitors/expression_checks.py`: `call_datatype()`, `check_branch_types()`,
       `ExpressionTypeError`, `E_CQL_MIXED_BRANCH_TYPES`.
 - [x] `strategies/input/base_input_strategy.py`: `link_project` runs `check_branch_types` first.
+- [x] `serializers/xls_form.py` (§6): `may_be_empty()`, `EMPTY_RESULT_CALLS`,
+      `gated_calculation()` (shared by `get_attr_if_exists`); `get_xfrom_trad` does not cast a
+      `number` calculate that may be empty.
 
 ### 4. Tests
 
@@ -226,6 +229,39 @@ With the check made log-only (scratch runner), the XLSForm survey differs from `
   `then null` version gives `CHE_B6_DE04` as `if(not(selected(…)), <category>, 0)` without
   `number()`, but its build stops on `CHE.B6.DE04R` / `DE04A` (`else 0`, Open question 3).
 
+### 6. XLSForm `number()` cast of a value that can be empty (#178 amendment)
+
+Decided 2026-12-09 (in conversation). In the XLSForm family (`XLSFormStrategy` and its CDSS / CHT /
+CHT HF subclasses, which do not override it), a calculate typed `number` or `boolean` is written
+`number(<expression>)` by `serializers/xls_form.get_xfrom_trad`. With §2, decimal and quantity
+calculates became `number`, so table calls (`ds_zinc`, `diazepam_dose`, `ds_artesunate_syr`,
+`ds_gentamicin_syr_yi`, `ds_ceftriaxone_yi` in the Global build) got the cast; integer outputs
+already had it. `number('')` is NaN, while `''` stays empty, and a call gives `''` when no row
+matches or an argument is empty.
+
+**Rule.** A calculate typed `number` is **not** cast when its value can be empty
+(`may_be_empty`), worked out on the expression as written, after the applicability gating of a
+calculate without previous node (`gated_calculation`, shared with `get_attr_if_exists`):
+
+- `null` and the literal `''` (the `else` of the gating when the applicability is not boolean);
+- any call: `DMN`, `DMN_CALL` (inline, `instance('dmn_…')` lookup, or CHT
+  `cht:extension-lib(…)`), `FUNCTION_CALL`, `NATIVE` (`EMPTY_RESULT_CALLS`), whatever its
+  declared type;
+- an `if` / `ifs` / `case` with such a branch (recursively, through parentheses), or without
+  `else` (written `''`).
+
+Anything else typed `number` is still cast (`if(…, 0.5, 1)`, `"temp" + 1`). A calculate typed
+`boolean` is always cast: `number()` of a boolean is `0` or `1`, never NaN, and the stored `1` /
+`0` is what other expressions test. The group calculates written by `start_group` (boolean
+gates) are unchanged.
+
+Tests: `tests/test_number_cast_empty.py` (`may_be_empty` cases; the YAML fixture
+`tests/data/yaml/number_cast_empty.yaml` built with `XLSFormStrategy`; the
+`calculate_functions` and `decision_table_quantities` projects with `XLSFormStrategy` and
+`XLSFormCHTStrategy`). Before the change, the 6 build cases failed (`number(` present). The
+expectations of §4 in `tests/test_decision_tables.py` go back to no `number()` around the dose,
+and `tests/test_calculate_functions.py` expects `bmi` / `bmi_record` without it.
+
 ---
 
 ## Open questions
@@ -240,9 +276,8 @@ With the check made log-only (scratch runner), the XLSForm survey differs from `
    `else null` and `CHE.B6.DE04` tests `is null` instead of `= 0`. Recommendation: fix the
    drawings (global-almanach), keep the error; downgrading number-vs-text to a warning is the
    alternative if a release cannot wait.
-4. A decimal or quantity calculate is now cast with `number()` (as integer ones already were);
-   a table call that matches no rule gives `''`, and `number('')` is NaN. Recommendation: check
-   how CHT stores it; if it matters, a separate fix for the cast of an empty result.
+4. ~~A decimal or quantity calculate is now cast with `number()`~~: settled, §6 (no cast when
+   the value can be empty).
 
 ---
 
@@ -250,5 +285,7 @@ With the check made log-only (scratch runner), the XLSForm survey differs from `
 
 - 2026-12-09: approved in conversation; rules 1–3 (error at import, `null` ignored, untyped
   calls count like `null`) and the literal normalisation decided by @delcroip.
+- 2026-12-09: no `number()` around a numeric calculate that can be empty (calls, nullable
+  `if` / `case`), integer outputs included; booleans keep it (§6, Open question 4). (@delcroip)
 - 2026-12-09: implemented; the error is kept for the `else 0` findings in the Global child form
   (Open question 3), not downgraded. (implementation)
