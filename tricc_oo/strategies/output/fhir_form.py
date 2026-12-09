@@ -5153,7 +5153,10 @@ class FHIRStrategy(BaseOutPutStrategy):
 
     def tricc_operation_fhirpath_power(self, ref_expressions, original_references=None):
         base, exponent = self._fhirpath_numeric_parts(ref_expressions, original_references)[:2]
-        return f"({base}).power({exponent})"
+        # HAPI's power() throws on an empty operand (a zscore before the weight or height is
+        # entered), which crashes the form: empty in, empty out
+        # (fix/20261209-fhir-decision-table-contained-lookup.md)
+        return f"iif(({base}).empty() or ({exponent}).empty(), {{}}, ({base}).power({exponent}))"
 
     def tricc_operation_fhirpath_has_qualifier(self, ref_expressions, original_references=None):
         raise NotImplementedError("HAS_QUALIFIER is not supported by FHIRPath 2.0")

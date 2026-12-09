@@ -57,9 +57,10 @@ def _calculated(questionnaire, link_id):
 
 def test_zscore_reads_the_contained_table(questionnaire):
     expression = _calculated(questionnaire, "wfh_z")
-    assert "iif(" not in expression
+    assert expression.count("iif(") == 1  # the empty guard of power(), no iif per row
     assert len(expression) < 10_000  # 1.9 MB inline
-    assert expression.count("%questionnaire.contained.where(id='dmn-wfh').parameter.where(") == 4  # l twice, m, s
+    # l and m read twice more by the guard of power(): 6 lookups, each one predicate
+    assert expression.count("%questionnaire.contained.where(id='dmn-wfh').parameter.where(") == 6
     for output in ("o0", "o1", "o2"):
         assert f".first().part.where(name='{output}').value" in expression
 
@@ -83,3 +84,10 @@ def test_a_row_holds_the_who_values(questionnaire):
     row = next(r for r in rows if r["i0_eq"] == "female" and r["i1_lo"] <= 87.3 < r["i1_hi"])
     assert (row["i1_lo_k"], row["i1_hi_k"]) == ("i", "x")
     assert (row["o0"], row["o1"], row["o2"]) == pytest.approx((who["l"], who["m"], who["s"]))
+
+
+def test_power_is_empty_when_an_operand_is(questionnaire):
+    """HAPI's power() throws on an empty operand: the zscore of a form opened before the weight and
+    height are entered crashed the app. Empty in, empty out."""
+    expression = _calculated(questionnaire, "wfh_z")
+    assert ".empty(), {}, (" in expression and ").power(" in expression

@@ -73,6 +73,9 @@ Rules:
 4. Each Questionnaire whose items read a table contains it once
    (`_attach_decision_table_resources`).
 5. `capabilities/fhir`: feature `decision_table_calls` (no `W_OUTPUT_LIMIT` for large tables).
+6. FHIRPath `power`: `iif((base).empty() or (exponent).empty(), {}, (base).power(exponent))`.
+   HAPI's `power()` throws on an empty operand; once the form rendered (rule 2), a zscore
+   evaluated before the weight and height are entered crashed the app.
 
 ### Code checklist
 
@@ -86,11 +89,13 @@ Rules:
 
 - [x] `tests/test_fhir_decision_table_lookup.py` on `tests/data/projects/zscore_lookup`: the zscore
       reads the contained table (no `iif`, < 10 kB, four lookups), the table is contained once with
-      every item, a row holds the WHO l / m / s. Fails before the change (inline expression).
+      every item, a row holds the WHO l / m / s, `power()` is guarded. Fails before the change
+      (inline expression).
 - [x] `tests/test_dmn_instance.py` (ODK) unchanged and passing.
 - Checked with HAPI's FHIRPath engine (`org.hl7.fhir.r4` 6.0.22), girl 87.3 cm: median weight
   z = 0 and 10 kg z = −2.0987123 with both the lookup and the inline expansion (1.9 MB); the
-  lookup evaluates in about half the time.
+  lookup evaluates in about half the time. With the height or every answer missing, the
+  guarded zscore is empty (it threw before).
 
 ### Acceptance criteria
 
