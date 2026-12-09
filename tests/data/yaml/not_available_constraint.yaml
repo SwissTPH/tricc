@@ -1,0 +1,63 @@
+# A "not available" checkbox with the author's own constraint, and a question with a constraint
+# (fix/20261209-not-available-author-constraint.md).
+#
+# - `muac_na` may only be ticked when the height was measured: its constraint is kept, joined to
+#   the "empty value" constraint the checkbox gets anyway, with the author's message.
+# - `height_choice` has a constraint on its own answer ($this), read from YAML.
+
+id: not_available_constraint
+title: "Not available with a constraint"
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: not_available_constraint
+    label: "Start"
+
+  - id: height_choice
+    type: select_one
+    name: height_choice
+    label: "Length or height?"
+    constraint: "$this != 'other'"
+    constraintMessage: "Choose length or height"
+    options:
+      - id: opt_length
+        name: length
+        label: "Length"
+      - id: opt_none
+        name: none
+        label: "Cannot be measured"
+      - id: opt_other
+        name: other
+        label: "Other"
+
+  - id: muac
+    type: decimal
+    name: muac
+    label: "MUAC (mm)"
+
+  - id: muac_na
+    type: not_available
+    name: muac_na
+    label: "MUAC cannot be measured"
+    constraint: "\"height_choice\" != 'none'"
+    constraintMessage: "Height and MUAC are both missing"
+
+  - id: end
+    type: end
+    label: "End"
+
+edges:
+  - id: e1
+    source: start
+    target: height_choice
+  - id: e2
+    source: height_choice
+    target: muac
+  - id: e3
+    source: muac
+    target: muac_na
+  - id: e4
+    source: muac_na
+    target: end

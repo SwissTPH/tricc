@@ -213,6 +213,11 @@ class YamlNode(YamlModel):
     remote_reference: Optional[str] = None
     trigger: Optional[str] = None
     priority: Optional[int] = None
+    # questions: a CQL condition on the answer ($this) and the text shown when it fails
+    constraint: Optional[str] = None
+    constraint_message: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("constraintMessage", "constraint_message")
+    )
     # create_task (feature/20261208-create-task-fhir.md): target intervention, CQL condition,
     # ISO-8601 or UCUM delay
     intervention: Optional[str] = None
@@ -336,12 +341,18 @@ NODE_TYPE_MAP: Dict[str, Dict[str, Any]] = {
     },
     "integer": {
         "model": TriccNodeInteger,
-        "attrs": ["label", "name", "required", "min", "max", "relevance", "save", "repeat", "hint", "help"],
+        "attrs": [
+            "label", "name", "required", "min", "max", "relevance", "save", "repeat", "hint", "help",
+            "constraint", "constraint_message",
+        ],
         "tricc_type": TriccNodeType.integer,
     },
     "decimal": {
         "model": TriccNodeDecimal,
-        "attrs": ["label", "name", "required", "min", "max", "relevance", "save", "repeat", "hint", "help"],
+        "attrs": [
+            "label", "name", "required", "min", "max", "relevance", "save", "repeat", "hint", "help",
+            "constraint", "constraint_message",
+        ],
         "tricc_type": TriccNodeType.decimal,
     },
     "quantity": {
@@ -349,36 +360,52 @@ NODE_TYPE_MAP: Dict[str, Dict[str, Any]] = {
         "attrs": [
             "label", "name", "required", "min", "max", "relevance", "save", "repeat",
             "hint", "help", "unit", "unit_system", "unit_code", "concept_type",
+            "constraint", "constraint_message",
         ],
         "tricc_type": TriccNodeType.quantity,
     },
     "text": {
         "model": TriccNodeText,
-        "attrs": ["label", "name", "required", "relevance", "save", "repeat", "hint", "help"],
+        "attrs": [
+            "label", "name", "required", "relevance", "save", "repeat", "hint", "help",
+            "constraint", "constraint_message",
+        ],
         "tricc_type": TriccNodeType.text,
     },
     "select_one": {
         "model": TriccNodeSelectOne,
-        "attrs": ["label", "name", "required", "relevance", "save", "repeat", "hint", "help"],
+        "attrs": [
+            "label", "name", "required", "relevance", "save", "repeat", "hint", "help",
+            "constraint", "constraint_message",
+        ],
         "has_options": True,
         "tricc_type": TriccNodeType.select_one,
     },
     "select_multiple": {
         "model": TriccNodeSelectMultiple,
-        "attrs": ["label", "name", "required", "relevance", "save", "repeat", "hint", "help"],
+        "attrs": [
+            "label", "name", "required", "relevance", "save", "repeat", "hint", "help",
+            "constraint", "constraint_message",
+        ],
         "has_options": True,
         "tricc_type": TriccNodeType.select_multiple,
     },
     "select_yesno": {
         "model": TriccNodeSelectYesNo,
-        "attrs": ["label", "name", "required", "relevance", "save", "repeat", "hint", "help"],
+        "attrs": [
+            "label", "name", "required", "relevance", "save", "repeat", "hint", "help",
+            "constraint", "constraint_message",
+        ],
         "has_options": True,
         # Same as the draw.io model: the node keeps select_one (exported as select_one yes_no).
         "tricc_type": TriccNodeType.select_one,
     },
     "not_available": {
         "model": TriccNodeSelectNotAvailable,
-        "attrs": ["label", "name", "required", "relevance", "save", "repeat", "hint", "help"],
+        "attrs": [
+            "label", "name", "required", "relevance", "save", "repeat", "hint", "help",
+            "constraint", "constraint_message",
+        ],
         "has_options": True,
         # Same as the draw.io model: SelectNotAvailable subclasses SelectOne.
         "tricc_type": TriccNodeType.select_one,

@@ -159,3 +159,49 @@ def test_cht_form_has_the_choices_and_the_coupling(tmp_path, fixture):
     if fixture == "not_available_legacy":
         assert row["label"] == "NO_LABEL"
         assert list(choices[choices["list_name"] == "weight_na"]["value"]) == ["1"]
+
+
+def test_cht_not_available_keeps_the_author_constraint(tmp_path):
+    """fix/20261209-not-available-author-constraint.md: the checkbox's own constraint is joined
+    to the "empty value" one, with the author's message; a YAML question reads its constraint."""
+    import pandas as pd
+
+    out = tmp_path / "out"
+    assert (
+        cli_main(
+            [
+                "-i", "tests/data/yaml/not_available_constraint.yaml", "-o", str(out),
+                "-I", "YamlStrategy", "-O", "XLSFormCHTStrategy",
+            ]
+        )
+        == 0
+    )
+    (form,) = glob.glob(str(out / "**" / "*.xlsx"), recursive=True)
+    survey = pd.read_excel(form, sheet_name="survey", dtype=str).fillna("")
+    na = survey[survey["name"] == "muac_na"].iloc[0]
+    assert "coalesce(${muac},'')=''" in na["constraint"]
+    assert "${height_choice}" in na["constraint"] and "'none'" in na["constraint"]
+    assert na["constraint_message"] == "Height and MUAC are both missing"
+    choice = survey[survey["name"] == "height_choice"].iloc[0]
+    assert choice["constraint"] == ".!='other'"
+    assert choice["constraint_message"] == "Choose length or height"
+
+
+def test_cht_not_available_without_constraint_keeps_the_default_message(tmp_path):
+    import pandas as pd
+
+    out = tmp_path / "out"
+    assert (
+        cli_main(
+            [
+                "-i", "tests/data/yaml/not_available_titled.yaml", "-o", str(out),
+                "-I", "YamlStrategy", "-O", "XLSFormCHTStrategy",
+            ]
+        )
+        == 0
+    )
+    (form,) = glob.glob(str(out / "**" / "*.xlsx"), recursive=True)
+    survey = pd.read_excel(form, sheet_name="survey", dtype=str).fillna("")
+    na = survey[survey["name"] == "weight_na"].iloc[0]
+    assert na["constraint"] == "coalesce(${weight},'')=''"
+    assert na["constraint_message"] == "Cannot be selected with a value entered above"
