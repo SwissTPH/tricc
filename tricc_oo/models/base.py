@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Annotated, Any, Dict, ForwardRef, List, Optional, Union
+from typing import Annotated, Any, Callable, Dict, ForwardRef, List, Optional, Union
 
 from pydantic import BaseModel, PrivateAttr, StringConstraints
 from strenum import StrEnum
@@ -392,18 +392,19 @@ class TriccValueMixin:
         super().__init__(value=value)
 
     def get_datatype(self):
-        """The data type of the value.
+        """The data type of the value (fix/20261209-mixed-branch-types.md).
 
         ``"boolean"`` for a Python ``bool`` (tested first: ``bool`` is a subclass of ``int``),
-        ``"number"`` for a value whose text is all digits, otherwise the text of the Python type
-        (``"<class 'str'>"``, ``"<class 'float'>"``…).
+        ``"number"`` for an ``int`` / ``float`` or a text that is all digits, ``"string"`` for any
+        other text, ``None`` otherwise (a node used as a value).
         """
         if isinstance(self.value, bool):
             return "boolean"
-        elif str(self.value).isnumeric():
+        elif isinstance(self.value, (int, float)) or str(self.value).isnumeric():
             return "number"
-        else:
-            return str(type(self.value))
+        elif isinstance(self.value, str):
+            return "string"
+        return None
 
     def __eq__(self, other):
         if isinstance(other, self.__class__):
@@ -472,6 +473,10 @@ class TriccReference(TriccValueMixin, BaseModel):
     """A reference to a node or concept by name (a ``"quoted"`` CQL identifier)."""
 
     value: str
+
+    def get_datatype(self):
+        """``None``: a name has no type of its own until it is bound to its node."""
+        return None
 
     def get_references(self):
         return OrderedSet([self])
@@ -744,7 +749,19 @@ class TriccOperation(BaseModel):
         if provided_origin is not None:
             self.origin = provided_origin
 
-    def get_datatype(self):
+    def get_datatype(self, call_type: Optional[Callable[["TriccOperation"], Optional[str]]] = None):
+        """The data type of the result (fix/20261209-mixed-branch-types.md).
+
+        Args:
+            call_type: Types an unexpanded call (``DMN``, ``NATIVE``) from the project
+                (:func:`tricc_oo.visitors.expression_checks.call_datatype`); without it such a
+                call is untyped. A call is never typed from its first operand.
+
+        Returns:
+            ``"boolean"``, ``"number"``, ``"date"``, ``"string"``, ``"list"``, ``"mixed"`` (an
+            ``IF`` / ``IFS`` / ``CASE`` whose result branches have different types, see
+            :func:`branch_datatype`), another type read from a node, or ``None`` (untyped).
+        """
         if self.operator in RETURNS_BOOLEAN:
             return "boolean"
         elif self.operator in RETURNS_NUMBER:
@@ -758,26 +775,14 @@ class TriccOperation(BaseModel):
         elif self.operator in RETURNS_CONCEPT:
             return self.get_reference_datatype(self.reference[:1])
         elif self.operator == TriccOperator.PARENTHESIS:
-            return self.get_reference_datatype(self.reference)
+            return expression_datatype(self.reference[0], call_type) if self.reference else None
+        elif self.operator in (TriccOperator.DMN, TriccOperator.NATIVE):
+            return call_type(self) if call_type is not None else None
         elif self.operator in (TriccOperator.DMN_CALL, TriccOperator.FUNCTION_CALL):
+            # operand 0 is the expanded body (the definition), not an argument
             return self.get_reference_datatype(self.reference[:1])
-        elif self.operator == TriccOperator.IF:
-            return self.get_reference_datatype(self.reference[1:])
-        elif self.operator in (TriccOperator.IFS, TriccOperator.CASE):
-            # the type of the branch values: [cond, value] pairs and the default (a value CASE
-            # starts with the tested value, which is not a result)
-            rtype = set()
-            items = list(self.reference)
-            if self.operator == TriccOperator.CASE and items and not isinstance(items[0], list):
-                items = items[1:]
-            for rl in items:
-                rtype.add(self.get_reference_datatype([rl[-1] if isinstance(rl, list) else rl]))
-            if not rtype:
-                return None
-            if len(rtype) > 1:
-                return "mixed"
-            else:
-                return rtype.pop()
+        elif self.operator in (TriccOperator.IF, TriccOperator.IFS, TriccOperator.CASE):
+            return branch_datatype(branch_values(self), call_type)
         else:
             return self.get_reference_datatype(self.reference)
 
@@ -815,19 +820,8 @@ class TriccOperation(BaseModel):
             object.__setattr__(self, "_origin_sig", hash(expression_structural_key(value, name_only=True)))
 
     def get_reference_datatype(self, references):
-        rtype = set()
-        for r in references:
-            if hasattr(r, "get_datatype"):
-                rtype.add(r.get_datatype())
-            elif hasattr(r, "value"):
-                return str(type(r.value))
-            else:
-                return str(type(r))
-
-            if len(rtype) > 1:
-                return "mixed"
-            else:
-                return rtype.pop()
+        """The data type of the first operand of ``references`` (``None`` when there is none)."""
+        return expression_datatype(references[0]) if references else None
 
     def get_references(self):
         predecessor = OrderedSet()
@@ -939,6 +933,91 @@ class TriccOperation(BaseModel):
         """
         self._invalidate_identity_cache()
         return self.origin_signature
+
+
+#: data types read as one value type when the branches of an if / case are compared
+#: (fix/20261209-mixed-branch-types.md); any other name (a node type) is not a value type
+_VALUE_TYPES = {
+    "boolean": "boolean",
+    "number": "number",
+    "integer": "number",
+    "decimal": "number",
+    "quantity": "number",
+    "string": "string",
+    "text": "string",
+    "date": "date",
+    "datetime": "date",
+    "list": "list",
+}
+
+
+def value_type(datatype: Any) -> Optional[str]:
+    """``boolean``, ``number``, ``string``, ``date`` or ``list`` for a data type name, else None.
+
+    ``integer`` / ``decimal`` / ``quantity`` read as ``number``, ``text`` as ``string``,
+    ``dateTime`` as ``date`` (table column types, FHIR types); ``mixed`` and node types are None.
+    """
+    return _VALUE_TYPES.get(datatype.lower()) if isinstance(datatype, str) else None
+
+
+def branch_values(op: "TriccOperation") -> List[Any]:
+    """The result branches of an ``IF`` / ``IFS`` / ``CASE``: not the conditions, not the value
+    a value ``CASE`` tests (its first operand when that is not a ``[condition, value]`` pair)."""
+    refs = list(op.reference or [])
+    if op.operator == TriccOperator.IF:
+        return refs[1:]
+    if op.operator == TriccOperator.CASE and refs and not isinstance(refs[0], list):
+        refs = refs[1:]
+    return [r[-1] if isinstance(r, list) else r for r in refs]
+
+
+def expression_datatype(expr: Any, call_type: Optional[Callable] = None) -> Optional[str]:
+    """The data type of an operand: an operation, a literal, a reference, a node or a raw value.
+
+    A raw ``bool`` / ``int`` / ``float`` is typed like a literal; a raw ``str`` (a name) is None.
+    """
+    if isinstance(expr, TriccOperation):
+        return expr.get_datatype(call_type)
+    if isinstance(expr, (bool, int, float)):
+        return TriccStatic(expr).get_datatype()
+    getter = getattr(expr, "get_datatype", None)
+    return getter() if callable(getter) else None
+
+
+def _weak_branch(value: Any) -> bool:
+    """A branch whose type is not known from the expression: a node, a reference, null."""
+    if isinstance(value, TriccOperation):
+        return False
+    if isinstance(value, TriccStatic):
+        return not isinstance(value.value, (bool, int, float, str))
+    return not isinstance(value, (bool, int, float))
+
+
+def branch_datatype(values: List[Any], call_type: Optional[Callable] = None) -> Optional[str]:
+    """The type of a branching expression from its result branches (fix/20261209-mixed-branch-types.md).
+
+    1. ``null``, an untyped call and a ``mixed`` branch have no type and are ignored.
+    2. A node or a reference is weak: ignored, unless no branch has a value type; then the first
+       weak type is kept.
+    3. The value types left: none → None, one → that type, more → ``"mixed"``. A text literal
+       made of digits (typed ``number``) next to text branches counts as ``string``.
+    """
+    typed = []
+    weak = None
+    for value in values:
+        if _weak_branch(value):
+            if weak is None:
+                weak = expression_datatype(value)
+            continue
+        kind = value_type(expression_datatype(value, call_type))
+        if kind:
+            typed.append((kind, isinstance(value, TriccStatic) and isinstance(value.value, str)))
+    kinds = {kind for kind, _ in typed}
+    if kinds == {"number", "string"} and all(text for kind, text in typed if kind == "number"):
+        kinds = {"string"}
+    if not kinds:
+        return weak
+    return kinds.pop() if len(kinds) == 1 else "mixed"
 
 
 def expression_structural_key(obj, name_only=False):

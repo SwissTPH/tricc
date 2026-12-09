@@ -172,6 +172,9 @@ class FunctionSignature:
     params: Tuple[CallParam, ...] = ()
     # where it is defined: ``dictionary`` and/or ``library``
     sources: Tuple[str, ...] = (SOURCE_LIBRARY,)
+    # False for a dictionary function without ``dataType`` (``return_type`` is then ``string``):
+    # a call to it is untyped (fix/20261209-mixed-branch-types.md)
+    typed: bool = field(default=True, compare=False)
 
     @property
     def retrieve(self) -> bool:
@@ -630,6 +633,7 @@ def read_dictionary_functions(project) -> Dict[str, FunctionSignature]:
             body_text=body_text,
             params=call_params,
             sources=(SOURCE_DICTIONARY,),
+            typed=data_type is not None,
         )
     return functions
 
