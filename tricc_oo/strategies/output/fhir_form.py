@@ -417,6 +417,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         self._populate_reads: Dict[str, set] = {}
         # linkIds another Questionnaire carries (fix/20261208-fhir-cross-questionnaire-reads.md)
         self._carried_link_ids: set = set()
+        # calculate node id -> computed only from populated data
+        # (fix/20261209-fhir-populate-derived-not-recorded.md)
+        self._populate_derived: Dict[str, bool] = {}
         # generated Helper defines replacing Helper function calls in item defines, by name
         # (feature/20261125-requires-and-implied-retrievals.md §4)
         self._helper_defines: Dict[str, str] = {}
@@ -2521,6 +2524,10 @@ class FHIRStrategy(BaseOutPutStrategy):
         except Exception:
             link_id = getattr(node, "name", None) or ""
 
+        if self._is_populate_derived(node):
+            # recomputed where it is read, never recorded
+            # (fix/20261209-fhir-populate-derived-not-recorded.md)
+            return True
         rule = build_extraction_rule(
             node,
             codesystems=getattr(self.project, "code_systems", None),
@@ -3197,6 +3204,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         calc_name = self._calc_define_name(node)
         if calc_name:
             return calc_name
+        if self._is_populate_derived(node):
+            # not recorded: computed again from the same populated data
+            return f"({self.convert_expression_to_cql(self._value_expression(node))})"
         name = get_export_name(node)
         concept_type = resolve_concept_type(node, getattr(self.project, "code_systems", None))
         resource, _, _ = get_fhir_resource(concept_type, getattr(node, "tricc_type", None))
@@ -3746,6 +3756,59 @@ class FHIRStrategy(BaseOutPutStrategy):
             return self._fhirpath_answer(link_id)
         return f"%resource.item.where(linkId='{carry}').answer"
 
+    @staticmethod
+    def _value_expression(node):
+        """The expression a calculate node's value comes from."""
+        return (
+            getattr(node, "expression_reference", None)
+            or getattr(node, "reference", None)
+            or getattr(node, "expression", None)
+        )
+
+    def _is_populate_derived(self, node, _seen: Optional[set] = None) -> bool:
+        """True for a calculate computed only from populated data: the patient (``AgeInDays()``),
+        populate nodes, retrievals, or other such calculates — no answer of the forms.
+
+        Its value is generated, not collected: it is not recorded as an Observation, and a
+        later form computes it again from the same data instead of reading it back
+        (fix/20261209-fhir-populate-derived-not-recorded.md). Only plain calculates: a
+        diagnosis or a Create task trigger is still recorded.
+        """
+        if getattr(node, "tricc_type", None) != TriccNodeType.calculate or isinstance(
+            node, (TriccNodePopulate, TriccNodeCreateTask)
+        ):
+            return False
+        node_id = getattr(node, "id", None)
+        if node_id in self._populate_derived:
+            return self._populate_derived[node_id]
+        seen = _seen if _seen is not None else set()
+        if node_id in seen:
+            return False
+        seen.add(node_id)
+        expression = self._value_expression(node)
+        if expression is None:
+            return False
+        references = self._collect_calculate_references(expression)
+        derived = True
+        for ref in references:
+            value = ref.value if isinstance(ref, TriccReference) else ref
+            if isinstance(value, str):
+                derived = value.startswith("#")  # a retrieval
+            elif isinstance(value, TriccNodePopulate):
+                derived = True
+            elif value is not None and issubclass(value.__class__, TriccNodeBaseModel):
+                derived = self._is_populate_derived(value, seen)
+            else:
+                derived = False
+            if not derived:
+                break
+        if derived and not references:
+            # no reference: generated only when it reads stored data (a constant is left alone)
+            derived = isinstance(expression, TriccOperation) and expression.get_stored_data()
+        if _seen is None:
+            self._populate_derived[node_id] = derived
+        return derived
+
     def _encounter_carry_item(self, node, link_id: str) -> Optional[str]:
         """linkId of the hidden item carrying ``node``'s value from another Questionnaire.
 
@@ -3782,7 +3845,14 @@ class FHIRStrategy(BaseOutPutStrategy):
         concept_type = resolve_concept_type(node, getattr(self.project, "code_systems", None))
         resource, _, _ = get_fhir_resource(concept_type, getattr(node, "tricc_type", None))
         source_type = None
-        if isinstance(node, TriccNodePopulate):
+        derived = self._is_populate_derived(node)
+        if derived:
+            # computed from populated data, not recorded: compute it again here
+            # (fix/20261209-fhir-populate-derived-not-recorded.md)
+            expression = self._value_expression(node)
+            cql = self.convert_expression_to_cql(expression)
+            source_type = self._cql_expression_type(expression)
+        elif isinstance(node, TriccNodePopulate):
             # the source form received it (not recorded): read it the same way here
             multiple = self._populate_is_multiple(node)
             cql = resolve_populate_reference(node, qualified=False, multiple=multiple)
@@ -3799,8 +3869,9 @@ class FHIRStrategy(BaseOutPutStrategy):
             cql = get_observation_cql_accessor(code, get_repeat(node))
         self._attach_cql_initial_expression(segment, item, f"Calc_{carry_id}", cql, source_type=source_type)
         q.setdefault("item", []).append(item)
-        self._carried_link_ids.add(link_id)
-        if not isinstance(node, TriccNodePopulate):  # a populate reports its own read
+        if not derived:
+            self._carried_link_ids.add(link_id)
+        if not derived and not isinstance(node, TriccNodePopulate):  # a populate reports its own read
             self._populate_reads.setdefault(code, set()).add(carry_id)
         return carry_id
 

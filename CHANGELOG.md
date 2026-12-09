@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of replacing them (`coalesce(false, …)`).
 
 ### Fixed
+- FHIR: a calculate computed only from populated data (the patient's age, populates, calculates on
+  them) is not recorded; a later form computes it again instead of reading it back
+  (`fix/20261209-fhir-populate-derived-not-recorded.md`).
 - FHIR: a calculate `AgeInDays()` / `AgeInMonths()` / `AgeInYears()` without an argument reads the
   patient's age (`Helper.AgeInDays`…); it failed and the item read an earlier Observation instead
   (`fix/20261209-fhir-patient-age-calculate.md`).

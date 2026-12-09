@@ -1,0 +1,17 @@
+id: registration
+name: seg_registration
+title: Registration
+process: registration
+nodes:
+  - {id: r_start, type: start}
+  - {id: r_age, type: calculate, name: age_in_months, label: Age in months, calculate: 'AgeInMonths()'}
+  - {id: r_yi, type: calculate, name: yi, label: Young infant, calculate: '"age_in_months" < 2'}
+  - {id: r_weight, type: decimal, name: weight, label: Weight}
+  - {id: r_low, type: calculate, name: low_weight, label: Low weight, calculate: '"weight" < 2.5 and "yi" is true'}
+  - {id: r_end, type: activity_end}
+edges:
+  - {id: r_e1, source: r_start, target: r_age}
+  - {id: r_e2, source: r_age, target: r_yi}
+  - {id: r_e3, source: r_yi, target: r_weight}
+  - {id: r_e4, source: r_weight, target: r_low}
+  - {id: r_e5, source: r_low, target: r_end}

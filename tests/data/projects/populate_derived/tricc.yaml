@@ -1,0 +1,14 @@
+# fix/20261209-fhir-populate-derived-not-recorded.md: calculates computed only from populated
+# data (the patient's age, a populate, calculates on them) are generated, not collected: they
+# are not recorded, and the next form computes them again instead of reading them back.
+title: Populate derived
+input_strategy: YamlStrategy
+output_strategies:
+  - OpenSRPStrategy
+interventions:
+  - id: visit
+    name: visit
+    title: Visit
+    activity:
+      - activities/registration.activity.yaml
+      - activities/history.activity.yaml
