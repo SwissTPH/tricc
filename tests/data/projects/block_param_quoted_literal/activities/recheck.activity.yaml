@@ -1,0 +1,11 @@
+id: recheck
+name: recheck
+title: Recheck
+process: main
+nodes:
+  - {id: r-s, type: start}
+  - {id: r-temp, type: decimal, name: temperature_recheck, label: Temperature now}
+  - {id: r-e, type: end, name: recheck_end}
+edges:
+  - {id: r1, source: r-s, target: r-temp}
+  - {id: r2, source: r-temp, target: r-e}

@@ -1,0 +1,23 @@
+# fix/20261209-block-param-quoted-literal.md (#179): a block's continue_with relevance puts a
+# choice parameter inside quotes, '{{after}}' = 'recheck'. A choice already renders as a quoted
+# literal, so the import reports E_PARAM_PLACEHOLDER; {{after}} = 'recheck' builds.
+title: Block param quoted literal
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+blocks:
+  - id: order
+    path: blocks/order.block.yaml
+interventions:
+  - id: visit
+    name: visit
+    title: Visit
+    activity:
+      - activities/visit.activity.yaml
+    args:
+      after: recheck
+  - id: recheck
+    name: recheck
+    title: Recheck
+    activity:
+      - activities/recheck.activity.yaml

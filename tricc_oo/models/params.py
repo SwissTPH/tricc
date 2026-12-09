@@ -440,6 +440,34 @@ def render_value(spec: ParamSpec, value: Any, context: str, raw: bool, where: st
 Env = Dict[str, Tuple[ParamSpec, Any]]
 
 
+#: parameter types rendered quoted in an expression (``'axillary'``, ``"code"``); a dynamic
+#: value (``"arg_…"``) is too, whatever its type
+QUOTED_RENDERING = ("string", "choice", "concept")
+
+
+def quoted_spans(text: str) -> List[Tuple[int, int]]:
+    """The ``(start, end)`` of each quoted part of an expression text: ``'…'`` or ``"…"``.
+
+    A backslash escapes the next character (``'it\\'s'``). An unclosed quote runs to the end.
+    """
+    spans = []
+    quote, start, i = None, 0, 0
+    while i < len(text):
+        char = text[i]
+        if quote and char == "\\":
+            i += 2
+            continue
+        if quote is None and char in ("'", '"'):
+            quote, start = char, i
+        elif char == quote:
+            spans.append((start, i + 1))
+            quote = None
+        i += 1
+    if quote:
+        spans.append((start, len(text)))
+    return spans
+
+
 def has_placeholder(text: Any) -> bool:
     """Whether ``text`` is a string holding at least one ``{{param}}``."""
     return isinstance(text, str) and bool(PLACEHOLDER.search(text))
@@ -459,17 +487,31 @@ def substitute(text: Any, env: Env, context: str, where: str) -> Any:
 
     Raises:
         TriccParamError: ``E_PARAM_UNKNOWN`` for a placeholder naming no parameter of the
-            page, or any error of ``render_value``.
+            page; ``E_PARAM_PLACEHOLDER`` for a placeholder of an expression field written
+            inside quotes (``'{{p}}'``) when its rendering is quoted already (``QUOTED_RENDERING``
+            or a dynamic value; ``|raw`` is allowed); or any error of ``render_value``.
     """
     if not has_placeholder(text):
         return text
+    spans = quoted_spans(text) if context == EXPRESSION else []
 
     def one(match):
         name, raw = match.group(1), bool(match.group(2))
         if name not in env:
             raise TriccParamError(E_PARAM_UNKNOWN, f"{where}: {{{{{name}}}}} is not a parameter of this page")
         spec, value = env[name]
-        return render_value(spec, value, context, raw, where)
+        rendered = render_value(spec, value, context, raw, where)
+        inside = any(start < match.start() and match.end() < end for start, end in spans)
+        if inside and not raw and (spec.type in QUOTED_RENDERING or is_dynamic(value)):
+            # fix/20261209-block-param-quoted-literal.md: the rendering is already quoted
+            kind = "dynamic" if is_dynamic(value) else spec.type
+            raise TriccParamError(
+                E_PARAM_PLACEHOLDER,
+                f"{where}: {match.group(0)!r} is inside quotes, but a {kind} parameter already gives a "
+                f"quoted value ({rendered}): write {{{{{name}}}}} without the quotes "
+                f"(or {{{{{name}|raw}}}} to build a name)",
+            )
+        return rendered
 
     return PLACEHOLDER.sub(one, text)
 

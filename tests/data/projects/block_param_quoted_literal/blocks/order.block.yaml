@@ -1,0 +1,19 @@
+id: order
+name: order
+title: Order
+params:
+  - {name: after, type: choice, options: [recheck, other], required: true}
+nodes:
+  - {id: o-s, type: block_start, name: order}
+  - {id: o-q, type: decimal, name: temperature, label: Temperature}
+  - id: o-task
+    type: continue_with
+    relevance: "'{{after}}' = 'recheck'"
+    intervention: recheck
+    condition: '"temperature" > 38'
+    delay: P0D
+  - {id: o-e, type: activity_end}
+edges:
+  - {id: e1, source: o-s, target: o-q}
+  - {id: e2, source: o-q, target: o-task}
+  - {id: e3, source: o-task, target: o-e}

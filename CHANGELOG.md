@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of replacing them (`coalesce(false, …)`).
 
 ### Fixed
+- A `string` / `choice` block parameter written inside quotes in an expression field
+  (`'{{after_test}}' = 'child_after_test'`) is reported at import, `E_PARAM_PLACEHOLDER`, naming
+  the node, the field and the parameter (#179). The value is already a quoted literal, so it gave
+  `''child_after_test''` and a confusing `E_CREATE_TASK_RELEVANCE` / CQL syntax error. Write
+  `{{after_test}} = 'child_after_test'`.
 - `DHIS2Strategy` is selectable by name (`-O DHIS2Strategy`) and validates its metadata file (#117)
 - DHIS2 export (#136): `HIDEFIELD` rules hide when the relevance is false (they were inverted)
   and are no longer written for calculates (rejected at import); conditions on select answers
