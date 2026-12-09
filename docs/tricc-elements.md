@@ -438,6 +438,9 @@ shorthand `type[(a|b)][!][=default]`, `!` meaning required (`choice(axillary|rec
 `expression`, `reference`, `constraint`, `min`, `max`, edge values) it becomes a literal:
 `'axillary'`, `37.5`, `true`, `"concept_code"`, `(expression)`. In text fields (`name`,
 `label`, `hint`, `help`, `save`, `constraint_message`) it is the plain text.
+Do not put quotes around it: write `{{site}} = 'axillary'`, not
+`'{{site}}' = 'axillary'`, which is an import error (`E_PARAM_PLACEHOLDER`) for a text, choice
+or concept parameter (`fix/20261209-block-param-quoted-literal.md`).
 `{{name|raw}}` puts plain text in an expression, for example to build a name:
 `"temp_{{site|raw}}" > {{threshold}}`. Placeholders are not allowed in `id`, `type`,
 `process`, `instance` or `link`.

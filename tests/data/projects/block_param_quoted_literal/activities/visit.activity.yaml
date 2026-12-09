@@ -1,0 +1,13 @@
+id: visit
+name: visit
+title: Visit
+process: main
+params:
+  - {name: after, type: choice, options: [recheck, other], required: true}
+nodes:
+  - {id: v-s, type: start}
+  - {id: v-order, type: block, link: order, args: {after: "{{after}}"}}
+  - {id: v-e, type: end, name: the_end}
+edges:
+  - {id: e1, source: v-s, target: v-order}
+  - {id: e2, source: v-order, target: v-e}
