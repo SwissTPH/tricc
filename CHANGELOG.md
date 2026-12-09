@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `number('')` is NaN; the value now stays empty. Boolean calculates are still cast.
 
 ### Fixed
+- A number used as a boolean is an import warning, `W_BOOLEAN_TEST_ON_NUMBER`: `is [not] true / false`
+  on an integer / decimal question or a calculate computing a number, or a relevance or diagnosis
+  condition computing 1 / 0. Make it a boolean.
 - FHIR / CQL: `is true` / `is false` on an integer or decimal item reads `>= 1` / `= 0`, as XLSForm;
   FHIRPath compared the number with a boolean and never matched (`fix/20261209-fhir-is-true-on-number.md`).
 - FHIR: an item with a `required` expression also has `required: false`; with the expression alone

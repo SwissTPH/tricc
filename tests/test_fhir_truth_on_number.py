@@ -1,4 +1,8 @@
-"""FHIR: ``is true`` / ``is false`` on an integer item read as XLSForm reads them (>= 1, = 0).
+"""A number used as a boolean: a warning at import, and the exports read it as XLSForm does.
+
+``is true`` / ``is false`` on an integer item read as XLSForm reads them (>= 1, = 0), and
+``W_BOOLEAN_TEST_ON_NUMBER`` names it so the author makes it a boolean (the same for a diagnosis
+condition computing 1 / 0).
 
 fix/20261209-fhir-is-true-on-number.md: Global ALMANACH's "No skin problem" is
 ``if not("CHE.B14S1.DE02" is true) then 1 else 0`` and the skin questions are shown when it
@@ -20,14 +24,25 @@ from tricc_oo.runner import run_project_build
 PROJECT = os.path.join(os.path.dirname(__file__), "data", "projects", "truth_on_number")
 
 
+WARNINGS = []
+
+
+class _Collect(logging.Handler):
+    def emit(self, record):
+        if "W_BOOLEAN_TEST_ON_NUMBER" in record.getMessage():
+            WARNINGS.append(record.getMessage())
+
+
 @pytest.fixture(scope="module")
 def items(tmp_path_factory):
     out = tmp_path_factory.mktemp("truth_on_number")
-    logging.disable(logging.WARNING)
+    handler = _Collect(level=logging.WARNING)
+    logger = logging.getLogger("default")
+    logger.addHandler(handler)
     try:
         assert run_project_build(PROJECT, str(out), cli_output_strategy="FHIRStrategy") == 0
     finally:
-        logging.disable(logging.NOTSET)
+        logger.removeHandler(handler)
     found = {}
 
     def walk(nodes):
@@ -58,3 +73,10 @@ def test_is_false_on_a_number_is_zero(items):
 def test_is_true_on_a_number_is_one_or_more(items):
     expression = _enable_when(items["skin_ok"])
     assert ".where($this >= 1).exists()" in expression, expression
+
+
+def test_a_number_used_as_a_boolean_is_a_warning(items):
+    found = sorted(set(WARNINGS))
+    assert any("'isfalse' tests 'no_skin_problem'" in w and "make it a boolean" in w for w in found), found
+    assert any("'istrue' tests 'no_skin_problem'" in w for w in found), found
+    assert any("'skin_diag'" in w and "computes a number" in w for w in found), found

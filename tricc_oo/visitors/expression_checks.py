@@ -5,6 +5,10 @@
   CQL library, nor a decision-table alias. It is still passed through as written (``native``).
 * ``E_CQL_MIXED_BRANCH_TYPES`` (fix/20261209-mixed-branch-types.md): an ``if`` / ``ifs`` /
   ``case`` whose result branches have different types (``null`` and untyped calls do not count).
+* ``W_BOOLEAN_TEST_ON_NUMBER`` (fix/20261209-fhir-is-true-on-number.md): ``is [not] true / false``
+  on a number (an integer or decimal question, a calculate computing a number), or a relevance or
+  diagnosis condition that computes a number (``if … then 1 else 0``). The exports still read the
+  number as a boolean (``>= 1`` / ``= 0``, ``number_truth``); the content should be a boolean.
 * The output capability check (feature/20261125-output-capabilities.md) walks the same nodes
   (:mod:`tricc_oo.converters.capabilities`).
 """
@@ -17,8 +21,10 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from tricc_oo.converters.decision_table import EXPRESSION_ATTRIBUTES, iter_activity_nodes
 from tricc_oo.converters.lang import error_code, load_lang_json
 from tricc_oo.models.base import (
+    TriccNodeType,
     TriccOperation,
     TriccOperator,
+    TriccReference,
     TriccStatic,
     branch_datatype,
     branch_values,
@@ -222,4 +228,82 @@ def check_branch_types(project: Any) -> List[str]:
         logger.error(f"{E_CQL_MIXED_BRANCH_TYPES}: {message}")
     if findings:
         raise ExpressionTypeError(E_CQL_MIXED_BRANCH_TYPES, "; ".join(findings))
+    return findings
+
+
+W_BOOLEAN_TEST_ON_NUMBER = "W_BOOLEAN_TEST_ON_NUMBER"
+
+_TRUTH_TESTS = (TriccOperator.ISTRUE, TriccOperator.ISNOTTRUE, TriccOperator.ISFALSE, TriccOperator.ISNOTFALSE)
+_NUMBER_QUESTIONS = (TriccNodeType.integer, TriccNodeType.decimal)
+_CONDITION_NODES = (TriccNodeType.diagnosis, TriccNodeType.proposed_diagnosis)
+
+
+def _computes_number(node: Any, call_type: Any) -> bool:
+    """True for an integer / decimal question or a calculate whose expression is a number."""
+    tricc_type = getattr(node, "tricc_type", None)
+    if tricc_type in _NUMBER_QUESTIONS:
+        return True
+    if tricc_type not in (TriccNodeType.calculate, TriccNodeType.count, TriccNodeType.add):
+        return False
+    expr = getattr(node, "expression_reference", None) or getattr(node, "expression", None)
+    return isinstance(expr, TriccOperation) and value_type(expression_datatype(expr, call_type)) == "number"
+
+
+def check_boolean_tests(project: Any) -> List[str]:
+    """Warn about a number used as a boolean (``W_BOOLEAN_TEST_ON_NUMBER``).
+
+    * ``is [not] true / false`` on an integer or decimal question, or on a calculate computing a
+      number (``if … then 1 else 0``);
+    * a relevance, or a diagnosis condition, computing a number.
+
+    The exports still read the number as XLSForm does (true from 1, false at 0, each output's
+    ``number_truth``): the content should say true / false. Each finding is logged as a warning.
+
+    Args:
+        project: The loaded project (before the walk and the decision-table expansion).
+
+    Returns:
+        The messages (empty when there is nothing to report).
+    """
+
+    def call_type(op):
+        return call_datatype(project, op)
+
+    by_name: Dict[str, List[Any]] = {}
+    for node in project_nodes(project):
+        name = getattr(node, "name", None)
+        if name:
+            by_name.setdefault(name, []).append(node)
+
+    def operand_nodes(operand):
+        if isinstance(operand, TriccReference):
+            value = operand.value
+            return by_name.get(value, []) if isinstance(value, str) else [value]
+        return [operand] if getattr(operand, "tricc_type", None) is not None else []
+
+    findings: List[str] = []
+    for node, attribute, expr in iter_node_expressions(project):
+        if getattr(node, "tricc_type", None) == TriccNodeType.wait:
+            continue  # a wait reads its reference as "answered", the test is TRICC's own
+        for op in iter_operations(expr):
+            if op.operator not in _TRUTH_TESTS or not op.reference:
+                continue
+            for target in operand_nodes(op.reference[0]):
+                if _computes_number(target, call_type):
+                    findings.append(
+                        f"{node_label(node)}: '{op.operator.lower()}' tests {node_label(target)}, which is a number; "
+                        "make it a boolean (true / false)"
+                    )
+                    break
+        condition = attribute == "relevance" or (
+            getattr(node, "tricc_type", None) in _CONDITION_NODES and attribute in ("expression_reference", "reference")
+        )
+        if condition and value_type(expression_datatype(expr, call_type)) == "number":
+            findings.append(
+                f"{node_label(node)}: its {attribute.replace('_', ' ')} computes a number (1 / 0); "
+                "make it a boolean expression"
+            )
+    findings = list(dict.fromkeys(findings))
+    for message in findings:
+        logger.warning(f"{W_BOOLEAN_TEST_ON_NUMBER}: {message}")
     return findings

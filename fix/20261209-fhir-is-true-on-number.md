@@ -61,6 +61,14 @@ is abstract. XPath `>=1` / `=0` (XLSForm's `is true` / `is false` use it), CQL /
 `>= 1` / `= 0`, DHIS2 `>= 1` / `== 0`, OpenMRS and HTML `>= 1` / `=== 0`. DHIS2, OpenMRS and HTML
 do not yet detect a numeric operand in their `is true` / `is false`; the method is there for it.
 
+A number used as a boolean is a content issue (user, 2026-12-09): the import warns,
+`W_BOOLEAN_TEST_ON_NUMBER` (`expression_checks.check_boolean_tests`, before the walk, for every
+output), naming the node: `is [not] true / false` on an integer / decimal question or a calculate
+computing a number, and a relevance or diagnosis condition computing a number (`if … then 1 else
+0`). A `wait` is skipped (TRICC reads its reference as "answered"). The exports keep reading the
+number as above so a form still works while the content is fixed. Global ALMANACH: 10 warnings
+before its content change, none after.
+
 ### Code checklist
 
 - [x] `tricc_oo/strategies/output/base_output_strategy.py`: abstract `number_truth`.
@@ -68,12 +76,14 @@ do not yet detect a numeric operand in their `is true` / `is false`; the method 
       `_fhirpath_truth` (with `number_truth`); the eight writers use them.
 - [x] XLSForm, DHIS2, OpenMRS, HTML implement `number_truth`; XLSForm's `is true` / `is false`
       use it.
+- [x] `tricc_oo/visitors/expression_checks.py`: `check_boolean_tests`, `W_BOOLEAN_TEST_ON_NUMBER`;
+      called first in `link_project`.
 
 ### Tests
 
 - [x] `tests/test_fhir_truth_on_number.py` on `tests/data/projects/truth_on_number`: the
-      calculate is an integer item, `is false` is `$this = 0`, `is true` is `$this >= 1`. Fails
-      before the fix.
+      calculate is an integer item, `is false` is `$this = 0`, `is true` is `$this >= 1`, and the
+      import warns for both tests and for a diagnosis computing 1 / 0. Fails before the fix.
 
 ### Acceptance criteria
 

@@ -14,10 +14,12 @@ nodes:
   - {id: s_none, type: calculate, name: no_skin_problem, label: No skin problem, calculate: "if \"skin_problem\" = 'yes' then 0 else 1"}
   - {id: s_rash, type: integer, name: rash, label: Rash spots, relevance: '"no_skin_problem" is false'}
   - {id: s_ok, type: note, name: skin_ok, label: Skin is fine, relevance: '"no_skin_problem" is true'}
+  - {id: s_diag, type: proposed_diagnosis, name: skin_diag, label: Skin diagnosis, reference: "if \"skin_problem\" = 'yes' then 1 else 0"}
   - {id: s_end, type: activity_end}
 edges:
   - {id: s_e1, source: s_start, target: s_problem}
   - {id: s_e2, source: s_problem, target: s_none}
   - {id: s_e3, source: s_none, target: s_rash}
   - {id: s_e4, source: s_rash, target: s_ok}
-  - {id: s_e5, source: s_ok, target: s_end}
+  - {id: s_e5, source: s_ok, target: s_diag}
+  - {id: s_e6, source: s_diag, target: s_end}
