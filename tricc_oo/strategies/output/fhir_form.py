@@ -5461,11 +5461,10 @@ class FHIRStrategy(BaseOutPutStrategy):
     def tricc_operation_fhirpath_get_inherited_value(self, ref_expressions, original_references=None):
         """Multi-version value merge, FHIRPath flavour.
 
-        Only versions captured in the *current* Questionnaire are reachable from
-        ``%resource``; those are unioned newest-first. When no version is in this
-        process the value has to come from the encounter, which is what the CQL
-        ``initialExpression`` dedup does — so this raises and lets the caller fall
-        back to it. See fix/20260820-opensrp-inherited-value.md.
+        The versions captured in the *current* Questionnaire, and those of an earlier form read
+        through their carry item (``%session``), are unioned newest-first. When no version is
+        reachable this raises and lets the caller fall back to the CQL ``initialExpression``
+        dedup. See fix/20260820-opensrp-inherited-value.md, feature/20261209-fhir-session-values.md.
         """
         originals = list(original_references or [])
         if originals and len(originals) == len(ref_expressions):
@@ -5485,6 +5484,11 @@ class FHIRStrategy(BaseOutPutStrategy):
                 # Nested operation / literal: no item of its own to look up.
                 kept.append((expr, original_ref, None))
             elif q is not None and self._find_item_by_link_id(items, link_id) is not None:
+                kept.append((expr, original_ref, link_id))
+            elif f"linkId='enc_{link_id}')" in str(expr):
+                # a version of an earlier form, read from the visit's responses by its carry
+                # item (feature/20261209-fhir-session-values.md): without it the whole
+                # relevance was dropped and the item always shown
                 kept.append((expr, original_ref, link_id))
             else:
                 dropped.append(link_id)

@@ -78,6 +78,12 @@ it broke what FHIRPath does not translate (`DiagnosisList` gave a bare `.answer`
 android-fhir in Treatment). `_prune_unused_hidden_calculates` keeps an item a later form reads from
 its form (`_session_reads`).
 
+**Inherited values** (`GET_INHERITED_VALUE`, a concept with several versions): a version of an
+earlier form is read through its carry item like any other value, and unioned newest-first with
+the versions of the form. Before, a value whose versions were all in earlier forms could not be
+written in FHIRPath and the whole relevance was dropped, the item always shown (98 Global ALMANACH
+Treatment items: a chickenpox child got the diarrhoea and malnutrition advice).
+
 **Ends**:
 
 - `TriccNodeType.end` is a hidden boolean item (`NODE_TYPE_TO_FHIR`, `CALCULATE_NODE_TYPES`); its
