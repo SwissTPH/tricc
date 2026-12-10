@@ -23,6 +23,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `number('')` is NaN; the value now stays empty. Boolean calculates are still cast.
 
 ### Fixed
+- A number used as a boolean is an import warning, `W_BOOLEAN_TEST_ON_NUMBER`: `is [not] true / false`
+  on an integer / decimal question or a calculate computing a number, or a relevance or diagnosis
+  condition computing 1 / 0. Make it a boolean.
+- FHIR / CQL: `is true` / `is false` on an integer or decimal item reads `>= 1` / `= 0`, as XLSForm;
+  FHIRPath compared the number with a boolean and never matched (`fix/20261209-fhir-is-true-on-number.md`).
+- FHIR: an item with a `required` expression also has `required: false`; with the expression alone
+  HAPI's `getRequired()` threw and the openSRP form crashed (`fix/20261209-fhir-required-expression-value.md`).
+- FHIR: a decision table larger than `decision_table_max_inline_rows` (every WHO growth chart) is
+  read from a `Parameters` contained in the Questionnaire; written inline, a zscore was up to 2 MB of
+  FHIRPath and the form never opened (`fix/20261209-fhir-decision-table-contained-lookup.md`).
+  The lookup syntax is part of the output strategy contract (`BaseOutPutStrategy.table_call_expression`,
+  `table_item_column`, `table_empty_test`, `table_not_empty_test`, abstract); `serializers/dmn_instance`
+  has no output syntax, and a strategy writing tables inline declares `InlineDecisionTables`.
+- FHIR / CQL: an `or` inside an `and` keeps its brackets (`a and (b or c)` was written
+  `a and b or c`) (`fix/20261209-fhir-and-or-brackets.md`). The operators binding looser than `and`
+  (`logic_or_operators`) and the number-as-boolean comparison (`number_truth`) are abstract in
+  `BaseOutPutStrategy`, written by each strategy; HTML's `&&` now brackets an `||` operand.
+- FHIR: a calculate computed only from populated data (the patient's age, populates, calculates on
+  them) is not recorded; a later form computes it again instead of reading it back
+  (`fix/20261209-fhir-populate-derived-not-recorded.md`).
+- FHIR: a calculate `AgeInDays()` / `AgeInMonths()` / `AgeInYears()` without an argument reads the
+  patient's age (`Helper.AgeInDays`…); it failed and the item read an earlier Observation instead
+  (`fix/20261209-fhir-patient-age-calculate.md`).
+- OpenSRP Questionnaires link their extraction StructureMap and CQL Library once: the OpenSRP
+  wiring appended a second copy, which the app reads as no StructureMap, so nothing was extracted
+  (`fix/20261209-opensrp-duplicate-questionnaire-extensions.md`).
 - A `string` / `choice` block parameter written inside quotes in an expression field
   (`'{{after_test}}' = 'child_after_test'`) is reported at import, `E_PARAM_PLACEHOLDER`, naming
   the node, the field and the parameter (#179). The value is already a quoted literal, so it gave

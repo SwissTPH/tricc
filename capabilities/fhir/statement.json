@@ -70,7 +70,7 @@
   "retrieval_contexts": ["patient", "facility", "practitioner", "location", "encounter", "history", "custom"],
   "populate_contexts": ["patient", "facility", "practitioner", "location", "encounter", "history"],
   "data_types": ["note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date", "quantity"],
-  "features": [],
+  "features": ["decision_table_calls"],
   "limits": {
     "inline_decision_table_rows": 50
   }

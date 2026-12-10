@@ -1,0 +1,15 @@
+id: history
+name: seg_history
+title: History
+process: history-and-physical
+nodes:
+  - {id: h_start, type: start}
+  - {id: h_feeds, type: integer, name: feeds, label: Breast feeds a day, relevance: '"yi" is true'}
+  - {id: h_months, type: integer, name: months_cough, label: Months of cough, relevance: '"age_in_months" >= 2'}
+  - {id: h_low, type: integer, name: kmc_hours, label: Hours of skin to skin care, relevance: '"low_weight" is true'}
+  - {id: h_end, type: activity_end}
+edges:
+  - {id: h_e1, source: h_start, target: h_feeds}
+  - {id: h_e2, source: h_feeds, target: h_months}
+  - {id: h_e3, source: h_months, target: h_low}
+  - {id: h_e4, source: h_low, target: h_end}

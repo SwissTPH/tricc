@@ -13,7 +13,7 @@ from tricc_oo.visitors.tricc import (
 )
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
 import datetime
-from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
+from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, InlineDecisionTables
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.models.base import (
     not_clean, TriccOperation,
@@ -44,7 +44,7 @@ YESNO_FALSE_NAMES = {"false", "no", "0", "n"}
 
 
 @register_output_strategy("DHIS2Strategy")
-class DHIS2Strategy(BaseOutPutStrategy):
+class DHIS2Strategy(InlineDecisionTables, BaseOutPutStrategy):
     processes = ["main"]
     # program rule expressions have no null literal: null is written false
     null_values = False
@@ -1008,6 +1008,14 @@ class DHIS2Strategy(BaseOutPutStrategy):
     def tricc_operation_not_equal(self, ref_expressions, original_references=None):
         left, right = self.boolean_answer_operands(ref_expressions, original_references)
         return f"{left} != {right}"
+
+    # DHIS2 program rule expressions: ``&&`` binds tighter than ``||``
+    def logic_or_operators(self):
+        return ("||",)
+
+    # a number is true from 1 (TRICC reads 1 / 0 as true / false)
+    def number_truth(self, value: bool) -> str:
+        return ">= 1" if value else "== 0"
 
     def tricc_operation_and(self, ref_expressions, original_references=None):
         if len(ref_expressions) == 1:

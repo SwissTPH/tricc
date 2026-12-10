@@ -379,6 +379,10 @@ class FHIRStrategy(BaseOutPutStrategy):
     # calculate functions are kept as FUNCTION_CALL: FHIRPath writes the body inline, CQL calls
     # a ``define function`` written once in the Helper library (feature/20261125-calculate-functions.md)
     function_calls = True
+    # decision table calls are kept as DMN_CALL: CQL writes the table inline, FHIRPath reads a
+    # large table from a Parameters contained in the Questionnaire
+    # (fix/20261209-fhir-decision-table-contained-lookup.md)
+    decision_table_calls = True
     project = None
     output_path = None
 
@@ -417,6 +421,12 @@ class FHIRStrategy(BaseOutPutStrategy):
         self._populate_reads: Dict[str, set] = {}
         # linkIds another Questionnaire carries (fix/20261208-fhir-cross-questionnaire-reads.md)
         self._carried_link_ids: set = set()
+        # decision tables read from a contained Parameters, by id: (table, policy)
+        # (fix/20261209-fhir-decision-table-contained-lookup.md)
+        self._contained_tables: Dict[str, tuple] = {}
+        # calculate node id -> computed only from populated data
+        # (fix/20261209-fhir-populate-derived-not-recorded.md)
+        self._populate_derived: Dict[str, bool] = {}
         # generated Helper defines replacing Helper function calls in item defines, by name
         # (feature/20261125-requires-and-implied-retrievals.md §4)
         self._helper_defines: Dict[str, str] = {}
@@ -487,6 +497,9 @@ class FHIRStrategy(BaseOutPutStrategy):
             return self.get_tricc_operation_operand(operation)
         if operation.operator == TriccOperator.FUNCTION_CALL:
             return self.function_call_cql(operation)
+        if operation.operator == TriccOperator.DMN_CALL:
+            # computed once at $populate: the inline expansion
+            return self.convert_expression_to_cql(operation.reference[0])
         for r in operation.reference:
             if isinstance(r, list):
                 r_expr = [
@@ -579,6 +592,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         self._assemble_cql_libraries()
         self._attach_target_structuremap_extensions()
         self._attach_cqf_library_extensions()
+        self._attach_decision_table_resources()
         self.export(self.project.start_pages, version=version)
         logger.info("FHIRStrategy: validating")
         self.validate()
@@ -956,6 +970,11 @@ class FHIRStrategy(BaseOutPutStrategy):
             return
         finally:
             self._leave_serialisation_context()
+        # The primitive keeps a value next to its expression: HAPI's getRequired() throws on a
+        # required with an extension and no value, which crashed the openSRP form as it drew the
+        # item. A renderer that evaluates the expression ignores the value; android-fhir does not
+        # evaluate it (fix/20261209-fhir-required-expression-value.md).
+        item["required"] = False
         item["_required"] = build_required_expression(fhirpath_expr)
 
     def _display_text_and_operation(self, value) -> Tuple[Optional[str], Optional[object]]:
@@ -2262,7 +2281,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             try:
                 cql_expr = self.convert_expression_to_cql(expression)
             except Exception as e:
-                logger.debug(f"Could not convert calculate expression for {link_id}: {e}")
+                logger.warning(f"Could not convert calculate expression for {link_id}: {e!r}")
                 return True
 
             if item is not None:
@@ -2521,6 +2540,10 @@ class FHIRStrategy(BaseOutPutStrategy):
         except Exception:
             link_id = getattr(node, "name", None) or ""
 
+        if self._is_populate_derived(node):
+            # recomputed where it is read, never recorded
+            # (fix/20261209-fhir-populate-derived-not-recorded.md)
+            return True
         rule = build_extraction_rule(
             node,
             codesystems=getattr(self.project, "code_systems", None),
@@ -3197,6 +3220,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         calc_name = self._calc_define_name(node)
         if calc_name:
             return calc_name
+        if self._is_populate_derived(node):
+            # not recorded: computed again from the same populated data
+            return f"({self.convert_expression_to_cql(self._value_expression(node))})"
         name = get_export_name(node)
         concept_type = resolve_concept_type(node, getattr(self.project, "code_systems", None))
         resource, _, _ = get_fhir_resource(concept_type, getattr(node, "tricc_type", None))
@@ -3439,6 +3465,85 @@ class FHIRStrategy(BaseOutPutStrategy):
             ]
         return library
 
+    def _fhirpath_table_argument(self, arg) -> str:
+        """A ``DMN_CALL`` argument as a FHIRPath value (empty when not answered)."""
+        expr = self.convert_expression_to_fhirpath(arg)
+        return expr if isinstance(arg, TriccOperation) else self._wrap_operand_if_needed(expr, arg)
+
+    def table_call_expression(self, operation) -> str:
+        """A kept decision table call (``DMN_CALL``) in FHIRPath: inline when the table is small,
+        else a lookup in the ``Parameters`` the Questionnaire contains
+        (fix/20261209-fhir-decision-table-contained-lookup.md). CQL writes the inline expansion.
+
+        Written inline, a growth chart is one ``iif`` per row and per lookup: 2 MB for a
+        weight-for-length zscore, which the SDK scans and evaluates before the form shows.
+        """
+        from tricc_oo.converters.decision_table import conversion_source, resolve_table
+        from tricc_oo.serializers.dmn_instance import valid_row_count
+
+        table_id, policy, output = (r.value for r in operation.reference[1:4])
+        table = resolve_table(table_id, getattr(self.project, "decision_tables", None) or {})
+        limit = getattr(self.project, "decision_table_max_inline_rows", 10)
+        if table is None or policy == "rule_order" or valid_row_count(table) <= limit:
+            return self.convert_expression_to_fhirpath(operation.reference[0])
+        arguments = []
+        for column, arg in zip(table.inputs, operation.reference[4:]):
+            raw = self._fhirpath_table_argument(arg)
+            source = conversion_source(arg)
+            if source is not arg:  # a unit conversion: empty when its question is
+                raw = f"iif(({self._fhirpath_table_argument(source)}).empty(), {{}}, {raw})"
+            number = f"({raw}).toDecimal()"
+            if column.type == "integer":
+                number = f"{number}.floor()"
+
+            def boolean_test(value, arg=arg):
+                return self.convert_expression_to_fhirpath(
+                    TriccOperation(TriccOperator.EQUAL, [arg, TriccStatic(value=value)])
+                )
+
+            arguments.append((raw, number, boolean_test))
+        self._contained_tables[table.id] = (table, policy)
+        return self.table_lookup_expression(table, policy, output, arguments)
+
+    def table_lookup_expression(self, table, policy, output, arguments) -> str:
+        """The FHIRPath reading the table from the Questionnaire's contained ``Parameters``
+        (``first`` / ``unique``: the first row that matches).
+
+        Args:
+            arguments: Per input ``(raw, number, boolean_test)`` as FHIRPath.
+        """
+        from tricc_oo.converters.fhir.decision_table_resource import contained_id
+        from tricc_oo.serializers.dmn_instance import output_column, table_tests
+
+        tests = table_tests(table, policy, arguments, self)
+        rows = f"%questionnaire.contained.where(id='{contained_id(table.id)}').parameter"
+        where = f".where({' and '.join(tests)})" if tests else ""
+        return f"{rows}{where}.first().{self.table_item_column(output_column(table, output))}"
+
+    # a row of the contained Parameters: column ``c`` is its part named ``c``
+    def table_item_column(self, name: str) -> str:
+        return f"part.where(name='{name}').value"
+
+    def table_empty_test(self, raw: str) -> str:
+        return f"({raw}).empty()"
+
+    def table_not_empty_test(self, raw: str) -> str:
+        return f"({raw}).exists()"
+
+    def _attach_decision_table_resources(self) -> None:
+        """Contain each looked-up table in the Questionnaires whose expressions read it."""
+        from tricc_oo.converters.fhir.decision_table_resource import contained_id, contained_parameters
+
+        for q in (self.questionnaires or {}).values():
+            text = json.dumps(q.get("item") or [])
+            for table, policy in self._contained_tables.values():
+                resource_id = contained_id(table.id)
+                if f"contained.where(id='{resource_id}')" not in text:
+                    continue
+                contained = q.setdefault("contained", [])
+                if not any(c.get("id") == resource_id for c in contained):
+                    contained.append(contained_parameters(table, policy))
+
     def convert_expression_to_fhirpath(self, expression):
         # For FHIRPath, similar to CQL but in FHIR context
         # For questionnaire, references to other questions
@@ -3488,6 +3593,8 @@ class FHIRStrategy(BaseOutPutStrategy):
             return inline_function_call(
                 operation, self.get_tricc_operation_expression_fhirpath, type(self).__name__
             )
+        if operation.operator == TriccOperator.DMN_CALL:
+            return self.table_call_expression(operation)
         for r in operation.reference:
             if isinstance(r, list):
                 r_expr = [
@@ -3565,7 +3672,7 @@ class FHIRStrategy(BaseOutPutStrategy):
 
     # FHIRPath operations, same as CQL for now
     def tricc_operation_fhirpath_and(self, ref_expressions, original_references=None):
-        return " and ".join(ref_expressions)
+        return " and ".join(self.bracket_or_operands(ref_expressions))
 
     def tricc_operation_fhirpath_or(self, ref_expressions, original_references=None):
         return " or ".join(ref_expressions)
@@ -3609,7 +3716,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         return f"{operands[0]} {operator} {operands[1]}"
 
     def tricc_operation_and(self, ref_expressions, original_references=None):
-        return " and ".join(ref_expressions)
+        return " and ".join(self.bracket_or_operands(ref_expressions))
 
     def tricc_operation_or(self, ref_expressions, original_references=None):
         return " or ".join(ref_expressions)
@@ -3746,6 +3853,59 @@ class FHIRStrategy(BaseOutPutStrategy):
             return self._fhirpath_answer(link_id)
         return f"%resource.item.where(linkId='{carry}').answer"
 
+    @staticmethod
+    def _value_expression(node):
+        """The expression a calculate node's value comes from."""
+        return (
+            getattr(node, "expression_reference", None)
+            or getattr(node, "reference", None)
+            or getattr(node, "expression", None)
+        )
+
+    def _is_populate_derived(self, node, _seen: Optional[set] = None) -> bool:
+        """True for a calculate computed only from populated data: the patient (``AgeInDays()``),
+        populate nodes, retrievals, or other such calculates — no answer of the forms.
+
+        Its value is generated, not collected: it is not recorded as an Observation, and a
+        later form computes it again from the same data instead of reading it back
+        (fix/20261209-fhir-populate-derived-not-recorded.md). Only plain calculates: a
+        diagnosis or a Create task trigger is still recorded.
+        """
+        if getattr(node, "tricc_type", None) != TriccNodeType.calculate or isinstance(
+            node, (TriccNodePopulate, TriccNodeCreateTask)
+        ):
+            return False
+        node_id = getattr(node, "id", None)
+        if node_id in self._populate_derived:
+            return self._populate_derived[node_id]
+        seen = _seen if _seen is not None else set()
+        if node_id in seen:
+            return False
+        seen.add(node_id)
+        expression = self._value_expression(node)
+        if expression is None:
+            return False
+        references = self._collect_calculate_references(expression)
+        derived = True
+        for ref in references:
+            value = ref.value if isinstance(ref, TriccReference) else ref
+            if isinstance(value, str):
+                derived = value.startswith("#")  # a retrieval
+            elif isinstance(value, TriccNodePopulate):
+                derived = True
+            elif value is not None and issubclass(value.__class__, TriccNodeBaseModel):
+                derived = self._is_populate_derived(value, seen)
+            else:
+                derived = False
+            if not derived:
+                break
+        if derived and not references:
+            # no reference: generated only when it reads stored data (a constant is left alone)
+            derived = isinstance(expression, TriccOperation) and expression.get_stored_data()
+        if _seen is None:
+            self._populate_derived[node_id] = derived
+        return derived
+
     def _encounter_carry_item(self, node, link_id: str) -> Optional[str]:
         """linkId of the hidden item carrying ``node``'s value from another Questionnaire.
 
@@ -3782,7 +3942,14 @@ class FHIRStrategy(BaseOutPutStrategy):
         concept_type = resolve_concept_type(node, getattr(self.project, "code_systems", None))
         resource, _, _ = get_fhir_resource(concept_type, getattr(node, "tricc_type", None))
         source_type = None
-        if isinstance(node, TriccNodePopulate):
+        derived = self._is_populate_derived(node)
+        if derived:
+            # computed from populated data, not recorded: compute it again here
+            # (fix/20261209-fhir-populate-derived-not-recorded.md)
+            expression = self._value_expression(node)
+            cql = self.convert_expression_to_cql(expression)
+            source_type = self._cql_expression_type(expression)
+        elif isinstance(node, TriccNodePopulate):
             # the source form received it (not recorded): read it the same way here
             multiple = self._populate_is_multiple(node)
             cql = resolve_populate_reference(node, qualified=False, multiple=multiple)
@@ -3799,8 +3966,9 @@ class FHIRStrategy(BaseOutPutStrategy):
             cql = get_observation_cql_accessor(code, get_repeat(node))
         self._attach_cql_initial_expression(segment, item, f"Calc_{carry_id}", cql, source_type=source_type)
         q.setdefault("item", []).append(item)
-        self._carried_link_ids.add(link_id)
-        if not isinstance(node, TriccNodePopulate):  # a populate reports its own read
+        if not derived:
+            self._carried_link_ids.add(link_id)
+        if not derived and not isinstance(node, TriccNodePopulate):  # a populate reports its own read
             self._populate_reads.setdefault(code, set()).add(carry_id)
         return carry_id
 
@@ -3892,13 +4060,13 @@ class FHIRStrategy(BaseOutPutStrategy):
 
         Parenthesis, and ``get_inherited_value`` with a single operand: a calculate's
         ``coalesce(get_inherited_value(<rule>), get_inherited_value(<itself>))`` has the
-        type of ``<rule>``.
+        type of ``<rule>``. A kept table call (``DMN_CALL``) has its inline expansion's type.
         """
         while (
             isinstance(expr, TriccOperation)
             and expr.reference
             and (
-                expr.operator == TriccOperator.PARENTHESIS
+                expr.operator in (TriccOperator.PARENTHESIS, TriccOperator.DMN_CALL)
                 or (expr.operator == TriccOperator.GET_INHERITED_VALUE and len(expr.reference) == 1)
             )
         ):
@@ -3987,8 +4155,11 @@ class FHIRStrategy(BaseOutPutStrategy):
     def _apply_calculate_item_type(self, item: Optional[dict], expression) -> None:
         """Coerce a default ``string`` calculate item to boolean / integer / decimal.
 
-        A decision table list (``DMNList``) gives several answers: the item repeats.
+        A decision table list (``DMNList``) gives several answers: the item repeats. A kept table
+        call (``DMN_CALL``) has the type of its inline expansion.
         """
+        if isinstance(expression, TriccOperation) and expression.operator == TriccOperator.DMN_CALL:
+            expression = expression.reference[0]
         if item and isinstance(expression, TriccOperation) and expression.operator == TriccOperator.LIST_IF:
             item["repeats"] = True
         if not item or item.get("type") != "string":
@@ -4298,17 +4469,44 @@ class FHIRStrategy(BaseOutPutStrategy):
             return f"ToBoolean({expr})"
         return expr
 
+    # CQL and FHIRPath: ``and`` binds tighter than ``or`` / ``xor`` / ``implies``
+    def logic_or_operators(self):
+        return (" or ", " xor ", " implies ")
+
+    # a number never equals true / false in CQL or FHIRPath: read it as XLSForm does
+    # (fix/20261209-fhir-is-true-on-number.md)
+    def number_truth(self, value: bool) -> str:
+        return ">= 1" if value else "= 0"
+
+    def _is_number_operand(self, original_references) -> bool:
+        """True when the operand of ``is [not] true/false`` is an integer or decimal item."""
+        operand = (original_references or [None])[0]
+        if isinstance(operand, TriccReference):
+            operand = operand.value
+        return (
+            isinstance(operand, TriccNodeBaseModel)
+            and not _read_populate(operand)
+            and self._cql_reference_item_type(operand) in ("integer", "decimal")
+        )
+
+    def _cql_truth(self, ref_expressions, original_references, value: str, negated: bool) -> str:
+        if self._is_number_operand(original_references):
+            test = f"({ref_expressions[0]} {self.number_truth(value == 'true')})"
+            return f"({test} is {'not ' if negated else ''}true)"
+        operand = self._cql_boolean_operand(ref_expressions, original_references)
+        return f"({operand} is {'not ' if negated else ''}{value})"
+
     def tricc_operation_istrue(self, ref_expressions, original_references=None):
-        return f"({self._cql_boolean_operand(ref_expressions, original_references)} is true)"
+        return self._cql_truth(ref_expressions, original_references, "true", False)
 
     def tricc_operation_isnottrue(self, ref_expressions, original_references=None):
-        return f"({self._cql_boolean_operand(ref_expressions, original_references)} is not true)"
+        return self._cql_truth(ref_expressions, original_references, "true", True)
 
     def tricc_operation_isfalse(self, ref_expressions, original_references=None):
-        return f"({self._cql_boolean_operand(ref_expressions, original_references)} is false)"
+        return self._cql_truth(ref_expressions, original_references, "false", False)
 
     def tricc_operation_isnotfalse(self, ref_expressions, original_references=None):
-        return f"({self._cql_boolean_operand(ref_expressions, original_references)} is not false)"
+        return self._cql_truth(ref_expressions, original_references, "false", True)
 
     def tricc_operation_isnull(self, ref_expressions, original_references=None):
         return f"({ref_expressions[0]} is null)"
@@ -4444,14 +4642,16 @@ class FHIRStrategy(BaseOutPutStrategy):
     def tricc_operation_content_version(self, ref_expressions, original_references=None):
         return "Helper.GetContentVersion()"
 
+    # No argument: the patient's age, the Helper define of the same name
+    # (fix/20261209-fhir-patient-age-calculate.md).
     def tricc_operation_age_day(self, ref_expressions, original_references=None):
-        return f"AgeInDays({ref_expressions[0]})"
+        return f"AgeInDays({ref_expressions[0]})" if ref_expressions else "Helper.AgeInDays"
 
     def tricc_operation_age_month(self, ref_expressions, original_references=None):
-        return f"AgeInMonths({ref_expressions[0]})"
+        return f"AgeInMonths({ref_expressions[0]})" if ref_expressions else "Helper.AgeInMonths"
 
     def tricc_operation_age_year(self, ref_expressions, original_references=None):
-        return f"AgeInYears({ref_expressions[0]})"
+        return f"AgeInYears({ref_expressions[0]})" if ref_expressions else "Helper.AgeInYears"
 
     def tricc_operation_format_date(self, ref_expressions, original_references=None):
         # ref[0] = date, ref[1] = XLSForm format string (optional). CQL has no
@@ -4703,21 +4903,26 @@ class FHIRStrategy(BaseOutPutStrategy):
     # and one empty operand blanks a whole `and` (a calculatedExpression then sets no
     # value). These follow CQL instead: `is true` / `is false` are false for null,
     # `is not true` / `is not false` are true for null.
-    def tricc_operation_fhirpath_istrue(self, ref_expressions, original_references=None):
-        r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where($this = true).exists())"
+    def _fhirpath_truth(self, ref_expressions, original_references, value: str, negated: bool) -> str:
+        test = (
+            f"$this {self.number_truth(value == 'true')}"
+            if self._is_number_operand(original_references)
+            else f"$this = {value}"
+        )
+        r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where({test}).{'empty' if negated else 'exists'}())"
         return self._wrap_operand_if_needed(r_expr, original_references)
+
+    def tricc_operation_fhirpath_istrue(self, ref_expressions, original_references=None):
+        return self._fhirpath_truth(ref_expressions, original_references, "true", False)
 
     def tricc_operation_fhirpath_isnottrue(self, ref_expressions, original_references=None):
-        r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where($this = true).empty())"
-        return self._wrap_operand_if_needed(r_expr, original_references)
+        return self._fhirpath_truth(ref_expressions, original_references, "true", True)
 
     def tricc_operation_fhirpath_isfalse(self, ref_expressions, original_references=None):
-        r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where($this = false).exists())"
-        return self._wrap_operand_if_needed(r_expr, original_references)
+        return self._fhirpath_truth(ref_expressions, original_references, "false", False)
 
     def tricc_operation_fhirpath_isnotfalse(self, ref_expressions, original_references=None):
-        r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where($this = false).empty())"
-        return self._wrap_operand_if_needed(r_expr, original_references)
+        return self._fhirpath_truth(ref_expressions, original_references, "false", True)
 
     def tricc_operation_fhirpath_isnull(self, ref_expressions, original_references=None):
         # FHIRPath has no "is null"; test the answer collection directly —
@@ -5006,7 +5211,10 @@ class FHIRStrategy(BaseOutPutStrategy):
 
     def tricc_operation_fhirpath_power(self, ref_expressions, original_references=None):
         base, exponent = self._fhirpath_numeric_parts(ref_expressions, original_references)[:2]
-        return f"({base}).power({exponent})"
+        # HAPI's power() throws on an empty operand (a zscore before the weight or height is
+        # entered), which crashes the form: empty in, empty out
+        # (fix/20261209-fhir-decision-table-contained-lookup.md)
+        return f"iif(({base}).empty() or ({exponent}).empty(), {{}}, ({base}).power({exponent}))"
 
     def tricc_operation_fhirpath_has_qualifier(self, ref_expressions, original_references=None):
         raise NotImplementedError("HAS_QUALIFIER is not supported by FHIRPath 2.0")

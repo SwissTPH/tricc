@@ -309,8 +309,9 @@ class BaseInputStrategy:
                 have different types (fix/20261209-mixed-branch-types.md), checked before the walk.
         """
         from tricc_oo.visitors.calls import CallState
-        from tricc_oo.visitors.expression_checks import check_branch_types
+        from tricc_oo.visitors.expression_checks import check_boolean_tests, check_branch_types
 
+        check_boolean_tests(project)  # warnings first: shown even when an error follows
         check_branch_types(project)
         project.call_state = CallState(project)
         app = self.execute_linked_process(project)

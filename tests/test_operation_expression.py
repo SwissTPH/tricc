@@ -240,8 +240,9 @@ CASES = [
         "and_or_mix",
         op(TriccOperator.AND, op(TriccOperator.OR, ref("a"), ref("b")), ref("c")),
         "(${a} or ${b}) and ${c}",
-        "Helper.GetObservationValue('a') or Helper.GetObservationValue('b') and Helper.GetObservationValue('c')",
-        "%resource.repeat(item).where(linkId='a').answer or %resource.repeat(item).where(linkId='b').answer and %resource.repeat(item).where(linkId='c').answer",
+        # `and` binds tighter than `or`: the or keeps its brackets (fix/20261209-fhir-and-or-brackets.md)
+        "(Helper.GetObservationValue('a') or Helper.GetObservationValue('b')) and Helper.GetObservationValue('c')",
+        "(%resource.repeat(item).where(linkId='a').answer or %resource.repeat(item).where(linkId='b').answer) and %resource.repeat(item).where(linkId='c').answer",
     ),
 ]
 

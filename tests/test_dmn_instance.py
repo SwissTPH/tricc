@@ -46,10 +46,15 @@ from tricc_oo.runner import run_project_build
 from tricc_oo.serializers.dmn_instance import (
     instance_items,
     list_name,
-    lookup_expression,
     valid_row_count,
 )
+from tricc_oo.strategies.output.xls_form import XLSFormStrategy
 from tricc_oo.serializers.dmn_js import build_dmn_js
+
+def _xls():
+    """The XLSForm strategy writing the lookup (its syntax methods need no state)."""
+    return XLSFormStrategy.__new__(XLSFormStrategy)
+
 
 # ---------------------------------------------------------------- an XPath runtime
 
@@ -108,7 +113,7 @@ def lookup(table, inputs, policy="first", output=None):
         raw = _literal(value, column)
         number = f"int({raw})" if column.type == "integer" else f"number({raw})"
         arguments.append((raw, number, lambda b, raw=raw: f"{raw}={1 if b else 0}"))
-    expression = lookup_expression(table, policy, output or table.outputs[0].name, arguments)
+    expression = _xls().table_lookup_expression(table, policy, output or table.outputs[0].name, arguments)
     _INSTANCES[list_name(table.id)] = _instance(table, policy)
     result = etree.XPath(expression)(etree.Element("data"))
     return _text(result) if isinstance(result, list) else result
@@ -180,7 +185,7 @@ def test_the_predicate_only_tests_what_the_column_uses():
         outputs=DIAZEPAM.outputs,
         rules=[["[3..6)", "-", "0.4"], ["[6..10)", "-", "0.75"]],
     )
-    expression = lookup_expression(only_weight, "first", "dose", arguments)
+    expression = _xls().table_lookup_expression(only_weight, "first", "dose", arguments)
     assert expression == (
         "instance('dmn_w')/root/item[(${w}!='' and number(${w})>=i0_lo and number(${w})<i0_hi)][1]/o0"
     )

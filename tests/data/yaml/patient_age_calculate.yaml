@@ -1,0 +1,56 @@
+# Calculates reading the patient's age with no argument, shown in a note.
+# See fix/20261209-fhir-patient-age-calculate.md.
+
+id: patient_age
+title: Patient age
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: patient_age
+    label: "Start"
+
+  - id: age_in_days
+    type: calculate
+    name: age_in_days
+    label: "Age in days"
+    calculate: "AgeInDays()"
+
+  - id: age_in_months
+    type: calculate
+    name: age_in_months
+    label: "Age in months"
+    calculate: "AgeInMonths()"
+
+  - id: age_in_years
+    type: calculate
+    name: age_in_years
+    label: "Age in years"
+    calculate: "AgeInYears()"
+
+  - id: note_age
+    type: note
+    name: note_age
+    label: "Age ${age_in_days} days, ${age_in_months} months, ${age_in_years} years"
+
+  - id: end
+    type: end
+    label: "End"
+
+edges:
+  - id: e1
+    source: start
+    target: age_in_days
+  - id: e2
+    source: age_in_days
+    target: age_in_months
+  - id: e3
+    source: age_in_months
+    target: age_in_years
+  - id: e4
+    source: age_in_years
+    target: note_age
+  - id: e5
+    source: note_age
+    target: end

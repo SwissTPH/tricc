@@ -13,7 +13,7 @@ from tricc_oo.visitors.tricc import (
 )
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
 import datetime
-from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
+from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, InlineDecisionTables
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.models.base import (
     not_clean, TriccOperation,
@@ -59,7 +59,7 @@ CONCEPT_COLUMNS = [
 
 
 @register_output_strategy("OpenMRSStrategy")
-class OpenMRSStrategy(BaseOutPutStrategy):
+class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
     processes = ["main"]
     project = None
     output_path = None
@@ -608,6 +608,14 @@ class OpenMRSStrategy(BaseOutPutStrategy):
             return f"{ref_expressions[0]} !== " + self.select_answer_literal(
                 select, original_references[1], ref_expressions[1])
         return f"{ref_expressions[0]} !== {ref_expressions[1]}"
+
+    # JavaScript: ``&&`` binds tighter than ``||``
+    def logic_or_operators(self):
+        return ("||",)
+
+    # a number is true from 1 (TRICC reads 1 / 0 as true / false)
+    def number_truth(self, value: bool) -> str:
+        return ">= 1" if value else "=== 0"
 
     def tricc_operation_and(self, ref_expressions, original_references=None):
         if len(ref_expressions) == 1:

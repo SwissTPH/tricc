@@ -1,4 +1,5 @@
 import abc
+from typing import List, Tuple
 import logging
 from tricc_oo.visitors.tricc import stashed_node_func
 import datetime
@@ -40,6 +41,53 @@ def bracket_arithmetic(ref_expressions, original_references=None):
             text = f"({text})"
         out.append(text)
     return out
+
+
+def _has_top_level_operator(text: str, operators) -> bool:
+    """True when ``text`` has one of ``operators`` outside brackets and quotes."""
+    depth, quote, i = 0, None, 0
+    lowered = text.lower()
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+        elif c in "'\"":
+            quote = c
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif depth == 0 and any(lowered.startswith(op, i) for op in operators):
+            return True
+        i += 1
+    return False
+
+
+class InlineDecisionTables:
+    """For a strategy that writes every decision table inline (``decision_table_calls`` false):
+    it never receives a ``DMN_CALL``, so the table contract of :class:`BaseOutPutStrategy` refuses.
+    Declare it explicitly; a new strategy otherwise has to implement the contract."""
+
+    def _no_table_calls(self):
+        raise NotImplementedError(
+            f"{type(self).__name__} writes decision tables inline (decision_table_calls is false)"
+        )
+
+    def table_call_expression(self, operation) -> str:
+        self._no_table_calls()
+
+    def table_item_column(self, name: str) -> str:
+        self._no_table_calls()
+
+    def table_empty_test(self, raw: str) -> str:
+        self._no_table_calls()
+
+    def table_not_empty_test(self, raw: str) -> str:
+        self._no_table_calls()
 
 
 class BaseOutPutStrategy(abc.ABC):
@@ -213,6 +261,44 @@ class BaseOutPutStrategy(abc.ABC):
     @abc.abstractmethod
     def validate(self):
         pass
+
+    # Decision table calls kept as DMN_CALL (``decision_table_calls``): every strategy says how it
+    # writes them. A large table is read as a list of items by one predicate whose tests are built
+    # by tricc_oo.serializers.dmn_instance with the three syntax methods below
+    # (feature/20261123-dmn-instance-lookup.md, fix/20261209-fhir-decision-table-contained-lookup.md).
+    @abc.abstractmethod
+    def table_call_expression(self, operation) -> str:
+        """A kept decision table call (``DMN_CALL``): its inline expansion, or a lookup."""
+
+    @abc.abstractmethod
+    def table_item_column(self, name: str) -> str:
+        """Read column ``name`` of the table item the lookup predicate is testing."""
+
+    @abc.abstractmethod
+    def table_empty_test(self, raw: str) -> str:
+        """True when the call argument ``raw`` has no value."""
+
+    @abc.abstractmethod
+    def table_not_empty_test(self, raw: str) -> str:
+        """True when the call argument ``raw`` has a value."""
+
+    # Logic every output language writes its own way (fix/20261209-fhir-and-or-brackets.md,
+    # fix/20261209-fhir-is-true-on-number.md).
+    @abc.abstractmethod
+    def logic_or_operators(self) -> Tuple[str, ...]:
+        """The operators of this language that bind looser than its ``and`` (``" or "``,
+        ``"||"``…), as written between operands; an ``and`` brackets an operand holding one."""
+
+    @abc.abstractmethod
+    def number_truth(self, value: bool) -> str:
+        """The comparison reading a number as a boolean, appended to the number: TRICC reads 1 /
+        0 as true / false (XLSForm), so true is ``>= 1`` and false ``= 0`` in most languages."""
+
+    def bracket_or_operands(self, ref_expressions) -> List[str]:
+        """The operands of an ``and``, one holding a top-level ``or`` of this language in
+        brackets: ``and`` binds tighter, so ``a and (b or c)`` was written ``a and b or c``."""
+        operators = tuple(op.lower() for op in self.logic_or_operators())
+        return [f"({e})" if _has_top_level_operator(str(e), operators) else str(e) for e in ref_expressions]
 
     def tricc_operation_equal(self, ref_expressions, original_references=None):
         # r[0] = r[1]

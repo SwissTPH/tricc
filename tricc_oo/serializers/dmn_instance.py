@@ -1,14 +1,17 @@
-"""A decision table as an ODK secondary instance, read by an XPath predicate.
+"""A decision table as a list of items read by one predicate (no output language here).
 
-feature/20261123-dmn-instance-lookup.md. A table too large to write inline becomes the choice
-list ``dmn_<table>``: one item per row (per value of a list cell), with flag and bound columns
-per input and one column per output. The predicate is the same for every item, so each
-argument appears once per test kind instead of once per row:
+feature/20261123-dmn-instance-lookup.md. A table too large to write inline becomes a list: one
+item per row (per value of a list cell), with flag and bound columns per input and one column per
+output. The predicate is the same for every item, so each argument appears once per test kind
+instead of once per row.
 
-``instance('dmn_t')/root/item[pred][1]/o0`` (``first``, ``unique``) or
-``join(' ', instance('dmn_t')/root/item[pred]/o0)`` (``rule_order``).
+This module encodes the items and assembles the predicate's tests. The syntax comes from the
+output strategy (``BaseOutPutStrategy.table_item_column``, ``table_empty_test``,
+``table_not_empty_test``), which also writes the lookup around them: an ODK secondary instance in
+XLSForm, a ``Parameters`` contained in the Questionnaire in FHIR
+(fix/20261209-fhir-decision-table-contained-lookup.md).
 
-pyxform leaves empty cells out of an item, so a bound is only read when its flag says it is set.
+An empty cell is left out of an item, so a bound is only read when its flag says it is set.
 """
 
 from __future__ import annotations
@@ -138,18 +141,21 @@ def item_columns(table: DecisionTable) -> List[str]:
     return columns + [f"o{j}" for j in range(len(table.outputs))]
 
 
-def _bound(items: Sequence[Dict[str, str]], column: str, number: str, ops: Tuple[str, str]) -> Optional[str]:
+def _bound(
+    items: Sequence[Dict[str, str]], column: str, number: str, ops: Tuple[str, str], syntax
+) -> Optional[str]:
     """The test on one bound, from the bound kinds the items use (``None``: always holds)."""
     kinds: Set[str] = {i[column + "_k"] for i in items if column + "_k" in i}
+    kind_column = syntax.table_item_column(column + "_k")
     parts = []
     for kind, op in ((INCLUSIVE, ops[0]), (EXCLUSIVE, ops[1])):
         if kind in kinds:
-            test = f"{number}{op}{column}"
-            parts.append(test if len(kinds) == 1 else f"({column}_k='{kind}' and {test})")
+            test = f"{number}{op}{syntax.table_item_column(column)}"
+            parts.append(test if len(kinds) == 1 else f"({kind_column}='{kind}' and {test})")
     if not parts:
         return None
     if NO_BOUND in kinds:
-        parts.insert(0, f"{column}_k='{NO_BOUND}'")
+        parts.insert(0, f"{kind_column}='{NO_BOUND}'")
     return parts[0] if len(parts) == 1 else f"({' or '.join(parts)})"
 
 
@@ -159,14 +165,17 @@ def input_predicate(
     raw: str,
     number: str,
     boolean_test: Callable[[bool], str],
+    syntax,
 ) -> Optional[str]:
     """The test of input ``k`` on an item; ``None`` when every item accepts any value.
 
     Args:
         items: The table's items (``instance_items``).
-        raw: The argument as an XPath expression (empty when not entered).
-        number: The argument as a number (``int(raw)`` for an integer column).
-        boolean_test: The XLSForm test "argument equals true / false".
+        raw: The argument in the output language (empty when not entered).
+        number: The argument as a number (``int(raw)`` for an integer column in XPath).
+        boolean_test: The test "argument equals true / false" in the output language.
+        syntax: The output strategy: ``table_item_column``, ``table_empty_test``,
+            ``table_not_empty_test``.
     """
     p = f"i{k}_"
     kinds = {i[p + "k"] for i in items}
@@ -176,49 +185,51 @@ def input_predicate(
     if ANY in kinds:
         branches.append((ANY, None))
     if NULL in kinds:
-        branches.append((NULL, f"{raw}=''"))
+        branches.append((NULL, syntax.table_empty_test(raw)))
     if NOT_NULL in kinds:
-        branches.append((NOT_NULL, f"{raw}!=''"))
+        branches.append((NOT_NULL, syntax.table_not_empty_test(raw)))
     if EQUAL in kinds:
-        branches.append((EQUAL, f"{raw}={p}eq"))
+        branches.append((EQUAL, f"{raw}={syntax.table_item_column(p + 'eq')}"))
     if TRUE in kinds:
         branches.append((TRUE, boolean_test(True)))
     if FALSE in kinds:
         branches.append((FALSE, boolean_test(False)))
     if RANGE in kinds:
         rows = [i for i in items if i[p + "k"] == RANGE]
-        tests = [f"{raw}!=''"]
+        tests = [syntax.table_not_empty_test(raw)]
         for column, ops in ((p + "lo", (">=", ">")), (p + "hi", ("<=", "<"))):
-            bound = _bound(rows, column, number, ops)
+            bound = _bound(rows, column, number, ops, syntax)
             if bound:
                 tests.append(bound)
         branches.append((RANGE, " and ".join(tests)))
     if len(branches) == 1:
         return f"({branches[0][1]})"
-    parts = [f"{p}k='{kind}'" if test is None else f"({p}k='{kind}' and {test})" for kind, test in branches]
+    kind_column = syntax.table_item_column(p + "k")
+    parts = [
+        f"{kind_column}='{kind}'" if test is None else f"({kind_column}='{kind}' and {test})"
+        for kind, test in branches
+    ]
     return f"({' or '.join(parts)})"
 
 
-def lookup_expression(
+def table_tests(
     table: DecisionTable,
     policy: str,
-    output: str,
     arguments: Sequence[Tuple[str, str, Callable[[bool], str]]],
-) -> str:
-    """The XPath reading the table's instance.
+    syntax,
+) -> List[str]:
+    """The tests of the lookup predicate, one per input that is not always accepted; the output
+    strategy joins them with its ``and`` and writes the lookup around them.
 
     Args:
         arguments: Per input ``(raw, number, boolean_test)`` (see ``input_predicate``).
+        syntax: The output strategy (see ``input_predicate``).
     """
     items = instance_items(table, policy)
-    tests = [
-        t
-        for t in (input_predicate(items, k, raw, number, bt) for k, (raw, number, bt) in enumerate(arguments))
-        if t
-    ]
-    out = f"o{table.output_index(output) or 0}"
-    path = f"instance('{list_name(table.id)}')/root/item"
-    predicate = f"[{' and '.join(tests)}]" if tests else ""
-    if policy == "rule_order":
-        return f"join(' ', {path}{predicate}/{out})"
-    return f"{path}{predicate}[1]/{out}"
+    tests = (input_predicate(items, k, raw, number, bt, syntax) for k, (raw, number, bt) in enumerate(arguments))
+    return [t for t in tests if t]
+
+
+def output_column(table: DecisionTable, output: str) -> str:
+    """The item column holding ``output``: ``o<j>``."""
+    return f"o{table.output_index(output) or 0}"
