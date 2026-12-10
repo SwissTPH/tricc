@@ -455,6 +455,8 @@ class FHIRStrategy(BaseOutPutStrategy):
         self._end_gates: Dict[int, object] = {}
         # {Questionnaire key: linkIds a later form reads from its response (%session)}: kept
         self._session_reads: Dict[str, set] = {}
+        # (carry item, source Questionnaire key, linkId) of the values read from %session
+        self._session_carries: List[Tuple[dict, str, str]] = []
         # generated Helper defines replacing Helper function calls in item defines, by name
         # (feature/20261125-requires-and-implied-retrievals.md §4)
         self._helper_defines: Dict[str, str] = {}
@@ -607,6 +609,7 @@ class FHIRStrategy(BaseOutPutStrategy):
 
         logger.info("FHIRStrategy: writing output files")
         self._sanitize_questionnaires()
+        self._sync_session_carry_types()
         self._prune_unused_hidden_calculates()
         # A group whose last hidden calculate just went is now a dangling section header
         # (fix/20260828-empty-group-pruning.md).
@@ -4189,6 +4192,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             # (feature/20261209-fhir-session-values.md)
             set_item_extension(item, build_initial_expression_fhirpath(session_answer_fhirpath(session_q, link_id)))
             self._session_reads.setdefault(session_segment, set()).add(link_id)
+            self._session_carries.append((item, session_segment, link_id))
             self._declare_session_context(q)
             q.setdefault("item", []).append(item)
             return carry_id
@@ -4419,6 +4423,25 @@ class FHIRStrategy(BaseOutPutStrategy):
         number_type = self._expression_fhir_number_type(expression)
         if number_type:
             item["type"] = number_type
+
+    def _sync_session_carry_types(self) -> None:
+        """Give each item read from %session the final type of its source item.
+
+        The carry copies the source item when it is created, before the source calculate gets
+        its type from its expression (``_apply_calculate_item_type``); the value is read as it
+        was answered, so a string carry of a boolean answer broke the form (android-fhir checks
+        the answer types). feature/20261209-fhir-session-values.md.
+        """
+        for item, segment, link_id in self._session_carries:
+            q = (self.questionnaires or {}).get(segment)
+            source = self._find_item_by_link_id(q.get("item", []), link_id) if q else None
+            if source is None:
+                continue
+            item["type"] = source["type"]
+            if source.get("repeats"):
+                item["repeats"] = True
+            else:
+                item.pop("repeats", None)
 
     def _is_session_value(self, node) -> bool:
         """True for a value of an earlier form of the visit that is read from its response."""
