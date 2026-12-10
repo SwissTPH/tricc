@@ -189,7 +189,8 @@ def test_the_plan_definition_does_not_propose_a_skipped_form(built):
         ]
         assert f'define "{define}":\n  not SkippedProcess(\'{process}\')' in helper
         assert f"    when '{process}' then {order}" in helper
-    assert "define function SkippedProcess(process String):\n  Coalesce(MaxEnd() > ProcessOrder(process), false)" in helper
+    skipped = "define function SkippedProcess(process String):\n  Coalesce(MaxEnd() > ProcessOrder(process), false)"
+    assert skipped in helper
     # the conditions name defines of the primary library
     assert pd["library"][0].endswith("/Library/visit-Helper")
     assert "not-skipped-main" not in helper
@@ -222,3 +223,30 @@ def test_a_calculate_reading_only_earlier_forms_stays_cql(built):
     item = _by_link_id(_questionnaire(built, "history-and-physical"))["infant_again"]
     assert _expression(item, "calculatedExpression") is None
     assert _expression(item, "initialExpression") == "Calc_infant_again"
+
+
+def test_an_inherited_value_of_an_earlier_form_is_read_from_its_carry_items():
+    # every version of the concept in an earlier form: the writer refused it, the whole
+    # relevance was dropped and the item always shown (98 Global ALMANACH Treatment items)
+    from types import SimpleNamespace
+
+    from tricc_oo.strategies.output.fhir_form import FHIRStrategy
+
+    strategy = FHIRStrategy.__new__(FHIRStrategy)
+    carried = [{"linkId": "enc_x_Vv_1"}, {"linkId": "enc_x_Vv_2"}]
+    strategy.questionnaires = {"dispense-medications": {"item": carried}}
+    strategy._current_segment = "dispense-medications"
+    strategy._current_node_link_id = "advice"
+    v1 = SimpleNamespace(name="x_Vv_1", path_len=1, version=1)
+    v2 = SimpleNamespace(name="x_Vv_2", path_len=2, version=2)
+    strategy._inherited_operand_link_id = lambda ref: ref.name
+    strategy._answer_value_suffix = lambda ref: ".value"
+    strategy._choice_answer_collection = lambda expr: expr
+    expression = strategy.tricc_operation_fhirpath_get_inherited_value(
+        ["%resource.item.where(linkId='enc_x_Vv_1').answer", "%resource.item.where(linkId='enc_x_Vv_2').answer"],
+        [v1, v2],
+    )
+    assert expression == (
+        "(%resource.item.where(linkId='enc_x_Vv_2').answer | %resource.item.where(linkId='enc_x_Vv_1').answer)"
+        ".where($this.exists()).first().value"
+    )
