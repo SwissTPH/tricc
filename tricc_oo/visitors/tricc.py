@@ -539,8 +539,15 @@ def load_calculate(
                         parent_empty = TriccOperation(TriccOperator.ISNULL, [node.parent])
                         node.relevance = and_join([node.parent.relevance, parent_empty])
                         node.required = parent_empty
-                        node.constraint = parent_empty
-                        node.constraint_message = "Cannot be selected with a value entered above"
+                        # the author's own constraint is kept, with its message
+                        author_constraint = node.constraint
+                        if isinstance(author_constraint, (TriccOperation, TriccReference)):
+                            node.constraint = and_join([parent_empty, author_constraint])
+                            if not node.constraint_message:
+                                node.constraint_message = "Cannot be selected with a value entered above"
+                        else:
+                            node.constraint = parent_empty
+                            node.constraint_message = "Cannot be selected with a value entered above"
                         # update the check box parent : create loop error
                         node.parent.required = None  # "${{{0}}}=''".format(node.name)
                     else:
