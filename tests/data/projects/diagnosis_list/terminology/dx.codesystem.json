@@ -1,0 +1,12 @@
+{
+  "resourceType": "CodeSystem",
+  "id": "dx",
+  "name": "dx",
+  "url": "http://example.org/fhir/CodeSystem/dx",
+  "status": "draft",
+  "content": "complete",
+  "concept": [
+    {"code": "pneumonia", "display": "Pneumonia"},
+    {"code": "malaria", "display": "Malaria"}
+  ]
+}

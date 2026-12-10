@@ -371,6 +371,10 @@ def _read_populate(node) -> bool:
     return isinstance(node, TriccNodePopulate) and not is_derived_populate(node)
 
 
+# id of the Parameters contained in a Questionnaire holding the diagnosis labels of DiagnosisList
+DIAGNOSIS_LABELS_ID = "diagnosis-labels"
+
+
 @register_output_strategy("FHIRStrategy")
 class FHIRStrategy(BaseOutPutStrategy):
     """Standard FHIR SDC output strategy.
@@ -441,6 +445,8 @@ class FHIRStrategy(BaseOutPutStrategy):
         # (fix/20261209-fhir-populate-derived-not-recorded.md)
         self._populate_derived: Dict[str, bool] = {}
         self._ends: Optional[List[TriccNodeEnd]] = None
+        # {Questionnaire key: {diagnosis code: label}} read by DiagnosisList (contained table)
+        self._diagnosis_label_rows: Dict[str, Dict[str, str]] = {}
         self._end_gates: Dict[int, object] = {}
         # {Questionnaire key: linkIds a later form reads from its response (%session)}: kept
         self._session_reads: Dict[str, set] = {}
@@ -613,6 +619,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         self._attach_target_structuremap_extensions()
         self._attach_cqf_library_extensions()
         self._attach_decision_table_resources()
+        self._attach_diagnosis_label_resources()
         self.export(self.project.start_pages, version=version)
         logger.info("FHIRStrategy: validating")
         self.validate()
@@ -3741,15 +3748,10 @@ class FHIRStrategy(BaseOutPutStrategy):
         if hasattr(self, f"tricc_operation_fhirpath_{operation.operator}"):
             callable = getattr(self, f"tricc_operation_fhirpath_{operation.operator}")
             return callable(ref_expressions, original_references)
-        else:
-            # Fallback to CQL operations
-            if hasattr(self, f"tricc_operation_{operation.operator}"):
-                callable = getattr(self, f"tricc_operation_{operation.operator}")
-                return callable(ref_expressions, original_references)
-            else:
-                raise NotImplementedError(
-                    f"This type of operation '{operation.operator}' is not supported"
-                )
+        # No FHIRPath writer: not supported in FHIRPath (the CQL writer's text is not FHIRPath,
+        # DiagnosisList gave a bare `.answer`); the calculate falls back to CQL, a relevance gets
+        # no enableWhenExpression (fix/20261210-fhir-diagnosis-list.md).
+        raise NotImplementedError(f"'{operation.operator}' has no FHIRPath form")
 
     def get_tricc_operation_operand_fhirpath(self, r):
         if isinstance(r, TriccOperation):
@@ -4822,8 +4824,88 @@ class FHIRStrategy(BaseOutPutStrategy):
         return f"Length({ref_expressions[0]})"
 
     def tricc_operation_diagnosis_list(self, ref_expressions, original_references=None):
-        # Return as-is (string list)
-        return ref_expressions[0] if ref_expressions else "''"
+        """The labels of the diagnoses that hold, joined with ', ' (empty when none).
+
+        ``Combine({ if <dx> then '<label>' else null, … }, ', ')``: Combine skips the nulls
+        (fix/20261210-fhir-diagnosis-list.md).
+        """
+        parts = [
+            f"if {self.tricc_operation_istrue([expr], [ref])} then {self._cql_string(label)} else null"
+            for (expr, ref), (_, label) in zip(zip(ref_expressions, original_references or []),
+                                               self._diagnosis_labels(original_references))
+        ]
+        if not parts:
+            return "''"
+        return f"Combine(List<String>{{ {', '.join(parts)} }}, ', ')"
+
+    def tricc_operation_fhirpath_diagnosis_list(self, ref_expressions, original_references=None):
+        """The labels of the diagnoses that hold, read from a ``Parameters`` contained in the
+        Questionnaire (one row per diagnosis: name = code, part ``display``), joined with ', '.
+
+        Like the decision tables, the labels are not repeated in each expression
+        (fix/20261210-fhir-diagnosis-list.md).
+        """
+        labels = self._diagnosis_labels(original_references)
+        if not labels:
+            return "''"
+        segment = getattr(self, "_current_segment", None) or "main"
+        table = self._diagnosis_label_rows.setdefault(segment, {})
+        tests = []
+        for (expr, ref), (code, label) in zip(zip(ref_expressions, original_references or []), labels):
+            table.setdefault(code, label)
+            truth = self.tricc_operation_fhirpath_istrue([expr], [ref])
+            tests.append(f"iif({truth}, {self._fhirpath_string(code)}, {{}})")
+        reached = " | ".join(tests)
+        return (
+            f"%questionnaire.contained.where(id='{DIAGNOSIS_LABELS_ID}').parameter"
+            f".where(name in ({reached})).part.where(name='display').value.join(', ')"
+        )
+
+    def _diagnosis_labels(self, original_references) -> List[Tuple[str, str]]:
+        """(code, label) of each DiagnosisList operand: the CodeSystem display, else the code."""
+        from tricc_oo.converters.datadictionnary import lookup_codesystems_code
+
+        labels = []
+        for ref in original_references or []:
+            if isinstance(ref, TriccReference):
+                code = ref.value
+            elif issubclass(type(ref), TriccNodeBaseModel):
+                code = ref.name
+            else:
+                code = str(ref)
+            concept = lookup_codesystems_code(getattr(self.project, "code_systems", None), code)
+            label = getattr(concept, "display", None) or code
+            labels.append((str(code), str(label)))
+        return labels
+
+    @staticmethod
+    def _cql_string(value: str) -> str:
+        return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+    @staticmethod
+    def _fhirpath_string(value: str) -> str:
+        return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+    def _attach_diagnosis_label_resources(self) -> None:
+        """Contain the diagnosis labels table in each Questionnaire whose expressions read it."""
+        for segment, rows in self._diagnosis_label_rows.items():
+            q = (self.questionnaires or {}).get(segment)
+            if not q or not rows:
+                continue
+            if f"contained.where(id='{DIAGNOSIS_LABELS_ID}')" not in json.dumps(q.get("item") or []):
+                continue
+            contained = [c for c in q.get("contained", []) if c.get("id") != DIAGNOSIS_LABELS_ID]
+            contained.append(
+                {
+                    "resourceType": "Parameters",
+                    "id": DIAGNOSIS_LABELS_ID,
+                    "parameter": [
+                        {"name": code, "part": [{"name": "display", "valueString": label}]}
+                        for code, label in rows.items()
+                    ],
+                }
+            )
+            q["contained"] = contained
 
     # ============================================================
     # DATE / TIME OPERATORS
@@ -4949,6 +5031,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         # Simple wrapper
         return f"({ref_expressions[0]})" if ref_expressions else "()"
 
+    # the same text in FHIRPath
+    tricc_operation_fhirpath_parenthesis = tricc_operation_parenthesis
+
     # ============================================================
     # CDSS-SPECIFIC (NOT IMPLEMENTED)
     # ============================================================
@@ -5001,6 +5086,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         left = ref_expressions[0]
         rights = " or ".join(ref_expressions[1:])
         return f"({left} and ({rights}))"
+
+    # the same text in FHIRPath
+    tricc_operation_fhirpath_add_or = tricc_operation_add_or
 
     # ============================================================
     # FHIRPath variants – delegate to CQL handlers.
