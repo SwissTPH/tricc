@@ -19,7 +19,10 @@ FIXTURE = os.path.join(REPO, "tests", "data", "yaml", "split_section_titles.yaml
 
 def test_only_the_first_section_of_an_activity_is_titled(tmp_path):
     subprocess.run(
-        [sys.executable, "tests/build.py", "-i", FIXTURE, "-o", str(tmp_path), "-I", "YamlStrategy", "-O", "FHIRStrategy"],
+        [
+            sys.executable, "tests/build.py", "-i", FIXTURE, "-o", str(tmp_path),
+            "-I", "YamlStrategy", "-O", "FHIRStrategy",
+        ],
         cwd=REPO,
         check=True,
         capture_output=True,
