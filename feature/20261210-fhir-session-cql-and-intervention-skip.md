@@ -4,7 +4,7 @@
 
 | Field             | Value |
 | ----------------- | ----- |
-| **Status**        | Draft |
+| **Status**        | Approved (2026-12-10, in conversation) |
 | **Branch target** | `feature/fhir-session-cql` → `develop` |
 | **Scope**         | `FHIRStrategy` → `OpenSRPStrategy` (Helper library, PlanDefinition), `visitors/tricc` (End value) |
 | **Related**       | `20261209-fhir-session-values.md` (the FHIRPath `%session` route this completes) |
@@ -104,3 +104,4 @@ the highest End value of the visit.
 ## Decisions
 
 - 2026-12-10: written from the desk check of route B (CQL) during `20261209-fhir-session-values.md`.
+- 2026-12-10: approved for implementation; Tailored care evaluates the PlanDefinition and its actions' conditions, so an End test there skips the form (user).
