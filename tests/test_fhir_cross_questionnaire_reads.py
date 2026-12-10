@@ -3,8 +3,9 @@
 fix/20261208-fhir-cross-questionnaire-reads.md: FHIRPath reaches only the form being filled, so
 an expression naming an item of an earlier process was always empty on the device (Global
 ALMANACH's History And Physical opened blank: its section gates read Registration items). The
-value is read from the encounter by a hidden item of the form (CQL ``initialExpression``, as a
-populate), and the expression reads that item.
+value is read by a hidden item of the form, from the visit's response to the earlier form
+(FHIRPath ``initialExpression`` on ``%session``, feature/20261209-fhir-session-values.md), and the
+expression reads that item.
 """
 
 from __future__ import annotations
@@ -65,24 +66,16 @@ def test_no_expression_names_an_item_of_another_form(built):
                 assert set(re.findall(r"linkId='([^']+)'", value["expression"])) <= set(items), item["linkId"]
 
 
-@pytest.mark.parametrize(
-    "link_id, item_type, define",
-    [
-        ("sex", "choice", "ValueAsCoding(GetObservationValue('sex'))"),
-        ("age_months", "integer", "ValueAsInteger(GetObservationValue('age_months'))"),
-        ("infant", "boolean", "ValueAsBoolean(GetObservationValue('infant'))"),
-    ],
-)
-def test_the_value_is_carried_from_the_encounter(built, link_id, item_type, define):
+@pytest.mark.parametrize("link_id, item_type", [("sex", "choice"), ("age_months", "integer"), ("infant", "boolean")])
+def test_the_value_is_carried_from_the_visit_responses(built, link_id, item_type):
+    # read from the visit's response to the registration form (feature/20261209-fhir-session-values.md)
     carry = _history(built)[f"enc_{link_id}"]
     assert carry["type"] == item_type
     assert "answerOption" not in carry  # initial next to answerOption breaks the form
     assert any(e["url"].endswith("questionnaire-hidden") for e in carry["extension"])
-    assert _expression(carry, "initialExpression") == f"Calc_enc_{link_id}"
-    with open(_file(built, "visit-history-and-physical.cql"), encoding="utf-8") as f:
-        assert f"define Calc_enc_{link_id}: Helper.\"@{link_id}\"" in f.read()
-    with open(_file(built, "visit-Helper.cql"), encoding="utf-8") as f:
-        assert f'define "@{link_id}":\n  {define}' in f.read()
+    expression = _expression(carry, "initialExpression")
+    assert expression.startswith("%session.entry.resource.where($this.questionnaire = 'Questionnaire/"), expression
+    assert expression.endswith(f".first().repeat(item).where(linkId = '{link_id}').answer.value"), expression
 
 
 def test_relevance_and_calculate_read_the_carried_item(built):
@@ -96,9 +89,10 @@ def test_relevance_and_calculate_read_the_carried_item(built):
     assert "linkId='cough_days'" in chronic and "linkId='enc_age_months'" in chronic
 
 
-def test_a_carried_calculate_is_recorded(built):
-    # `infant` is a calculate, not persisted by its concept type: a later form reads it
+def test_a_carried_calculate_is_not_recorded(built):
+    # `infant` is a calculate, not persisted by its concept type: the later form reads it from
+    # the visit's response, so it is not recorded; the answers are
     with open(_file(built, "*registration-extract.map"), encoding="utf-8") as f:
         extract = f.read()
-    assert "where(linkId = 'infant')" in extract
-    assert "'infant', 'Infant')" in extract
+    assert "where(linkId = 'infant')" not in extract
+    assert "where(linkId = 'age_months')" in extract

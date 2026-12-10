@@ -1,0 +1,13 @@
+id: treat
+name: seg_treat
+title: Treat
+process: dispense-medications
+nodes:
+  - {id: t_s, type: start}
+  - {id: t_list, type: calculate, name: treat_text, label: Treated, calculate: 'DiagnosisList("pneumonia", "malaria")'}
+  - {id: t_show, type: note, name: treat_note, label: 'Treat: ${treat_text}', relevance: '"treat_text" != '''''}
+  - {id: t_e, type: activity_end}
+edges:
+  - {id: t_e1, source: t_s, target: t_list}
+  - {id: t_e2, source: t_list, target: t_show}
+  - {id: t_e3, source: t_show, target: t_e}

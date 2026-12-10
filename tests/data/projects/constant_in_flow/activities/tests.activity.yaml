@@ -1,0 +1,24 @@
+id: tests
+name: seg_tests
+title: Tests
+process: diagnostic-testing
+nodes:
+  - {id: s, type: start}
+  - id: need
+    type: select_yesno
+    name: needs_test
+    label: Needs a test
+    options:
+      - {id: need_y, name: "yes", label: "Yes"}
+      - {id: need_n, name: "no", label: "No"}
+  - {id: r0, type: rhombus, label: "Needs a test?", reference: '"needs_test" = true'}
+  - {id: constant, type: calculate, name: ordered_constant, label: Ordered (constant), calculate: 'true'}
+  - {id: reached, type: calculate, name: ordered_reached, label: Ordered (reached)}
+  - {id: end, type: activity_end}
+edges:
+  - {id: e1, source: s, target: need}
+  - {id: e2, source: need, target: r0, value: follow}
+  - {id: e3, source: r0, target: reached, value: "yes"}
+  - {id: e4, source: reached, target: constant}
+  - {id: e5, source: constant, target: end}
+  - {id: e6, source: r0, target: end, value: "no"}

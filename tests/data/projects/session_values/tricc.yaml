@@ -1,0 +1,16 @@
+# feature/20261209-fhir-session-values.md: values passed between the forms of one visit (End
+# flags, calculates read by a later form) are read from the visit's QuestionnaireResponses
+# (%session), not recorded as Observations; an End hides the rest of the intervention.
+title: Session values
+input_strategy: YamlStrategy
+output_strategies:
+  - OpenSRPStrategy
+interventions:
+  - id: visit
+    name: visit
+    title: Visit
+    activity:
+      - activities/registration.activity.yaml
+      - activities/history.activity.yaml
+      - activities/feeding.activity.yaml
+      - activities/testing.activity.yaml

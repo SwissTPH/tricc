@@ -1108,7 +1108,7 @@ class TestPushScriptWithoutJava(_PushScriptCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("no Java and no docker", result.stderr)
         libraries = self._libraries(bodies)
-        self.assertEqual(len(libraries), 2)
+        self.assertEqual(len(libraries), len(list(package.rglob("Library-*.json"))))
         for lib in libraries.values():
             self.assertEqual([c["contentType"] for c in lib["content"]], ["text/cql"])
 
@@ -1136,7 +1136,7 @@ class TestPushScriptCompilesCql(_PushScriptCase):
         result, bodies = self._push(package, os.environ["PATH"].split(os.pathsep), self._env())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         libraries = self._libraries(bodies)
-        self.assertEqual(len(libraries), 2, sorted(libraries))
+        self.assertEqual(len(libraries), len(list(package.rglob("Library-*.json"))), sorted(libraries))
         for name, lib in libraries.items():
             types = [c["contentType"] for c in lib["content"]]
             self.assertEqual(types, ["text/cql", "application/elm+json"], name)

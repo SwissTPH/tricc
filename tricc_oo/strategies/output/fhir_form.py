@@ -94,6 +94,11 @@ from tricc_oo.converters.fhir.questionnaire_item_mapper import (
     build_enable_when_expression,
     build_required_expression,
     build_hidden_extension,
+    build_initial_expression_fhirpath,
+    build_launch_context_extension,
+    session_answer_fhirpath,
+    SDC_EXT_LAUNCH_CONTEXT,
+    SESSION_LAUNCH_CONTEXT,
     build_initial_expression,
     build_calculated_expression_fhirpath,
     build_item_answer_media_extension,
@@ -125,6 +130,7 @@ from tricc_oo.converters.fhir.text_format import (
 )
 from tricc_oo.serializers.xls_form_translations import node_concept, translations_active
 from tricc_oo.models.base import (
+    and_join,
     RETURNS_BOOLEAN,
     RETURNS_NUMBER,
     TriccGroup,
@@ -148,7 +154,14 @@ from tricc_oo.models.tricc import (
     TriccNodeSelectYesNo,
     TriccNodeTrigger,
 )
-from tricc_oo.models.calculate import TriccNodeCreateTask, TriccNodeDisplayCalculateBase, TriccNodePopulate
+from tricc_oo.models.calculate import (
+    TriccNodeCreateTask,
+    TriccNodeDisplayCalculateBase,
+    TriccNodeEnd,
+    TriccNodePopulate,
+)
+from tricc_oo.visitors.utils import PROCESS_ORDER
+from tricc_oo.models.tricc import TriccNodeMainStart
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.visitors.tricc import (
@@ -358,6 +371,10 @@ def _read_populate(node) -> bool:
     return isinstance(node, TriccNodePopulate) and not is_derived_populate(node)
 
 
+# id of the Parameters contained in a Questionnaire holding the diagnosis labels of DiagnosisList
+DIAGNOSIS_LABELS_ID = "diagnosis-labels"
+
+
 @register_output_strategy("FHIRStrategy")
 class FHIRStrategy(BaseOutPutStrategy):
     """Standard FHIR SDC output strategy.
@@ -427,6 +444,14 @@ class FHIRStrategy(BaseOutPutStrategy):
         # calculate node id -> computed only from populated data
         # (fix/20261209-fhir-populate-derived-not-recorded.md)
         self._populate_derived: Dict[str, bool] = {}
+        self._ends: Optional[List[TriccNodeEnd]] = None
+        # {Questionnaire key: {diagnosis code: label}} read by DiagnosisList (contained table)
+        self._diagnosis_label_rows: Dict[str, Dict[str, str]] = {}
+        self._end_gates: Dict[int, object] = {}
+        # {Questionnaire key: linkIds a later form reads from its response (%session)}: kept
+        self._session_reads: Dict[str, set] = {}
+        # (carry item, source Questionnaire key, linkId) of the values read from %session
+        self._session_carries: List[Tuple[dict, str, str]] = []
         # generated Helper defines replacing Helper function calls in item defines, by name
         # (feature/20261125-requires-and-implied-retrievals.md §4)
         self._helper_defines: Dict[str, str] = {}
@@ -579,6 +604,7 @@ class FHIRStrategy(BaseOutPutStrategy):
 
         logger.info("FHIRStrategy: writing output files")
         self._sanitize_questionnaires()
+        self._sync_session_carry_types()
         self._prune_unused_hidden_calculates()
         # A group whose last hidden calculate just went is now a dangling section header
         # (fix/20260828-empty-group-pruning.md).
@@ -593,6 +619,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         self._attach_target_structuremap_extensions()
         self._attach_cqf_library_extensions()
         self._attach_decision_table_resources()
+        self._attach_diagnosis_label_resources()
         self.export(self.project.start_pages, version=version)
         logger.info("FHIRStrategy: validating")
         self.validate()
@@ -1587,6 +1614,9 @@ class FHIRStrategy(BaseOutPutStrategy):
 
         self._compose_activity_group_relevance(node, processed_nodes, process)
         relevance = self._effective_relevance(node)
+        gate = self._end_gate(node)
+        if gate is not None:
+            relevance = and_join([gate, relevance]) if self._is_effective_relevance(relevance) else gate
         if is_display_skip_widget(node):
             base = relevance if self._is_effective_relevance(relevance) else TriccStatic(True)
             relevance = serialize_display_relevance(node, processed_nodes, base)
@@ -1639,6 +1669,95 @@ class FHIRStrategy(BaseOutPutStrategy):
             and getattr(act, "base_instance", None) is not None
         )
 
+    @staticmethod
+    def _process_rank(process) -> int:
+        """Order of a process in the intervention; an unknown process comes last."""
+        return PROCESS_ORDER.get(process, len(PROCESS_ORDER) * 10 + 10)
+
+    def _end_nodes(self) -> List[TriccNodeEnd]:
+        """Every End node of the project, once."""
+        if self._ends is None:
+            ends, seen = [], set()
+            for page in (getattr(self.project, "pages", None) or {}).values():
+                for node in (getattr(page, "nodes", None) or {}).values():
+                    if isinstance(node, TriccNodeEnd) and node.id not in seen:
+                        seen.add(node.id)
+                        ends.append(node)
+            self._ends = ends
+        return self._ends
+
+    def _segment_position(self, segment) -> Optional[int]:
+        """Index of the first exported item of a segment in its Questionnaire."""
+        positions = [
+            p[1] for p in (self._group_position(n) for n in (getattr(segment, "nodes", None) or {}).values()) if p
+        ]
+        return min(positions) if positions else None
+
+    def _end_skip_expression(self, segment, relevance):
+        """``relevance`` and "no End reached before this activity", the XLSForm group rule.
+
+        An End reached in a form of process S, sending to process T (none or ``pause``: the
+        end of the intervention), hides every activity of a process P with S <= P < T; in
+        the End's own form only the activities after it. An End of an earlier form is read
+        from the visit's responses (feature/20261209-fhir-session-values.md).
+        """
+        process = get_process(segment.root)
+        rank = self._process_rank(process)
+        position = self._segment_position(segment)
+        terms = []
+        for end in self._end_nodes():
+            source = get_process(end)
+            target = getattr(end, "process", None)
+            if self._process_rank(source) > rank:
+                continue
+            if target not in (None, "", "pause") and self._process_rank(target) <= rank:
+                continue
+            if source == process:
+                end_segment = self._segment_activity(end)
+                end_position = self._segment_position(end_segment) if end_segment is not None else None
+                if position is None or end_position is None or end_position >= position:
+                    continue
+            terms.append(TriccOperation(TriccOperator.ISNOTTRUE, [end]))
+        if not terms:
+            return relevance
+        if relevance is not None:
+            terms.append(relevance)
+        return terms[0] if len(terms) == 1 else and_join(terms)
+
+    @staticmethod
+    def _segment_activity(node):
+        """The top-level activity (a segment of a Questionnaire) ``node`` is in."""
+        act = getattr(node, "activity", None)
+        seen = set()
+        while act is not None and id(act) not in seen:
+            if isinstance(getattr(act, "root", None), TriccNodeMainStart):
+                break
+            seen.add(id(act))
+            act = getattr(act, "activity", None)
+        return act
+
+    def _end_gate(self, node):
+        """"No End reached before this segment" for an item of a top-level activity.
+
+        A called activity's group gets it in its relevance (``_compose_activity_group_relevance``)
+        and gates its items; an End is never gated (feature/20261209-fhir-session-values.md).
+        """
+        own = getattr(node, "activity", None)
+        if own is None or isinstance(node, (TriccNodeEnd, TriccNodeMainStart)):
+            return None
+        if not isinstance(getattr(own, "root", None), TriccNodeMainStart):
+            return None
+        return self._segment_end_gate(node)
+
+    def _segment_end_gate(self, node):
+        """"No End reached before" the segment ``node`` is in, or None."""
+        segment = self._segment_activity(node)
+        if segment is None:
+            return None
+        if id(segment) not in self._end_gates:
+            self._end_gates[id(segment)] = self._end_skip_expression(segment, None)
+        return self._end_gates[id(segment)]
+
     def _compose_activity_group_relevance(self, node, processed_nodes, process) -> None:
         """Apply the XLSForm group rule to an activity group: applicability, then
         "no earlier instance of this activity with the same repeat was shown".
@@ -1649,7 +1768,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         (feature/20261117-activity-procedure-dedup.md §1a). The result is cached so
         ``_effective_relevance`` (and so any inlined copy of the group relevance) sees it.
         """
-        if not self._is_activity_group_node(node) or processed_nodes is None:
+        if processed_nodes is None:
+            return
+        if not self._is_activity_group_node(node):
             return
         act = node.activity
         if id(act) in self._activity_group_relevance:
@@ -1670,6 +1791,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         relevance = get_prev_instance_skip_expression(
             act, processed_nodes, process, relevance, past_instances=past_instances
         )
+        gate = self._segment_end_gate(node)
+        if gate is not None:
+            relevance = and_join([gate, relevance]) if relevance is not None else gate
         self._activity_group_relevance[id(act)] = relevance
         self._activity_groups.append(act)
 
@@ -2689,7 +2813,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             total = 0
             while True:
                 referenced = self._collect_expression_link_ids(q.get("item"))
-                keep_ids = referenced | extract_here
+                keep_ids = referenced | extract_here | self._session_reads.get(segment, set())
                 new_items, removed = self._filter_unused_hidden_calculates(q.get("item"), keep_ids)
                 q["item"] = new_items
                 total += removed
@@ -3229,6 +3353,10 @@ class FHIRStrategy(BaseOutPutStrategy):
         if resource == "Condition":
             code = (getattr(node, "name", None) or name).replace("'", "\\'")
             return f"Helper.GetConditionValue('{code}')"
+        if self._is_session_value(node) and self._node_segment(node) in PROCESS_ORDER:
+            # CQL cannot read the visit's responses: the value stays recorded for it
+            # (feature/20261209-fhir-session-values.md)
+            self._carried_link_ids.add(name)
         accessor = get_observation_cql_accessor_for_node(node)
         if self._is_select_multiple_node(node):
             # the option codes of the answer, like a select_multiple populate read
@@ -3620,15 +3748,10 @@ class FHIRStrategy(BaseOutPutStrategy):
         if hasattr(self, f"tricc_operation_fhirpath_{operation.operator}"):
             callable = getattr(self, f"tricc_operation_fhirpath_{operation.operator}")
             return callable(ref_expressions, original_references)
-        else:
-            # Fallback to CQL operations
-            if hasattr(self, f"tricc_operation_{operation.operator}"):
-                callable = getattr(self, f"tricc_operation_{operation.operator}")
-                return callable(ref_expressions, original_references)
-            else:
-                raise NotImplementedError(
-                    f"This type of operation '{operation.operator}' is not supported"
-                )
+        # No FHIRPath writer: not supported in FHIRPath (the CQL writer's text is not FHIRPath,
+        # DiagnosisList gave a bare `.answer`); the calculate falls back to CQL, a relevance gets
+        # no enableWhenExpression (fix/20261210-fhir-diagnosis-list.md).
+        raise NotImplementedError(f"'{operation.operator}' has no FHIRPath form")
 
     def get_tricc_operation_operand_fhirpath(self, r):
         if isinstance(r, TriccOperation):
@@ -3943,6 +4066,17 @@ class FHIRStrategy(BaseOutPutStrategy):
         resource, _, _ = get_fhir_resource(concept_type, getattr(node, "tricc_type", None))
         source_type = None
         derived = self._is_populate_derived(node)
+        session_q = None if derived or isinstance(node, TriccNodePopulate) else self._earlier_session_form(link_id)
+        if session_q is not None:
+            session_segment, session_q = session_q
+            # read from the visit's response to that form, never recorded for this
+            # (feature/20261209-fhir-session-values.md)
+            set_item_extension(item, build_initial_expression_fhirpath(session_answer_fhirpath(session_q, link_id)))
+            self._session_reads.setdefault(session_segment, set()).add(link_id)
+            self._session_carries.append((item, session_segment, link_id))
+            self._declare_session_context(q)
+            q.setdefault("item", []).append(item)
+            return carry_id
         if derived:
             # computed from populated data, not recorded: compute it again here
             # (fix/20261209-fhir-populate-derived-not-recorded.md)
@@ -4170,6 +4304,69 @@ class FHIRStrategy(BaseOutPutStrategy):
         number_type = self._expression_fhir_number_type(expression)
         if number_type:
             item["type"] = number_type
+
+    def _sync_session_carry_types(self) -> None:
+        """Give each item read from %session the final type of its source item.
+
+        The carry copies the source item when it is created, before the source calculate gets
+        its type from its expression (``_apply_calculate_item_type``); the value is read as it
+        was answered, so a string carry of a boolean answer broke the form (android-fhir checks
+        the answer types). feature/20261209-fhir-session-values.md.
+        """
+        for item, segment, link_id in self._session_carries:
+            q = (self.questionnaires or {}).get(segment)
+            source = self._find_item_by_link_id(q.get("item", []), link_id) if q else None
+            if source is None:
+                continue
+            item["type"] = source["type"]
+            if source.get("repeats"):
+                item["repeats"] = True
+            else:
+                item.pop("repeats", None)
+
+    def _is_session_value(self, node) -> bool:
+        """True for a value of an earlier form of the visit that is read from its response."""
+        if not issubclass(node.__class__, TriccNodeBaseModel) or isinstance(node, TriccNodePopulate):
+            return False
+        if self._is_populate_derived(node):
+            return False
+        try:
+            link_id = get_export_name(node)
+        except Exception:
+            return False
+        return self._earlier_session_form(link_id) is not None
+
+    def _earlier_session_form(self, link_id: str) -> Optional[Tuple[str, str]]:
+        """(key, id) of the Questionnaire of an earlier process holding ``link_id``, else None.
+
+        Its response is saved before the current form opens, so the value is read from the
+        visit's responses (``%session``), feature/20261209-fhir-session-values.md.
+        """
+        current = getattr(self, "_current_segment", None)
+        if current is None:
+            return None
+        for segment, q in (self.questionnaires or {}).items():
+            if segment == current or self._find_item_by_link_id(q.get("item", []), link_id) is None:
+                continue
+            if self._process_rank(segment) < self._process_rank(current) and q.get("id"):
+                return segment, q["id"]
+            return None
+        return None
+
+    def _declare_session_context(self, q: dict) -> None:
+        """Declare ``%session`` (the visit's responses) on a Questionnaire that reads it."""
+        extensions = q.setdefault("extension", [])
+        if any(
+            e.get("url") == SDC_EXT_LAUNCH_CONTEXT
+            and any(x.get("valueCoding", {}).get("code") == SESSION_LAUNCH_CONTEXT for x in e.get("extension", []))
+            for e in extensions
+        ):
+            return
+        extensions.append(
+            build_launch_context_extension(
+                SESSION_LAUNCH_CONTEXT, "Bundle", "The completed responses of this visit, most recent first"
+            )
+        )
 
     def _find_item_anywhere(self, link_id: str):
         """Search every Questionnaire for ``link_id`` (nested groups included)."""
@@ -4627,8 +4824,88 @@ class FHIRStrategy(BaseOutPutStrategy):
         return f"Length({ref_expressions[0]})"
 
     def tricc_operation_diagnosis_list(self, ref_expressions, original_references=None):
-        # Return as-is (string list)
-        return ref_expressions[0] if ref_expressions else "''"
+        """The labels of the diagnoses that hold, joined with ', ' (empty when none).
+
+        ``Combine({ if <dx> then '<label>' else null, … }, ', ')``: Combine skips the nulls
+        (fix/20261210-fhir-diagnosis-list.md).
+        """
+        parts = [
+            f"if {self.tricc_operation_istrue([expr], [ref])} then {self._cql_string(label)} else null"
+            for (expr, ref), (_, label) in zip(zip(ref_expressions, original_references or []),
+                                               self._diagnosis_labels(original_references))
+        ]
+        if not parts:
+            return "''"
+        return f"Combine(List<String>{{ {', '.join(parts)} }}, ', ')"
+
+    def tricc_operation_fhirpath_diagnosis_list(self, ref_expressions, original_references=None):
+        """The labels of the diagnoses that hold, read from a ``Parameters`` contained in the
+        Questionnaire (one row per diagnosis: name = code, part ``display``), joined with ', '.
+
+        Like the decision tables, the labels are not repeated in each expression
+        (fix/20261210-fhir-diagnosis-list.md).
+        """
+        labels = self._diagnosis_labels(original_references)
+        if not labels:
+            return "''"
+        segment = getattr(self, "_current_segment", None) or "main"
+        table = self._diagnosis_label_rows.setdefault(segment, {})
+        tests = []
+        for (expr, ref), (code, label) in zip(zip(ref_expressions, original_references or []), labels):
+            table.setdefault(code, label)
+            truth = self.tricc_operation_fhirpath_istrue([expr], [ref])
+            tests.append(f"iif({truth}, {self._fhirpath_string(code)}, {{}})")
+        reached = " | ".join(tests)
+        return (
+            f"%questionnaire.contained.where(id='{DIAGNOSIS_LABELS_ID}').parameter"
+            f".where(name in ({reached})).part.where(name='display').value.join(', ')"
+        )
+
+    def _diagnosis_labels(self, original_references) -> List[Tuple[str, str]]:
+        """(code, label) of each DiagnosisList operand: the CodeSystem display, else the code."""
+        from tricc_oo.converters.datadictionnary import lookup_codesystems_code
+
+        labels = []
+        for ref in original_references or []:
+            if isinstance(ref, TriccReference):
+                code = ref.value
+            elif issubclass(type(ref), TriccNodeBaseModel):
+                code = ref.name
+            else:
+                code = str(ref)
+            concept = lookup_codesystems_code(getattr(self.project, "code_systems", None), code)
+            label = getattr(concept, "display", None) or code
+            labels.append((str(code), str(label)))
+        return labels
+
+    @staticmethod
+    def _cql_string(value: str) -> str:
+        return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+    @staticmethod
+    def _fhirpath_string(value: str) -> str:
+        return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+    def _attach_diagnosis_label_resources(self) -> None:
+        """Contain the diagnosis labels table in each Questionnaire whose expressions read it."""
+        for segment, rows in self._diagnosis_label_rows.items():
+            q = (self.questionnaires or {}).get(segment)
+            if not q or not rows:
+                continue
+            if f"contained.where(id='{DIAGNOSIS_LABELS_ID}')" not in json.dumps(q.get("item") or []):
+                continue
+            contained = [c for c in q.get("contained", []) if c.get("id") != DIAGNOSIS_LABELS_ID]
+            contained.append(
+                {
+                    "resourceType": "Parameters",
+                    "id": DIAGNOSIS_LABELS_ID,
+                    "parameter": [
+                        {"name": code, "part": [{"name": "display", "valueString": label}]}
+                        for code, label in rows.items()
+                    ],
+                }
+            )
+            q["contained"] = contained
 
     # ============================================================
     # DATE / TIME OPERATORS
@@ -4754,6 +5031,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         # Simple wrapper
         return f"({ref_expressions[0]})" if ref_expressions else "()"
 
+    # the same text in FHIRPath
+    tricc_operation_fhirpath_parenthesis = tricc_operation_parenthesis
+
     # ============================================================
     # CDSS-SPECIFIC (NOT IMPLEMENTED)
     # ============================================================
@@ -4806,6 +5086,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         left = ref_expressions[0]
         rights = " or ".join(ref_expressions[1:])
         return f"({left} and ({rights}))"
+
+    # the same text in FHIRPath
+    tricc_operation_fhirpath_add_or = tricc_operation_add_or
 
     # ============================================================
     # FHIRPath variants – delegate to CQL handlers.
