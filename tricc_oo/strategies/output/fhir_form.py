@@ -1297,12 +1297,17 @@ class FHIRStrategy(BaseOutPutStrategy):
         def open_section(unit: Optional[dict]) -> dict:
             if unit is not None:
                 counters[unit["linkId"]] = counters.get(unit["linkId"], 0) + 1
+                # Only the first section of a unit carries its title: a call in the middle of an
+                # activity splits it, and each continuation repeated the title, shown empty when
+                # its items were all off (fix/20261210-fhir-repeated-section-titles.md). A page
+                # keeps its title.
+                titled = paged or counters[unit["linkId"]] == 1
                 section = {
                     "linkId": fresh_link_id(f"{unit['linkId']}{self.SECTION_SEPARATOR}{counters[unit['linkId']]}"),
-                    "text": unit.get("text") or "",
+                    "text": (unit.get("text") or "") if titled else "",
                     "type": FHIR_TYPE_GROUP,
                 }
-                if unit.get("_text"):
+                if titled and unit.get("_text"):
                     section["_text"] = copy.deepcopy(unit["_text"])
                 self._unit_sections.setdefault((segment, unit["linkId"]), []).append(section)
                 if unit.get("activity"):
