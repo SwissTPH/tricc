@@ -6,12 +6,14 @@ nodes:
   - {id: h_start, type: start}
   - {id: h_cough, type: integer, name: cough_days, label: Days of cough}
   - {id: h_feeds, type: integer, name: feeds, label: Breast feeds a day, relevance: '"infant" is true'}
+  - {id: h_weeks, type: calculate, name: cough_weeks, label: Weeks of cough, calculate: '"cough_days" / 7'}
   - {id: h_long, type: rhombus, label: "Long cough?", reference: '"cough_days" > 14'}
   - {id: h_jump, type: end, name: end_test, label: Jump to test, process: diagnostic-testing}
   - {id: h_end, type: activity_end}
 edges:
   - {id: h_e1, source: h_start, target: h_cough}
   - {id: h_e2, source: h_cough, target: h_feeds}
-  - {id: h_e3, source: h_feeds, target: h_long}
+  - {id: h_e3, source: h_feeds, target: h_weeks}
+  - {id: h_e3b, source: h_weeks, target: h_long}
   - {id: h_e4, source: h_long, target: h_jump, value: "yes"}
   - {id: h_e5, source: h_long, target: h_end, value: "no"}

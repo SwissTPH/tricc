@@ -802,6 +802,14 @@ once, nested with **one child `action` per non-empty process**
     unlocked action has the lowest order."
   - **definitionCanonical**: **Questionnaire** absolute URL (launch form **now**)
 - **condition** on the wrapper: CQL from `start.condition` when `on: demand` (omitted = always)
+- **condition** on a process action an End of an earlier form can skip: the Helper define
+  `not-skipped-<process>` = `not SkippedProcess('<process>')` (`text/cql-identifier`); `SkippedProcess(process)` is true when `MaxEnd()` is above `ProcessOrder(process)`.
+  An End item holds the order of the process it sends to (an End without process or `pause`: 1000,
+  after every process) when reached; `MaxEnd()` is the highest End value of the visit's completed
+  QuestionnaireResponses, read by the Helper through `[VisitEncounter -> QuestionnaireResponse]`
+  (`encounterid` required; without it the condition holds). In the forms, an item of a later
+  activity is gated by "End > its process order is not true". See
+  `feature/20261210-fhir-session-cql-and-intervention-skip.md`.
 - **No** contained Task ActivityDefinition / **no** `transform` on the Start-care path
 
 Follow-up interventions (`start.on: event`) append a nested action with

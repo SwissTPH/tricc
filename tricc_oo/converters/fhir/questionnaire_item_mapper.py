@@ -86,7 +86,7 @@ NODE_TYPE_TO_FHIR: Dict[str, Tuple[str, bool, bool]] = {
     TriccNodeType.start:            (FHIR_TYPE_GROUP,    False, True),
     TriccNodeType.activity_start:   (FHIR_TYPE_GROUP,    False, True),
     TriccNodeType.activity_end:     (None,    False, True),
-    TriccNodeType.end:              (FHIR_TYPE_BOOLEAN, False, True),
+    TriccNodeType.end:              (FHIR_TYPE_INTEGER, False, True),
     TriccNodeType.rhombus:          (FHIR_TYPE_BOOLEAN,  False, True),
     TriccNodeType.factor:           (FHIR_TYPE_DECIMAL,  False, True),
     TriccNodeType.populate:         (FHIR_TYPE_STRING,   False, True),
