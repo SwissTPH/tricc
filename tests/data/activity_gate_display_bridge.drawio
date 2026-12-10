@@ -1,0 +1,197 @@
+<mxfile host="tricc-tests">
+<!-- activity-gate-display-bridge: the Fever page is called after a merge (display bridge) on the Signs page; its gate must keep the Signs gate (danger = 0). fix/20261209-activity-gate-display-bridge.md -->
+  <diagram name="Main" id="gate-main-page">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <object odk_type="start" label="Gate" id="m-start">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="decimal" name="temp" label="Temperature" id="m-temp">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="integer" name="danger" label="Number of danger signs" id="m-danger">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="calculate" name="fever" label="Fever" reference="&quot;temp&quot; &gt;= 38" id="m-fever">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="rhombus" name="r_danger" label="No danger sign?" reference="&quot;danger&quot; = 0" id="m-r-danger">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="goto" name="act_signs" label="Signs" link="data:page/id,gate-signs-page" id="m-goto-signs">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="end" label="End" id="m-end">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <mxCell id="m-e1" edge="1" parent="1" source="m-start" target="m-temp" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="m-e2" edge="1" parent="1" source="m-temp" target="m-danger" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="m-e3" edge="1" parent="1" source="m-danger" target="m-r-danger" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="m-e5" value="Yes" edge="1" parent="1" source="m-r-danger" target="m-goto-signs" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="m-e6" value="No" edge="1" parent="1" source="m-r-danger" target="m-end" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="m-e7" edge="1" parent="1" source="m-goto-signs" target="m-end" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram name="Signs" id="gate-signs-page">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <object odk_type="activity_start" label="Signs" id="s-start">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="integer" name="cough" label="Days of cough" required="1" id="s-cough">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="rhombus" name="r_cough" label="Cough?" reference="&quot;cough&quot; &gt; 0" id="s-r-cough">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="goto" name="act_cough" label="Cough" link="data:page/id,gate-cough-page" id="s-goto-cough">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="rhombus" name="r_fever" label="Fever?" reference="&quot;fever&quot; is true" id="s-r-fever">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="goto" name="act_fever" label="Fever" link="data:page/id,gate-fever-page" id="s-goto-fever">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="note" name="signs_done" label="Signs done" id="s-done">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="activity_end" id="s-end">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <mxCell id="s-e1" edge="1" parent="1" source="s-start" target="s-cough" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="s-e2" edge="1" parent="1" source="s-cough" target="s-r-cough" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="s-e3" value="Yes" edge="1" parent="1" source="s-r-cough" target="s-goto-cough" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="s-e4" value="No" edge="1" parent="1" source="s-r-cough" target="s-r-fever" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="s-e5" edge="1" parent="1" source="s-goto-cough" target="s-r-fever" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="s-e6" value="Yes" edge="1" parent="1" source="s-r-fever" target="s-goto-fever" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="s-e7" value="No" edge="1" parent="1" source="s-r-fever" target="s-done" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="s-e8" edge="1" parent="1" source="s-goto-fever" target="s-done" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="s-e9" edge="1" parent="1" source="s-done" target="s-end" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram name="Cough" id="gate-cough-page">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <object odk_type="activity_start" label="Cough" id="c-start">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="integer" name="breaths" label="Breaths per minute" id="c-fast">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="activity_end" id="c-end">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <mxCell id="c-e1" edge="1" parent="1" source="c-start" target="c-fast" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c-e2" edge="1" parent="1" source="c-fast" target="c-end" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram name="Fever" id="gate-fever-page">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <object odk_type="activity_start" label="Fever" id="f-start">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="integer" name="stiff_neck" label="Stiff neck" id="f-neck">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <object odk_type="activity_end" id="f-end">
+          <mxCell parent="1" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1">
+            <mxGeometry height="40" width="120" x="0" y="0" as="geometry" />
+          </mxCell>
+        </object>
+        <mxCell id="f-e1" edge="1" parent="1" source="f-start" target="f-neck" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f-e2" edge="1" parent="1" source="f-neck" target="f-end" style="edgeStyle=orthogonalEdgeStyle;html=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

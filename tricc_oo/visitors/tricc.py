@@ -3716,7 +3716,14 @@ def _get_node_expression_uncached(
             process=process,
         )
         if prev_exp_overall in [TriccStatic(True), TriccStatic(False)]:
-            expression = prev_exp_overall
+            if get_overall_exp and isinstance(node, TriccNodeDisplayBridge):
+                # true / false only inside the bridge's own activity, whose gate sits on
+                # its group: in an activity-wide expression (the gate of an activity
+                # called after it) the bridge stands for its path, read below
+                # (fix/20261209-activity-gate-display-bridge.md)
+                expression = None
+            else:
+                expression = prev_exp_overall
         elif SIMPLIFY_EXPRESSIONS and isinstance(prev_exp_overall, (TriccOperation, TriccReference)):
             # the full expression replaces istrue(node) when it is no bigger once simplified.
             # TBC at export: the reader no longer references the calculate; a FHIR populate of
