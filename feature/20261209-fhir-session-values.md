@@ -72,9 +72,10 @@ android-fhir accepts any launch-context code and exposes it as `%session` to `in
   keeps the CQL read too.
 
 **Not recorded**: the carry no longer forces the extraction (`_carried_link_ids`) of a value read
-this way. `_cql_node_reference` still adds a value it reads through CQL (`_is_session_value`), and
-`generate_calculate` prefers a FHIRPath `calculatedExpression` when a reference is a session value,
-so CQL reads are rare. `_prune_unused_hidden_calculates` keeps an item a later form reads from
+this way. `_cql_node_reference` still adds a value it reads through CQL (`_is_session_value`). A calculate
+whose references are all in earlier forms stays CQL (`initialExpression`): preferring FHIRPath for
+it broke what FHIRPath does not translate (`DiagnosisList` gave a bare `.answer`, which crashed
+android-fhir in Treatment). `_prune_unused_hidden_calculates` keeps an item a later form reads from
 its form (`_session_reads`).
 
 **Ends**:
