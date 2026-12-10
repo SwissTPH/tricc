@@ -57,7 +57,7 @@ from tricc_oo.converters.fhir.related_person import (
 from tricc_oo.converters.fhir.questionnaire_item_mapper import (
     build_choice_orientation_extension,
 )
-from tricc_oo.converters.fhir.session_helper import max_end_condition
+from tricc_oo.converters.fhir.session_helper import not_skipped_condition
 from tricc_oo.converters.fhir.structuremap import target_structuremap_extension
 from tricc_oo.converters.fhir.text_format import TEXT_FORMAT_MARKDOWN
 from tricc_oo.strategies.output.fhir_form import (
@@ -188,7 +188,7 @@ class OpenSRPStrategy(FHIRStrategy):
         if demand_cql:
             self._helper_defines[AVAILABLE_CARE_DEFINE] = demand_cql
         for process, define in self._skippable_processes().items():
-            self._helper_defines[define] = max_end_condition(self._process_rank(process))
+            self._helper_defines[define] = not_skipped_condition(process)
         super()._assemble_cql_libraries()
 
     def _skippable_processes(self) -> Dict[str, str]:

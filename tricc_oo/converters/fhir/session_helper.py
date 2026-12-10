@@ -16,7 +16,7 @@ Checked on the app's engine (cql 3.12, cqf-fhir 3.8) by fhircore-bkm ``SessionAn
 
 from __future__ import annotations
 
-from typing import Iterable, Optional
+from typing import Dict, Iterable, Optional
 
 # Questionnaire answer type -> CQL reading the FHIR answer value as that type
 _ANSWER_VALUE_CAST = {
@@ -34,6 +34,8 @@ _ANSWER_VALUE_CAST = {
 
 # Name of the Helper function returning the highest End value of the visit, or null
 MAX_END_FUNCTION = "MaxEnd"
+# Name of the Helper function: true when an End of the visit skips the forms of a process
+SKIPPED_PROCESS_FUNCTION = "SkippedProcess"
 
 
 def _cql_string(value: str) -> str:
@@ -45,12 +47,16 @@ def cql_string_list(values: Iterable[str]) -> str:
     return "{ " + ", ".join(_cql_string(v) for v in values) + " }"
 
 
-def cql_helper_session_block(end_link_ids: Optional[Iterable[str]] = None) -> str:
+def cql_helper_session_block(
+    end_link_ids: Optional[Iterable[str]] = None, process_orders: Optional[Dict[str, int]] = None
+) -> str:
     """The Helper defines reading the visit's completed QuestionnaireResponses.
 
     Args:
         end_link_ids: linkIds of the End items of the project; when given, ``MaxEnd()`` returns
             the highest of their values in the visit's responses (null when none is reached).
+        process_orders: {process: order} of the exported processes; with End items, adds
+            ``SkippedProcess(process)``.
 
     Returns:
         CQL text to append to the Helper library.
@@ -125,6 +131,22 @@ define "SessionEndValues":
 define function {MAX_END_FUNCTION}():
   Max("SessionEndValues")
 """
+        if process_orders:
+            cases = "\n".join(
+                f"    when {_cql_string(name)} then {int(order)}" for name, order in sorted(process_orders.items())
+            )
+            block += f"""
+// The order of a process of this intervention (null for an unknown one).
+define function ProcessOrder(process String):
+  case process
+{cases}
+    else null
+  end
+
+// True when an End reached in the visit sends past this process: its form is not proposed.
+define function {SKIPPED_PROCESS_FUNCTION}(process String):
+  Coalesce({MAX_END_FUNCTION}() > ProcessOrder(process), false)
+"""
     return block
 
 
@@ -142,6 +164,6 @@ def session_codes_cql(questionnaire_ids: Iterable[str], link_id: str) -> str:
     return f"Helper.SessionCodes({_cql_string(link_id)}, {cql_string_list(questionnaire_ids)})"
 
 
-def max_end_condition(order: int) -> str:
-    """CQL: no End of the visit skips a process of this order."""
-    return f"{MAX_END_FUNCTION}() is null or {MAX_END_FUNCTION}() <= {int(order)}"
+def not_skipped_condition(process: str) -> str:
+    """CQL: no End of the visit skips the forms of ``process``."""
+    return f"not {SKIPPED_PROCESS_FUNCTION}({_cql_string(process)})"

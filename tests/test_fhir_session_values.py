@@ -184,7 +184,9 @@ def test_the_plan_definition_does_not_propose_a_skipped_form(built):
         assert actions[process]["condition"] == [
             {"kind": "applicability", "expression": {"language": "text/cql-identifier", "expression": define}}
         ]
-        assert f'define "{define}":\n  MaxEnd() is null or MaxEnd() <= {order}' in helper
+        assert f'define "{define}":\n  not SkippedProcess(\'{process}\')' in helper
+        assert f"    when '{process}' then {order}" in helper
+    assert "define function SkippedProcess(process String):\n  Coalesce(MaxEnd() > ProcessOrder(process), false)" in helper
     # the conditions name defines of the primary library
     assert pd["library"][0].endswith("/Library/visit-Helper")
     assert "not-skipped-main" not in helper

@@ -83,7 +83,8 @@ the highest End value of the visit.
   whose value is <= P is left out at build time.
 - Forms: the Intervention PlanDefinition gets, on each process action an End of an earlier process
   can skip, the applicability condition `text/cql-identifier` `not-skipped-<process>`, a Helper
-  define `MaxEnd() is null or MaxEnd() <= <process order>` (the PD conditions name Helper defines,
+  define `not SkippedProcess('<process>')`; the Helper function `SkippedProcess(process)` is
+  `Coalesce(MaxEnd() > ProcessOrder(process), false)` (the PD conditions name Helper defines,
   `fix/20261208-pd-condition-identifier.md`). The app does not propose a form whose condition is
   false.
 - A process not in `PROCESSES` gets its order once per export (`visitors/utils.process_order`, in
@@ -128,6 +129,9 @@ the highest End value of the visit.
    engines.
 
 ## Decisions
+
+- 2026-12-10: the condition is a Helper function `SkippedProcess(process)` (user), readable and
+  reusable outside the PlanDefinition.
 
 - 2026-12-10: written from the desk check of route B (CQL) during `20261209-fhir-session-values.md`.
 - 2026-12-10: approved for implementation; Tailored care evaluates the PlanDefinition and its actions' conditions, so an End test there skips the form (user).

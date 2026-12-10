@@ -3554,7 +3554,8 @@ class FHIRStrategy(BaseOutPutStrategy):
             helper_cql += "\n" + functions
         end_link_ids = self._end_link_ids()
         if self._session_cql_reads or end_link_ids:
-            helper_cql += "\n" + cql_helper_session_block(end_link_ids)
+            orders = {process: self._process_rank(process) for process in (self.questionnaires or {})}
+            helper_cql += "\n" + cql_helper_session_block(end_link_ids, orders)
         self.cql_libraries[helper_key] = helper_cql
 
         # Create FHIR Library resource for helper
