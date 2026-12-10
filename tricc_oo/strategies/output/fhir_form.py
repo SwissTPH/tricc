@@ -95,6 +95,7 @@ from tricc_oo.converters.fhir.questionnaire_item_mapper import (
     build_required_expression,
     build_hidden_extension,
     build_initial_expression_fhirpath,
+    FHIR_TYPE_INTEGER,
     build_launch_context_extension,
     session_answer_fhirpath,
     SDC_EXT_LAUNCH_CONTEXT,
@@ -129,6 +130,11 @@ from tricc_oo.converters.fhir.text_format import (
     set_text_rendering,
 )
 from tricc_oo.serializers.xls_form_translations import node_concept, translations_active
+from tricc_oo.converters.fhir.session_helper import (
+    cql_helper_session_block,
+    session_answer_cql,
+    session_codes_cql,
+)
 from tricc_oo.models.base import (
     and_join,
     RETURNS_BOOLEAN,
@@ -160,7 +166,7 @@ from tricc_oo.models.calculate import (
     TriccNodeEnd,
     TriccNodePopulate,
 )
-from tricc_oo.visitors.utils import PROCESS_ORDER
+from tricc_oo.visitors.utils import END_OF_INTERVENTION_ORDER, PROCESS_ORDER, process_order
 from tricc_oo.models.tricc import TriccNodeMainStart
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic
 from tricc_oo.strategies.registry import register_output_strategy
@@ -441,6 +447,11 @@ class FHIRStrategy(BaseOutPutStrategy):
         # (fix/20261209-fhir-populate-derived-not-recorded.md)
         self._populate_derived: Dict[str, bool] = {}
         self._ends: Optional[List[TriccNodeEnd]] = None
+        # order of the processes not in PROCESSES, assigned once per export (process_order)
+        self._custom_process_orders: Dict[object, int] = {}
+        self._warned_ends: set = set()
+        # a CQL define reads a value of an earlier form from the visit's responses (Helper)
+        self._session_cql_reads = False
         self._end_gates: Dict[int, object] = {}
         # {Questionnaire key: linkIds a later form reads from its response (%session)}: kept
         self._session_reads: Dict[str, set] = {}
@@ -1659,10 +1670,39 @@ class FHIRStrategy(BaseOutPutStrategy):
             and getattr(act, "base_instance", None) is not None
         )
 
-    @staticmethod
-    def _process_rank(process) -> int:
-        """Order of a process in the intervention; an unknown process comes last."""
-        return PROCESS_ORDER.get(process, len(PROCESS_ORDER) * 10 + 10)
+    def _process_rank(self, process) -> int:
+        """Order of a process in the intervention (``PROCESS_ORDER``); a process not in
+        ``PROCESSES`` gets the next free slot after the known ones, the same everywhere in
+        this export (``process_order``), in the order the Questionnaires were created (the
+        process chain of the PlanDefinition)."""
+        if process not in PROCESS_ORDER and process not in self._custom_process_orders:
+            for segment in self.questionnaires or {}:
+                process_order(segment, self._custom_process_orders)
+        return process_order(process, self._custom_process_orders)
+
+    def _end_value(self, end) -> int:
+        """Value of an End item when reached: the order of the process it sends to; an End
+        without process (or ``pause``) sends after the last process
+        (feature/20261210-fhir-session-cql-and-intervention-skip.md)."""
+        target = getattr(end, "process", None)
+        if target in (None, "", "pause"):
+            return END_OF_INTERVENTION_ORDER
+        return self._process_rank(target)
+
+    def _warn_end_to_earlier_process(self, end) -> None:
+        """An End sending to its own or an earlier process skips nothing: warn once."""
+        warned = self._warned_ends
+        source = get_process(end)
+        if end.id in warned or source is None:
+            return
+        if self._end_value(end) <= self._process_rank(source):
+            warned.add(end.id)
+            logger.warning(
+                "W_END_TO_EARLIER_PROCESS: End %s of process %s sends to %s: it skips nothing",
+                get_export_name(end),
+                source,
+                getattr(end, "process", None),
+            )
 
     def _end_nodes(self) -> List[TriccNodeEnd]:
         """Every End node of the project, once."""
@@ -1675,6 +1715,18 @@ class FHIRStrategy(BaseOutPutStrategy):
                         ends.append(node)
             self._ends = ends
         return self._ends
+
+    def _end_link_ids(self) -> List[str]:
+        """linkIds of the End items written in a Questionnaire of this export."""
+        link_ids = []
+        for end in self._end_nodes():
+            try:
+                link_id = get_export_name(end)
+            except Exception:
+                continue
+            if link_id not in link_ids and self._find_item_anywhere(link_id) is not None:
+                link_ids.append(link_id)
+        return link_ids
 
     def _segment_position(self, segment) -> Optional[int]:
         """Index of the first exported item of a segment in its Questionnaire."""
@@ -1689,7 +1741,8 @@ class FHIRStrategy(BaseOutPutStrategy):
         An End reached in a form of process S, sending to process T (none or ``pause``: the
         end of the intervention), hides every activity of a process P with S <= P < T; in
         the End's own form only the activities after it. An End of an earlier form is read
-        from the visit's responses (feature/20261209-fhir-session-values.md).
+        from the visit's responses (feature/20261209-fhir-session-values.md). The End's value
+        is T's order, so the test is "End > P" (feature/20261210-fhir-session-cql-and-intervention-skip.md).
         """
         process = get_process(segment.root)
         rank = self._process_rank(process)
@@ -1697,17 +1750,22 @@ class FHIRStrategy(BaseOutPutStrategy):
         terms = []
         for end in self._end_nodes():
             source = get_process(end)
-            target = getattr(end, "process", None)
             if self._process_rank(source) > rank:
                 continue
-            if target not in (None, "", "pause") and self._process_rank(target) <= rank:
+            if self._end_value(end) <= rank:
+                # never above this process order: it cannot skip this activity
                 continue
             if source == process:
                 end_segment = self._segment_activity(end)
                 end_position = self._segment_position(end_segment) if end_segment is not None else None
                 if position is None or end_position is None or end_position >= position:
                     continue
-            terms.append(TriccOperation(TriccOperator.ISNOTTRUE, [end]))
+            # the End's value is the order of its target process, empty when not reached
+            terms.append(
+                TriccOperation(
+                    TriccOperator.ISNOTTRUE, [TriccOperation(TriccOperator.MORE, [end, TriccStatic(rank)])]
+                )
+            )
         if not terms:
             return relevance
         if relevance is not None:
@@ -2361,6 +2419,8 @@ class FHIRStrategy(BaseOutPutStrategy):
                 expression = getattr(node, "expression", None)
             if not expression:
                 return True
+            if isinstance(node, TriccNodeEnd):
+                return self._generate_end_value(node, q, segment, calc_name, expression)
 
             # calculatedExpression is FHIRPath-only; it can only reach values already
             # answered/computed in *this* Questionnaire (nested item.where(linkId=...)).
@@ -2410,6 +2470,51 @@ class FHIRStrategy(BaseOutPutStrategy):
             return True
         finally:
             self._leave_serialisation_context()
+
+    def _generate_end_value(self, node, q: dict, segment: str, calc_name: str, expression) -> bool:
+        """An End item holds the order of the process it sends to when reached, nothing otherwise
+        (feature/20261210-fhir-session-cql-and-intervention-skip.md).
+
+        FHIRPath ``iif(<reached>, <order>)`` when the condition reads this form (or the visit's
+        responses), a constant when it is always reached, else CQL
+        ``if <reached> then <order> else null`` once at populate.
+        """
+        self._warn_end_to_earlier_process(node)
+        order = self._end_value(node)
+        item = self._find_item_by_link_id(q.get("item", []), get_export_name(node))
+        if item is not None:
+            item["type"] = FHIR_TYPE_INTEGER
+        if isinstance(expression, TriccStatic):
+            if expression.value in (True, 1, "true", "1") and item is not None:
+                set_item_extension(item, build_calculated_expression_fhirpath(str(order)))
+            return True
+        references = self._collect_calculate_references(expression)
+        captured = any(
+            not isinstance(ref, TriccReference)
+            and (
+                self._find_item_by_link_id(q.get("item", []), get_export_name(ref)) is not None
+                or self._is_session_value(ref)
+            )
+            for ref in references
+        )
+        if captured:
+            try:
+                condition = self.convert_expression_to_fhirpath(expression)
+            except NotImplementedError as e:
+                logger.debug(f"Falling back to CQL for End {get_export_name(node)}: {e}")
+            else:
+                if item is not None:
+                    set_item_extension(item, build_calculated_expression_fhirpath(f"iif({condition}, {order})"))
+                return True
+        try:
+            condition = self.convert_expression_to_cql(expression)
+        except Exception as e:
+            logger.warning(f"Could not convert the condition of End {get_export_name(node)}: {e!r}")
+            return True
+        self._attach_cql_initial_expression(
+            segment, item, calc_name, f"if {condition} then {order} else null", source_type="integer"
+        )
+        return True
 
     def _attach_cql_initial_expression(
         self,
@@ -3346,10 +3451,19 @@ class FHIRStrategy(BaseOutPutStrategy):
         if resource == "Condition":
             code = (getattr(node, "name", None) or name).replace("'", "\\'")
             return f"Helper.GetConditionValue('{code}')"
-        if self._is_session_value(node) and self._node_segment(node) in PROCESS_ORDER:
-            # CQL cannot read the visit's responses: the value stays recorded for it
-            # (feature/20261209-fhir-session-values.md)
-            self._carried_link_ids.add(name)
+        session = self._earlier_session_form(name) if self._is_session_value(node) else None
+        if session is not None:
+            # read from the visit's response to that form, never recorded for this
+            # (feature/20261210-fhir-session-cql-and-intervention-skip.md)
+            session_segment, questionnaire_id = session
+            self._session_reads.setdefault(session_segment, set()).add(name)
+            self._session_cql_reads = True
+            if self._is_select_multiple_node(node):
+                return session_codes_cql([questionnaire_id], name)
+            item_type = (self._find_item_anywhere(name) or {}).get("type") or get_fhir_item_type(
+                getattr(node, "tricc_type", None)
+            )
+            return session_answer_cql([questionnaire_id], name, item_type)
         accessor = get_observation_cql_accessor_for_node(node)
         if self._is_select_multiple_node(node):
             # the option codes of the answer, like a select_multiple populate read
@@ -3438,6 +3552,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         functions = self.function_cql_defines()
         if functions:
             helper_cql += "\n" + functions
+        end_link_ids = self._end_link_ids()
+        if self._session_cql_reads or end_link_ids:
+            helper_cql += "\n" + cql_helper_session_block(end_link_ids)
         self.cql_libraries[helper_key] = helper_cql
 
         # Create FHIR Library resource for helper

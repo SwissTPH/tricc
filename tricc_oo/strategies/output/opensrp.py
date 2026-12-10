@@ -57,6 +57,7 @@ from tricc_oo.converters.fhir.related_person import (
 from tricc_oo.converters.fhir.questionnaire_item_mapper import (
     build_choice_orientation_extension,
 )
+from tricc_oo.converters.fhir.session_helper import max_end_condition
 from tricc_oo.converters.fhir.structuremap import target_structuremap_extension
 from tricc_oo.converters.fhir.text_format import TEXT_FORMAT_MARKDOWN
 from tricc_oo.strategies.output.fhir_form import (
@@ -64,7 +65,8 @@ from tricc_oo.strategies.output.fhir_form import (
     FHIRStrategy,
 )
 from tricc_oo.strategies.registry import register_output_strategy
-from tricc_oo.visitors.utils import PROCESS_ORDER, PROCESSES
+from tricc_oo.visitors.tricc import get_process
+from tricc_oo.visitors.utils import PROCESSES
 
 logger = logging.getLogger("default")
 
@@ -113,6 +115,9 @@ CQL_IDENTIFIER_LANGUAGE = "text/cql-identifier"
 RESOURCE_TYPES_SYSTEM = "http://hl7.org/fhir/resource-types"
 # Helper define holding the intervention's on: demand start condition
 AVAILABLE_CARE_DEFINE = "available-care"
+# Helper define "no End of the visit skips <process>", the applicability of its action
+# (feature/20261210-fhir-session-cql-and-intervention-skip.md)
+NOT_SKIPPED_DEFINE = "not-skipped-{process}"
 
 
 @register_output_strategy("OpenSRPStrategy")
@@ -182,7 +187,32 @@ class OpenSRPStrategy(FHIRStrategy):
         demand_cql = self._demand_condition()
         if demand_cql:
             self._helper_defines[AVAILABLE_CARE_DEFINE] = demand_cql
+        for process, define in self._skippable_processes().items():
+            self._helper_defines[define] = max_end_condition(self._process_rank(process))
         super()._assemble_cql_libraries()
+
+    def _skippable_processes(self) -> Dict[str, str]:
+        """{process: Helper define} for every process an End of an earlier process can skip.
+
+        An End holds the order of the process it sends to; the form of a process P is not
+        proposed once an End of an earlier process with a value above P was reached
+        (feature/20261210-fhir-session-cql-and-intervention-skip.md). A process no End can skip
+        gets no condition.
+        """
+        skippable: Dict[str, str] = {}
+        ends = [end for end in self._end_nodes() if end.id is not None]
+        for process, q in (self.questionnaires or {}).items():
+            if self.is_questionnaire_empty(q):
+                # dropped at export: no action to condition
+                continue
+            rank = self._process_rank(process)
+            if any(
+                self._process_rank(get_process(end)) < rank < self._end_value(end)
+                for end in ends
+                if get_process(end) is not None
+            ):
+                skippable[process] = NOT_SKIPPED_DEFINE.format(process=process)
+        return skippable
 
     def _demand_condition(self) -> Optional[str]:
         """The intervention's ``on: demand`` start condition (CQL), or None."""
@@ -517,31 +547,22 @@ class OpenSRPStrategy(FHIRStrategy):
             "pd_name": to_fhir_id(self.fhir_form_id, "intervention", "PD"),
         }
 
-    def _process_order(self, process: str, assigned: Dict[str, int]) -> int:
+    def _process_order(self, process: str, assigned: Optional[Dict[str, int]] = None) -> int:
         """Return the canonical order value for *process* (10, 20, 30… by PROCESSES rank).
 
         Process names not in the canonical ``PROCESSES`` list get the next free slot
-        after the highest known order, assigned in discovery order and cached in
-        *assigned* so repeated calls for the same export are stable.
+        after the highest known order, assigned in discovery order. The cache is the
+        strategy's own (``_process_rank``), so the PlanDefinition, the End values and the
+        gates give a process the same order.
 
         Args:
             process: Process name.
-            assigned: Mutable cache of already-assigned custom orders for this export.
+            assigned: Unused, kept for callers passing their own cache.
 
         Returns:
             Integer order value.
         """
-        order = PROCESS_ORDER.get(process)
-        if order is not None:
-            return order
-        if process not in assigned:
-            base = max(PROCESS_ORDER.values())
-            taken = set(PROCESS_ORDER.values()) | set(assigned.values())
-            next_order = base + 10
-            while next_order in taken:
-                next_order += 10
-            assigned[process] = next_order
-        return assigned[process]
+        return self._process_rank(process)
 
     def generate_intervention_plandefinition(self, version: str) -> dict:
         """Build the single Intervention PlanDefinition for this project.
@@ -589,7 +610,7 @@ class OpenSRPStrategy(FHIRStrategy):
         helper_url = self._helper_library_url()
         if helper_url:
             lib_urls.append(helper_url)
-        custom_orders: Dict[str, int] = {}
+        skippable = self._skippable_processes()
         for process in self.process_chain:
             lib_url = self._process_library_url(process)
             if lib_url and lib_url not in lib_urls:
@@ -620,12 +641,16 @@ class OpenSRPStrategy(FHIRStrategy):
                     },
                     {
                         "url": f"{self.base_url}/StructureDefinition/tricc-process-order",
-                        "valueInteger": self._process_order(process, custom_orders),
+                        "valueInteger": self._process_order(process),
                     },
                 ],
                 # openSRP APPLY_NAMED_EVENT → launch Questionnaire by canonical id
                 "definitionCanonical": q_url,
             })
+            skip_define = skippable.get(process)
+            if skip_define and helper_url:
+                # not proposed once an End of an earlier form skips this process
+                child_actions[-1]["condition"] = self._identifier_condition(skip_define)
 
         # Wrapper action: carries the available-care named-event once, at "PD level" —
         # fhircore discovers this PlanDefinition via this single trigger, then evaluates
