@@ -99,8 +99,11 @@ def test_a_value_of_an_earlier_form_is_read_from_its_response(built, link_id, it
 def test_a_calculate_read_by_a_later_form_is_not_recorded(built):
     with open(_file(built, "*registration-extract.map"), encoding="utf-8") as f:
         extract = f.read()
-    assert "linkId = 'infant'" not in extract
+    # read only through FHIRPath: not recorded
     assert "linkId = 'end_refer'" not in extract
+    # also read by a CQL define of a later form (a path calculate): CQL reads it from the visit's
+    # responses too (SessionAnswer), so it is not recorded either
+    assert "linkId = 'infant'" not in extract
     assert "linkId = 'age_months'" in extract
     assert "linkId = 'danger_sign'" in extract
 
@@ -211,3 +214,11 @@ def test_the_libraries_translate(built, tmp_path):
         ["java", "-cp", _TRANSLATOR_CP, runner, str(tmp_path), *sources], capture_output=True, text=True, timeout=600
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_calculate_reading_only_earlier_forms_stays_cql(built):
+    # its FHIRPath would read the carried items; it was a bare `.answer` for DiagnosisList in
+    # Global ALMANACH's Treatment, which android-fhir cannot convert
+    item = _by_link_id(_questionnaire(built, "history-and-physical"))["infant_again"]
+    assert _expression(item, "calculatedExpression") is None
+    assert _expression(item, "initialExpression") == "Calc_infant_again"

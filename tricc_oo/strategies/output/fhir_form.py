@@ -2432,10 +2432,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             references = self._collect_calculate_references(expression)
             captured_in_questionnaire = any(
                 not isinstance(ref, TriccReference)
-                and (
-                    self._find_item_by_link_id(q.get("item", []), get_export_name(ref)) is not None
-                    or self._is_session_value(ref)
-                )
+                and self._find_item_by_link_id(q.get("item", []), get_export_name(ref)) is not None
                 for ref in references
             )
 

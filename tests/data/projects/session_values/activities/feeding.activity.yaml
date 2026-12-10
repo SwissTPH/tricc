@@ -5,7 +5,11 @@ process: history-and-physical
 nodes:
   - {id: f_start, type: start}
   - {id: f_meals, type: integer, name: meals, label: Meals a day}
+  - {id: f_copy, type: calculate, name: infant_again, label: Infant again, calculate: '"age_months" < 2'}
+  - {id: f_note, type: note, name: infant_note, label: Young infant, relevance: '"infant_again" is true'}
   - {id: f_end, type: activity_end}
 edges:
   - {id: f_e1, source: f_start, target: f_meals}
-  - {id: f_e2, source: f_meals, target: f_end}
+  - {id: f_e2, source: f_meals, target: f_copy}
+  - {id: f_e3, source: f_copy, target: f_note}
+  - {id: f_e4, source: f_note, target: f_end}
