@@ -1,0 +1,25 @@
+id: registration
+name: seg_registration
+title: Registration
+process: registration
+nodes:
+  - {id: r_start, type: start}
+  - {id: r_age, type: integer, name: age_months, label: Age in months}
+  - {id: r_infant, type: calculate, name: infant, label: Infant, calculate: '"age_months" < 2'}
+  - id: r_danger
+    type: select_yesno
+    name: danger_sign
+    label: Danger sign
+    options:
+      - {id: r_danger_yes, name: "yes", label: "Yes"}
+      - {id: r_danger_no, name: "no", label: "No"}
+  - {id: r_check, type: rhombus, label: "Danger sign?", reference: '"danger_sign" = true'}
+  - {id: r_refer, type: end, name: end_refer, label: Refer now}
+  - {id: r_end, type: activity_end}
+edges:
+  - {id: r_e1, source: r_start, target: r_age}
+  - {id: r_e2, source: r_age, target: r_infant}
+  - {id: r_e3, source: r_infant, target: r_danger}
+  - {id: r_e4, source: r_danger, target: r_check, value: follow}
+  - {id: r_e5, source: r_check, target: r_refer, value: "yes"}
+  - {id: r_e6, source: r_check, target: r_end, value: "no"}

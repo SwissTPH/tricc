@@ -1,0 +1,13 @@
+# fix/20261210-calculate-constant-in-flow.md: a calculate on the flow with a constant expression
+# is that constant whether or not the flow reaches it (W_CALCULATE_CONSTANT_IN_FLOW); without an
+# expression it is true when reached.
+title: Constant in flow
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+interventions:
+  - id: tests
+    name: tests
+    title: Tests
+    activity:
+      - activities/tests.activity.yaml

@@ -1,0 +1,33 @@
+id: assess
+name: seg_assess
+title: Assess
+process: history-and-physical
+nodes:
+  - {id: a_s, type: start}
+  - id: a_cough
+    type: select_yesno
+    name: cough
+    label: Cough
+    options:
+      - {id: a_cough_y, name: "yes", label: "Yes"}
+      - {id: a_cough_n, name: "no", label: "No"}
+  - id: a_fever
+    type: select_yesno
+    name: fever
+    label: Fever
+    options:
+      - {id: a_fever_y, name: "yes", label: "Yes"}
+      - {id: a_fever_n, name: "no", label: "No"}
+  - {id: a_dx1, type: calculate, name: pneumonia, label: Pneumonia, calculate: '"cough" = true'}
+  - {id: a_dx2, type: calculate, name: malaria, label: Malaria, calculate: '"fever" = true'}
+  - {id: a_list, type: calculate, name: dx_text, label: Diagnoses, calculate: 'DiagnosisList("pneumonia", "malaria")'}
+  - {id: a_show, type: note, name: dx_note, label: 'Diagnoses: ${dx_text}', relevance: '"dx_text" != '''''}
+  - {id: a_e, type: activity_end}
+edges:
+  - {id: a_e1, source: a_s, target: a_cough}
+  - {id: a_e2, source: a_cough, target: a_fever, value: follow}
+  - {id: a_e3, source: a_fever, target: a_dx1, value: follow}
+  - {id: a_e4, source: a_dx1, target: a_dx2}
+  - {id: a_e5, source: a_dx2, target: a_list}
+  - {id: a_e6, source: a_list, target: a_show}
+  - {id: a_e7, source: a_show, target: a_e}

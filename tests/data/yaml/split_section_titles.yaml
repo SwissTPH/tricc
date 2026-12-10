@@ -1,0 +1,59 @@
+# A call in the middle of an activity splits it into sections; only the first section carries
+# the activity's title (fix/20261210-fhir-repeated-section-titles.md).
+
+id: treat_main
+title: "Visit"
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: treat_main
+    label: "Start"
+    name: start_treat
+  - id: cough
+    type: select_yesno
+    name: cough
+    label: "Cough?"
+    options:
+      - {id: cough_y, name: "yes", label: "Yes"}
+      - {id: cough_n, name: "no", label: "No"}
+  - {id: call_treatment, type: goto, name: call_treatment, label: "Treatment", link: treatment}
+  - {id: end, type: end, label: "End", name: end_treat}
+
+edges:
+  - {id: e1, source: start, target: cough}
+  - {id: e2, source: cough, target: call_treatment, value: follow}
+  - {id: e3, source: call_treatment, target: end}
+
+---
+id: treatment
+title: "Treatment"
+process: main
+
+nodes:
+  - {id: t_start, type: activity_start, label: "Treatment", name: start_treatment}
+  - {id: t_first, type: note, name: first_note, label: "Before the drug", relevance: '"cough" = true'}
+  - {id: t_call, type: goto, name: call_amoxicillin, label: "Amoxicillin", link: amoxicillin}
+  - {id: t_after, type: note, name: after_note, label: "After the drug", relevance: '"cough" = true'}
+  - {id: t_end, type: activity_end}
+
+edges:
+  - {id: t_e1, source: t_start, target: t_first}
+  - {id: t_e2, source: t_first, target: t_call}
+  - {id: t_e3, source: t_call, target: t_after}
+  - {id: t_e4, source: t_after, target: t_end}
+
+---
+id: amoxicillin
+title: "Amoxicillin"
+process: main
+
+nodes:
+  - {id: a_start, type: activity_start, label: "Amoxicillin", name: start_amoxicillin}
+  - {id: a_dose, type: note, name: amox_dose, label: "Give amoxicillin", relevance: '"cough" = true'}
+  - {id: a_end, type: activity_end}
+
+edges:
+  - {id: a_e1, source: a_start, target: a_dose}
+  - {id: a_e2, source: a_dose, target: a_end}

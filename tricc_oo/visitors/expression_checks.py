@@ -9,6 +9,9 @@
   on a number (an integer or decimal question, a calculate computing a number), or a relevance or
   diagnosis condition that computes a number (``if … then 1 else 0``). The exports still read the
   number as a boolean (``>= 1`` / ``= 0``, ``number_truth``); the content should be a boolean.
+* ``W_CALCULATE_CONSTANT_IN_FLOW`` (fix/20261210-calculate-constant-in-flow.md): a calculate
+  reached through the flow whose expression is a constant (``true``): its value is that constant
+  whether or not the flow reaches it. Without an expression it is "reached" (the sequence logic).
 * The output capability check (feature/20261125-output-capabilities.md) walks the same nodes
   (:mod:`tricc_oo.converters.capabilities`).
 """
@@ -306,4 +309,36 @@ def check_boolean_tests(project: Any) -> List[str]:
     findings = list(dict.fromkeys(findings))
     for message in findings:
         logger.warning(f"{W_BOOLEAN_TEST_ON_NUMBER}: {message}")
+    return findings
+
+
+W_CALCULATE_CONSTANT_IN_FLOW = "W_CALCULATE_CONSTANT_IN_FLOW"
+
+
+def check_constant_calculates(project: Any) -> List[str]:
+    """Warn about a calculate on the flow with a constant expression (``W_CALCULATE_CONSTANT_IN_FLOW``).
+
+    A calculate with an expression takes it as its value wherever it is drawn; only a calculate
+    without one is true when the flow reaches it. A constant (``calculate: "true"``) behind a
+    rhombus is therefore true for every patient, which is never what the drawing says.
+
+    Args:
+        project: The loaded project (before the walk).
+
+    Returns:
+        The messages (empty when there is nothing to report).
+    """
+    findings: List[str] = []
+    for node in project_nodes(project):
+        if getattr(node, "tricc_type", None) != TriccNodeType.calculate or not getattr(node, "prev_nodes", None):
+            continue
+        expr = getattr(node, "expression_reference", None) or getattr(node, "expression", None)
+        if isinstance(expr, TriccStatic):
+            findings.append(
+                f"{node_label(node)}: its value is always {expr.value!r}, whether or not the flow reaches it; "
+                "remove the expression so it is true when reached"
+            )
+    findings = list(dict.fromkeys(findings))
+    for message in findings:
+        logger.warning(f"{W_CALCULATE_CONSTANT_IN_FLOW}: {message}")
     return findings

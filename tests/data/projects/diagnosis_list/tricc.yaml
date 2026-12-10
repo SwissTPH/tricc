@@ -1,0 +1,15 @@
+# fix/20261210-fhir-diagnosis-list.md: DiagnosisList is the labels of the diagnoses that hold.
+# FHIRPath reads them from a Parameters contained in the Questionnaire; CQL combines them.
+title: Diagnosis list
+input_strategy: YamlStrategy
+output_strategies:
+  - OpenSRPStrategy
+terminology:
+  - terminology/*.codesystem.json
+interventions:
+  - id: visit
+    name: visit
+    title: Visit
+    activity:
+      - activities/assess.activity.yaml
+      - activities/treat.activity.yaml

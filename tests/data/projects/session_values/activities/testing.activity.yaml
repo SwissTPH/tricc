@@ -1,0 +1,16 @@
+id: testing
+name: seg_testing
+title: Testing
+process: diagnostic-testing
+nodes:
+  - {id: t_start, type: start}
+  - {id: t_rdt, type: select_yesno, name: rdt_done, label: RDT done}
+  # Max() has no FHIRPath form: computed in CQL, which reads cough_weeks from the visit's responses
+  - {id: t_long, type: calculate, name: long_cough, label: Long cough, calculate: 'Max("cough_weeks", 0) > 2'}
+  - {id: t_xray, type: select_yesno, name: xray_done, label: X-ray done, relevance: '"long_cough" is true'}
+  - {id: t_end, type: activity_end}
+edges:
+  - {id: t_e1, source: t_start, target: t_rdt}
+  - {id: t_e2, source: t_rdt, target: t_long, value: follow}
+  - {id: t_e3, source: t_long, target: t_xray}
+  - {id: t_e4, source: t_xray, target: t_end, value: follow}

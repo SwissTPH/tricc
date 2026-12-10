@@ -68,13 +68,13 @@ nodes:
     type: calculate
     name: fever_high
     label: "Temperature at or above 37.5"
-    calculate: "fever >= 37.5"
+    calculate: '"fever" >= 37.5'
 
   - id: a_note
     type: note
     name: fever_note
     label: "Fever confirmed from triage temperature."
-    relevance: "fever_high = true"
+    relevance: '"fever_high" is true'
 
   - id: a_end
     type: end
