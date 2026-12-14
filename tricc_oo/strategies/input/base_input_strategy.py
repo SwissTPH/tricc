@@ -95,28 +95,23 @@ class BaseInputStrategy:
             app.activity = app
             app.group = app
             # setting the activity/group to main
+            # The segments run one after the other: the processes in care order, the segments of
+            # a process in the intervention's order, each waiting for the previous one. An `end`
+            # in a segment then stops every later one, whatever order the walk reaches their
+            # nodes in (fix/20261214-segment-end-gating.md).
             prev_bridge = root
-            prev_process = None
+            prev_page = None
             for process in self.processes:
-                if process in sorted_pages:
-                    nodes = {page.id: page for page in sorted_pages[process]}
-                    if prev_process:
-                        prev_bridge = get_activity_wait(
-                            prev_bridge,
-                            sorted_pages[prev_process],
-                            nodes.values(),
-                            activity=app,
-                        )
+                for page in sorted_pages.get(process, []):
+                    if prev_page is not None:
+                        prev_bridge = get_activity_wait(prev_bridge, [prev_page], [page], activity=app)
                     else:
-                        for a in nodes:
-                            set_prev_next_node(prev_bridge, a, edge_only=True)
+                        set_prev_next_node(prev_bridge, page, edge_only=True)
                     app.nodes[prev_bridge.id] = prev_bridge
-
-                    for n in nodes.values():
-                        n.activity = app
-                        n.group = app
-                        app.nodes[n.id] = n
-                    prev_process = process
+                    page.activity = app
+                    page.group = app
+                    app.nodes[page.id] = page
+                    prev_page = page
 
             return app
         else:

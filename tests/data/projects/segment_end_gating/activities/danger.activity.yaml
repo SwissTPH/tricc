@@ -1,0 +1,11 @@
+id: danger
+title: Danger signs
+nodes:
+  - {id: d_start, type: activity_start, name: danger, label: Danger signs}
+  - {id: d_q1, type: integer, name: resp_rate, label: Breaths per minute}
+  - {id: d_q2, type: integer, name: convulsions, label: Convulsions count}
+  - {id: d_end, type: activity_end}
+edges:
+  - {id: d_e1, source: d_start, target: d_q1}
+  - {id: d_e2, source: d_q1, target: d_q2}
+  - {id: d_e3, source: d_q2, target: d_end}

@@ -1,0 +1,13 @@
+id: registration
+title: Registration
+nodes:
+  - {id: r_start, type: activity_start, name: registration, label: Registration}
+  - {id: r_age, type: integer, name: age_months, label: Age in months}
+  - {id: r_rh, type: rhombus, name: too_young_, label: "Too young?", reference: '"age_months" < 2'}
+  - {id: r_stop, type: end, name: end_reg}
+  - {id: r_end, type: activity_end}
+edges:
+  - {id: r_e1, source: r_start, target: r_age}
+  - {id: r_e2, source: r_age, target: r_rh}
+  - {id: r_e3, source: r_rh, target: r_stop, value: "Yes"}
+  - {id: r_e4, source: r_rh, target: r_end, value: "No"}
