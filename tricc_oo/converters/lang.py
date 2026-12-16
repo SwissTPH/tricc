@@ -1,15 +1,12 @@
 """The shared expression-language package ``tricc_oo/lang/`` (feature/20261125-expression-languages.md).
 
 Reads the package's data files (``VERSION``, ``errors.json``, ``functions.json``,
-``meaning.json``) and parses CQL expressions with the TRICC profile (``tricc_cql.g4``), naming a
-construct outside the profile with the message of ``errors.json``.
+``meaning.json``; loaded by ``lang_data``) and parses CQL expressions with the TRICC profile
+(``tricc_cql.g4``), naming a construct outside the profile with the message of ``errors.json``.
 """
 
 from __future__ import annotations
 
-import functools
-import json
-import os
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -18,30 +15,7 @@ from antlr4.error.ErrorListener import ErrorListener
 
 from tricc_oo.converters.cql.tricc_cqlLexer import tricc_cqlLexer
 from tricc_oo.converters.cql.tricc_cqlParser import tricc_cqlParser
-
-#: the package folder, shipped in the wheel (``package-data``)
-LANG_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "lang")
-
-
-@functools.lru_cache(maxsize=1)
-def lang_version() -> str:
-    """The package version (``tricc_oo/lang/VERSION``)."""
-    with open(os.path.join(LANG_DIR, "VERSION"), encoding="utf-8") as file:
-        return file.read().strip()
-
-
-@functools.lru_cache(maxsize=None)
-def load_lang_json(name: str) -> Dict[str, Any]:
-    """A JSON file of the package, e.g. ``errors.json`` or ``feel/cells.json``.
-
-    Args:
-        name: Path relative to ``tricc_oo/lang/``.
-
-    Returns:
-        The parsed JSON object.
-    """
-    with open(os.path.join(LANG_DIR, name), encoding="utf-8") as file:
-        return json.load(file)
+from tricc_oo.converters.lang_data import LANG_DIR, lang_version, load_lang_json  # noqa: F401 (re-exported)
 
 
 def error_code(kind: str) -> str:

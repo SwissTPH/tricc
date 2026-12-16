@@ -13,6 +13,14 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set
 
+from tricc_oo.converters.lang_data import (
+    builtin_input,
+    builtin_table,
+    builtin_table_aliases,
+    builtin_tables,
+    input_codes,
+    input_reads,
+)
 from tricc_oo.data.anthro.ranges import merge_sex_ranges
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -55,20 +63,20 @@ def _load_rows(filename: str, by_age: bool) -> tuple:
     return tuple(rows)
 
 
-#: WHO child growth standards shipped with TRICC (SOURCES.md): table id -> (data file, x read)
+#: WHO child growth standards shipped with TRICC (SOURCES.md): table id -> (data file, x read);
+#: the ids, aliases, inputs and outputs are those of the lang package ``tricc_oo/lang/tables.json``
 WHO_TABLES: Dict[str, tuple] = {
-    "wfa": ("wfa.json", "age in days"),
-    "wfl": ("wfl.json", "length in cm, 45-110"),
-    "wfh": ("wfh.json", "height in cm, 65-120"),
-    "lhfa": ("lhfa.json", "age in days"),
-    "bfa": ("bfa.json", "age in days"),
-    "hcfa": ("hcfa.json", "age in days"),
-    "acfa": ("acfa.json", "age in days, from 91"),
-    "tsfa": ("tsfa.json", "age in days, from 91"),
-    "ssfa": ("ssfa.json", "age in days, from 91"),
+    tid: (entry["data"], input_reads(builtin_input(tid, "x") or {}))
+    for tid, entry in builtin_tables().items()
+    if entry["kind"] == "growth"
 }
 #: other ids of the same tables
-WHO_TABLE_ALIASES: Dict[str, str] = {"lfa": "lhfa", "hfa": "lhfa", "bmi": "bfa"}
+WHO_TABLE_ALIASES: Dict[str, str] = {alias: tid for alias, tid in builtin_table_aliases().items() if tid in WHO_TABLES}
+
+
+def _by_age(tid: str) -> bool:
+    """Whether the ``x`` of table ``tid`` is an age in days (its last bin is then closed above)."""
+    return (builtin_input(tid, "x") or {}).get("unit") == "d"
 
 
 def _loader(filename: str, by_age: bool) -> Callable[[], List[Dict[str, Any]]]:
@@ -77,7 +85,7 @@ def _loader(filename: str, by_age: bool) -> Callable[[], List[Dict[str, Any]]]:
 
 # Map table id → loader returning list of choice-oriented dicts.
 _LOADERS: Dict[str, Callable[[], List[Dict[str, Any]]]] = {
-    tid: _loader(filename, x.startswith("age")) for tid, (filename, x) in WHO_TABLES.items()
+    tid: _loader(filename, _by_age(tid)) for tid, (filename, _x) in WHO_TABLES.items()
 }
 _LOADERS.update({alias: _LOADERS[tid] for alias, tid in WHO_TABLE_ALIASES.items()})
 
@@ -87,6 +95,11 @@ def builtin_table_x(table_id: Any) -> Optional[str]:
     tid = normalize_table_id(table_id)
     entry = WHO_TABLES.get(WHO_TABLE_ALIASES.get(tid, tid))
     return entry[1] if entry else None
+
+
+def builtin_sex_codes(table_id: Any) -> List[str]:
+    """The codes the ``sex`` input of built-in table ``table_id`` compares with (``male``, ``female``)."""
+    return input_codes(builtin_input(normalize_table_id(table_id), "sex"))
 
 
 def get_supported_tables() -> Set[str]:
@@ -126,12 +139,13 @@ def _builtin_table(tid: str) -> "DecisionTable":
     from tricc_oo.models.decision_table import DecisionTable, TableColumn
 
     rows = get_choice_rows(tid)
+    entry = builtin_table(tid)
     return DecisionTable(
         id=tid,
         title=f"WHO LMS {tid}",
-        hit_policy="first",
-        inputs=[TableColumn(name="sex", type="string"), TableColumn(name="x", type="decimal")],
-        outputs=[TableColumn(name=n, type="decimal") for n in ("l", "m", "s")],
+        hit_policy=entry["hit_policy"],
+        inputs=[TableColumn(name=c["name"], type=c["type"]) for c in entry["inputs"]],
+        outputs=[TableColumn(name=c["name"], type=c["type"]) for c in entry["outputs"]],
         rules=[
             [
                 f"'{r['sex']}'",

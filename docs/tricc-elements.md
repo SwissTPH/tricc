@@ -82,7 +82,8 @@ This page documents TRICC modeling elements and their meaning based on:
   `bfa` (`bmi`), `hcfa`, `acfa`, `tsfa`, `ssfa` (`x` the age in days), `wfl` / `wfh` (`x` the
   length / height in cm); sources in `tricc_oo/data/anthro/SOURCES.md`. A project table of the
   same id replaces a built-in one; using a built-in one is a `W_DMN_TABLE_BUILTIN` warning
-  naming the node. When the `sex` argument of such a call is a select whose options include
+  naming the node. The table ids, aliases, inputs and outputs (not the rows) are in the lang
+  package, `tricc_oo/lang/tables.json`, which DrawTRICC reads too. When the `sex` argument of such a call is a select whose options include
   neither `male` nor `female` (for example `CHE.A.DE17` / `CHE.A.DE18`), no row ever matches and
   the z-score is always empty: a `W_DMN_INPUT_CODES` warning names the codes found and the codes
   expected. Make the select answer `male` / `female`, or add `tables/<id>.yaml` with the project's
@@ -206,7 +207,11 @@ editor's results on the shared vectors.
 `E_DMN_ARG_TWICE`), `E_ALIAS_UNKNOWN_INPUT`, `E_PARAM_RETRIEVAL_UNKNOWN`, `E_DMN_UNIT`. A table no expression
 calls is a warning. `E_DMN_TABLE_UNKNOWN` says how to add the table (for `DrugDosage`, the
 `drugs_js_to_tables` command); `tricc.yaml` is read from the first `-i` folder, there is no
-command-line option for tables.
+command-line option for tables. A `Zscore` / `Izscore` on a project table without the inputs
+`sex`, `x` (first, in that order) or the outputs `l`, `m`, `s` is `E_DMN_LMS_COLUMNS`. The table
+functions, the `DrugDosage` binding and the texts of `E_DMN_TABLE_UNKNOWN`, `W_DMN_TABLE_BUILTIN`
+and `E_DMN_LMS_COLUMNS` come from the lang package (`functions.json`, `errors.json` `messages`),
+shared with the editor.
 
 ## Calculate functions
 
