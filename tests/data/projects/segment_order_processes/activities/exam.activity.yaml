@@ -1,0 +1,9 @@
+id: exam
+title: Examination
+nodes:
+  - {id: e_start, type: activity_start, name: exam, label: Examination}
+  - {id: e_q, type: decimal, name: temperature, label: Temperature}
+  - {id: e_end, type: activity_end}
+edges:
+  - {id: e_e1, source: e_start, target: e_q}
+  - {id: e_e2, source: e_q, target: e_end}

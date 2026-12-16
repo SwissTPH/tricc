@@ -760,6 +760,11 @@ This supports clinical scoring patterns (e.g. subtract points when a risk factor
   - `activity_end`: marks activity completion.
   - `end`: terminates encounter/process path.
 
+The segments (pages with a `start` and a `process`) run one after the other: the processes in
+care order, the segments of one process in the order of the intervention's `activity` list,
+each waiting for the previous one. An `end` reached in a segment therefore stops every later
+segment, of the same process or of a later one, never an earlier one.
+
 ## Experimental page behavior
 
 If the activity root has `status="experimental"`, TRICC limits page processing intentionally.

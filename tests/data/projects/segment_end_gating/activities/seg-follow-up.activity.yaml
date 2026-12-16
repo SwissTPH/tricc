@@ -1,0 +1,15 @@
+id: seg-follow-up
+name: seg_follow_up
+title: Follow-up (segment)
+process: registration
+nodes:
+  - {id: sf_start, type: start}
+  - {id: sf_q, type: select_yesno, name: is_follow_up, label: "Follow-up visit?"}
+  - {id: sf_goto, type: goto, link: follow-up}
+  - {id: sf_stop, type: end, name: end_follow_up}
+  - {id: sf_end, type: activity_end}
+edges:
+  - {id: sf_e1, source: sf_start, target: sf_q}
+  - {id: sf_e2, source: sf_q, target: sf_goto, value: "Yes"}
+  - {id: sf_e3, source: sf_goto, target: sf_stop}
+  - {id: sf_e4, source: sf_q, target: sf_end, value: "No"}

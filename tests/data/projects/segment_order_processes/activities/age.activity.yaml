@@ -1,0 +1,9 @@
+id: age
+title: Age
+nodes:
+  - {id: a_start, type: activity_start, name: age, label: Age}
+  - {id: a_q, type: integer, name: age_years, label: Age in years}
+  - {id: a_end, type: activity_end}
+edges:
+  - {id: a_e1, source: a_start, target: a_q}
+  - {id: a_e2, source: a_q, target: a_end}

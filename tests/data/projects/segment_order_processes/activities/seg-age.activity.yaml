@@ -1,0 +1,11 @@
+id: seg-age
+name: seg_age
+title: Age (segment)
+process: registration
+nodes:
+  - {id: sa_start, type: start}
+  - {id: sa_goto, type: goto, link: age}
+  - {id: sa_end, type: activity_end}
+edges:
+  - {id: sa_e1, source: sa_start, target: sa_goto}
+  - {id: sa_e2, source: sa_goto, target: sa_end}

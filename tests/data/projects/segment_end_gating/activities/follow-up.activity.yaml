@@ -1,0 +1,9 @@
+id: follow-up
+title: Follow-up
+nodes:
+  - {id: f_start, type: activity_start, name: follow_up, label: Follow-up}
+  - {id: f_q, type: integer, name: days_since, label: Days since last visit}
+  - {id: f_end, type: activity_end}
+edges:
+  - {id: f_e1, source: f_start, target: f_q}
+  - {id: f_e2, source: f_q, target: f_end}

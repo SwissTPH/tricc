@@ -1,0 +1,18 @@
+# fix/20261214-segment-end-gating.md (#187): three segments of one process, the first two
+# calling an activity through a goto (Global ALMANACH's registration and follow-up); the
+# registration ends the visit for a young infant, the follow-up after its questions.
+title: Segment end gating
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+interventions:
+  - id: visit
+    name: visit
+    title: Visit
+    activity:
+      - activities/seg-registration.activity.yaml
+      - activities/seg-follow-up.activity.yaml
+      - activities/seg-danger.activity.yaml
+      - activities/registration.activity.yaml
+      - activities/follow-up.activity.yaml
+      - activities/danger.activity.yaml

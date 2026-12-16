@@ -1,0 +1,15 @@
+id: seg-weight
+name: seg_weight
+title: Weight (segment)
+process: registration
+nodes:
+  - {id: sw_start, type: start}
+  - {id: sw_q, type: decimal, name: weight_kg, label: Weight (kg)}
+  - {id: sw_rh, type: rhombus, name: too_light_, label: "Too light?", reference: '"weight_kg" < 2'}
+  - {id: sw_stop, type: end, name: end_weight}
+  - {id: sw_end, type: activity_end}
+edges:
+  - {id: sw_e1, source: sw_start, target: sw_q}
+  - {id: sw_e2, source: sw_q, target: sw_rh}
+  - {id: sw_e3, source: sw_rh, target: sw_stop, value: "Yes"}
+  - {id: sw_e4, source: sw_rh, target: sw_end, value: "No"}

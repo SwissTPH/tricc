@@ -1,0 +1,20 @@
+# fix/20261214-segment-end-gating.md (#187): two processes with two segments each, listed out of
+# care order and out of file-name order. The registration segments come first (care order), each
+# process's segments in the order of this list; an end in a segment stops every later one, in its
+# process and in the next.
+title: Segment order across processes
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+interventions:
+  - id: visit
+    name: visit
+    title: Visit
+    activity:
+      - activities/seg-symptoms.activity.yaml
+      - activities/seg-weight.activity.yaml
+      - activities/seg-exam.activity.yaml
+      - activities/seg-age.activity.yaml
+      - activities/symptoms.activity.yaml
+      - activities/exam.activity.yaml
+      - activities/age.activity.yaml
