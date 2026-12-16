@@ -81,28 +81,30 @@ gets a different fingerprint. The question row of each instance filters on its o
 `generate_xls_form_export` writes a choice row only for the first `(list_name, value)` it
 meets, so only instance 1's fingerprint is on a choice row.
 
-The condition as authored is still there: every instance's option is made by `make_instance`
-from the activity's template option (instance 0), reachable through `base_instance`, whose
-`relevance` keeps the unbound reference (`more(mc_val, 5)`).
+The structure of the condition does not depend on the instance: only the nodes its references
+are bound to do, and the nodes of every instance keep the same `name` (`mc_val`).
 
 ### 2. Fix
 
-Rule: the fingerprint of a select option's condition is the hash of the condition on the
-root of the option's `base_instance` chain (the condition as authored, before instance and
-version renaming); if the root has no condition, the option's own condition. The choice
-row (`generate_choice_filter` on a `TriccNodeSelectOption`) and the question's
-`choice_filter` (on a `TriccNodeSelectOne` / `TriccNodeSelectMultiple`) both use this one
-function, `option_filter_fingerprint`. Each question row pairs the fingerprint with its own
-instance's bound condition, as before.
+Rule: the fingerprint of a select option's condition is a blake2b hash (6 bytes, hex) of
+`repr(expression_structural_key(relevance, name_only=True))`, the name-only key behind
+`TriccOperation.origin_signature`: node references count by node name, not by node, so the same
+authored condition gives the same fingerprint in every instance and in every build (`hash()` /
+`origin_signature` itself is salted per process, so it is not used as the value). The choice
+row (`generate_choice_filter` on a `TriccNodeSelectOption`) and the question's `choice_filter`
+(on a `TriccNodeSelectOne` / `TriccNodeSelectMultiple`) both use this one function,
+`option_filter_fingerprint`. Each question row pairs the fingerprint with its own instance's
+bound condition, as before.
 
 So all instances of a question share one fingerprint, which the single shared choice row
-carries. Several options with the same authored condition share a fingerprint; the question
-row writes it once (the `relevances` dict was already keyed by fingerprint).
+carries. Several options with the same condition share a fingerprint; the question row writes
+it once (the `relevances` dict was already keyed by fingerprint).
 
 ### 3. Code checklist
 
 - [x] `option_filter_fingerprint(option)` in `tricc_oo/serializers/xls_form.py`.
 - [x] `generate_choice_filter` uses it for the option row and for the question row.
+- [x] Fingerprint from the name-only structural key (`expression_structural_key`), not from `str()` of the bound condition.
 - [x] No change to `generate_xls_form_export` (one choice row per `(list_name, value)` stays).
 - [x] `CHANGELOG.md` (Fixed).
 
@@ -130,3 +132,6 @@ None.
 
 - 2026-12-16: fingerprint from the original (authored) condition, not one choice list per
   instance nor duplicate choice rows (pyxform rejects duplicate choice names) (in conversation).
+- 2026-12-16: fingerprint from the name-only structure of the option's TriccOperation
+  (references by name), stable across instances and builds, rather than from the
+  `base_instance` template copy (@delcroip, in conversation).
