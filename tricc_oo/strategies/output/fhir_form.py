@@ -982,7 +982,7 @@ class FHIRStrategy(BaseOutPutStrategy):
 
         A disabled item stays required in the Questionnaire. The SDC renderer ignores
         ``required`` while ``enableWhen`` or ``enableWhenExpression`` is false, and
-        while the item is hidden. Display, group, hidden and trigger items are never
+        while the item is hidden. Display, group, hidden and acknowledge items are never
         required.
         """
         if hidden or fhir_type in ("group", "display"):

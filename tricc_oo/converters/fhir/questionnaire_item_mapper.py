@@ -73,6 +73,9 @@ NODE_TYPE_TO_FHIR: Dict[str, Tuple[str, bool, bool]] = {
     TriccNodeType.select_multiple:  (FHIR_TYPE_CHOICE,   True,  False),
     # Display / note
     TriccNodeType.note:             (FHIR_TYPE_DISPLAY,  False, False),
+    # Acknowledge button (odk_type acknowledge; legacy odk_type trigger).
+    TriccNodeType.acknowledge:      (FHIR_TYPE_BOOLEAN,  False, False),
+    TriccNodeType.trigger:          (FHIR_TYPE_BOOLEAN,  False, False),
     TriccNodeType.help:             (FHIR_TYPE_DISPLAY,  False, False),
     TriccNodeType.hint:             (FHIR_TYPE_DISPLAY,  False, False),
     # Calculate (hidden, populated via CQL initialExpression)

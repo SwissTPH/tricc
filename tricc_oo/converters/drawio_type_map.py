@@ -34,6 +34,7 @@ from tricc_oo.models.tricc import (
     TriccNodeSelectOne,
     TriccNodeSelectYesNo,
     TriccNodeNote,
+    TriccNodeTrigger,
 )
 TYPE_MAP = {
     TriccNodeType.start: {
@@ -55,11 +56,19 @@ TYPE_MAP = {
         "mandatory_attributes": ["label", "name"],
         "model": TriccNodeNote,
     },
-    TriccNodeType.trigger: {
+    TriccNodeType.acknowledge: {
         "objects": ["UserObject", "object"],
-        "attributes": ["relevance", "priority", "concept_type"],
+        "attributes": [
+            "relevance",
+            "priority",
+            "required",
+            "hint",
+            "help",
+            "save",
+            "concept_type",
+        ],
         "mandatory_attributes": ["label", "name"],
-        "model": TriccNodeNote,
+        "model": TriccNodeTrigger,
     },
     TriccNodeType.hint: {
         "objects": ["UserObject", "object"],
@@ -384,3 +393,6 @@ TYPE_MAP = {
     #     "model": TriccNodeNumber
     # },
 }
+
+# Older diagrams wrote odk_type="trigger" for the acknowledge button.
+TYPE_MAP[TriccNodeType.trigger] = TYPE_MAP[TriccNodeType.acknowledge]

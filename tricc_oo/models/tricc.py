@@ -346,7 +346,9 @@ class TriccNodeDate(TriccNodeInputModel):
 
 
 class TriccNodeTrigger(TriccNodeInputModel):
-    tricc_type: TriccNodeType = TriccNodeType.trigger
+    """Acknowledge button. Authors set odk_type ``acknowledge`` (legacy: ``trigger``)."""
+
+    tricc_type: TriccNodeType = TriccNodeType.acknowledge
 
 class TriccNodeMainStart(TriccNodeBaseModel):
     tricc_type: TriccNodeType = TriccNodeType.start

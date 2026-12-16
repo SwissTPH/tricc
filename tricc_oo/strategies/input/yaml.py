@@ -85,6 +85,7 @@ from tricc_oo.models.tricc import (
     TriccNodeDecimal,
     TriccNodeQuantity,
     TriccNodeText,
+    TriccNodeTrigger,
     TriccNodeGoTo,
     TriccNodeBlock,
     TriccNodeLinkIn,
@@ -338,6 +339,17 @@ NODE_TYPE_MAP: Dict[str, Dict[str, Any]] = {
         "model": TriccNodeNote,
         "attrs": ["label", "name", "relevance", "hint", "help"],
         "tricc_type": TriccNodeType.note,
+    },
+    "acknowledge": {
+        "model": TriccNodeTrigger,
+        "attrs": ["label", "name", "relevance", "required", "hint", "help", "save"],
+        "tricc_type": TriccNodeType.acknowledge,
+    },
+    # Legacy type name for the acknowledge button.
+    "trigger": {
+        "model": TriccNodeTrigger,
+        "attrs": ["label", "name", "relevance", "required", "hint", "help", "save"],
+        "tricc_type": TriccNodeType.acknowledge,
     },
     "integer": {
         "model": TriccNodeInteger,

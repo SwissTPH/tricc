@@ -14,6 +14,12 @@ This page documents TRICC modeling elements and their meaning based on:
 
 ## Question/input elements
 
+- `acknowledge`: a button the user taps to confirm they have read the message.
+  In the diagram the `odk_type` is `acknowledge`. Older diagrams may still say
+  `trigger`; that is the same element. The XLSForm question type stays `trigger`,
+  which is the name ODK uses for this button. This is separate from the `trigger`
+  attribute on calculates and questions (fields that should recalculate the row)
+  and from a PlanDefinition named-event trigger.
 - `note`: informational text shown to users. Display fields (`label`, `hint`,
   `help`, `constraint_message`, `required_message`) on **display models only**
   may embed ODK/JS-style value injection with `${field_name}` (e.g.

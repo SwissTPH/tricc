@@ -53,6 +53,11 @@ class TriccNodeType(StrEnum):
     help = "help-message"
     hint = "hint-message"
     exclusive = "not"
+    # Draw.io odk_type for the acknowledge button. XLSForm still emits type `trigger`
+    # (that is the ODK question type). `trigger` below is the old odk_type for the
+    # same element. Neither is the `trigger` attribute (fields that recalculate a row)
+    # or a PlanDefinition named-event trigger.
+    acknowledge = "acknowledge"
     trigger = "trigger"
     end = "end"
     activity_end = "activity_end"
