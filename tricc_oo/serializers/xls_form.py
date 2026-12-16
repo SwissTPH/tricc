@@ -12,7 +12,8 @@ from tricc_oo.converters.utils import clean_name, remove_html, remove_html_full,
 from tricc_oo.converters.fhir.populate_helper import is_derived_populate
 from tricc_oo.models.base import (
     TriccOperator,
-    TriccOperation, TriccNull, TriccStatic, TriccReference, and_join, TriccNodeType, TriccGroup, branch_values
+    TriccOperation, TriccNull, TriccStatic, TriccReference, and_join, TriccNodeType, TriccGroup, branch_values,
+    expression_structural_key,
 )
 from tricc_oo.text.model import TriccText
 from tricc_oo.models.calculate import (
@@ -484,15 +485,36 @@ def gen_operation_hash(op):
         return h.hexdigest()
 
 
+def _has_condition(relevance):
+    return bool(relevance) and relevance != TriccStatic(True)
+
+
+def option_filter_fingerprint(option):
+    """Fingerprint of a select option's condition, written in the choices ``choice_filter`` column.
+
+    It hashes the name-only structure of the condition (``expression_structural_key`` with
+    ``name_only=True``, the key behind ``TriccOperation.origin_signature``): references count by
+    node name, not by node, so every instance of a repeated activity gets the same fingerprint for
+    the same authored condition. They share one choice list; each question row still pairs the
+    fingerprint with its own instance's condition (see ``generate_choice_filter``). Options with the
+    same condition share a fingerprint. blake2b, not ``hash()``, so the value is stable across builds.
+    """
+    if not _has_condition(option.relevance):
+        return None
+    h = hashlib.blake2b(digest_size=6)
+    h.update(repr(expression_structural_key(option.relevance, name_only=True)).encode("utf-8"))
+    return h.hexdigest()
+
+
 def generate_choice_filter(strategy, node):
-    if isinstance(node, TriccNodeSelectOption) and node.relevance and node.relevance != TriccStatic(True):
-        return gen_operation_hash(node.relevance)
+    if isinstance(node, TriccNodeSelectOption):
+        return option_filter_fingerprint(node)
     if not isinstance(node, (TriccNodeSelectMultiple, TriccNodeSelectOne)):
         return
     relevances = {}
     for o in node.options.values():
-        if o.relevance and o.relevance != TriccStatic(True):
-            key = gen_operation_hash(o.relevance)
+        if _has_condition(o.relevance):
+            key = option_filter_fingerprint(o)
             if key not in relevances:
                 relevances[key] = o.relevance
     if relevances:

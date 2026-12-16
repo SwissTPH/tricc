@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `number('')` is NaN; the value now stays empty. Boolean calculates are still cast.
 
 ### Fixed
+- XLSForm: a select option with a condition, in an activity called more than once, only showed in
+  the first instance. All instances now filter the shared choice list on one fingerprint of the
+  condition, references counted by name (#188, `fix/20261216-select-option-filter-instances.md`).
 - A number used as a boolean is an import warning, `W_BOOLEAN_TEST_ON_NUMBER`: `is [not] true / false`
   on an integer / decimal question or a calculate computing a number, or a relevance or diagnosis
   condition computing 1 / 0. Make it a boolean.
