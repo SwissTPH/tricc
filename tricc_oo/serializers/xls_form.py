@@ -484,15 +484,37 @@ def gen_operation_hash(op):
         return h.hexdigest()
 
 
+def _has_condition(relevance):
+    return bool(relevance) and relevance != TriccStatic(True)
+
+
+def option_filter_fingerprint(option):
+    """Fingerprint of a select option's condition, written in the choices ``choice_filter`` column.
+
+    It hashes the condition as authored, on the root of the option's ``base_instance`` chain, before
+    instance / version renaming bound its references to one instance's nodes. Every instance of a
+    repeated activity shares one choice list, so the fingerprint must be the same for all of them;
+    each question row still pairs it with its own instance's condition (see
+    ``generate_choice_filter``). Falls back to the option's own condition when the root has none.
+    """
+    if not _has_condition(option.relevance):
+        return None
+    root = option
+    while getattr(root, "base_instance", None) is not None:
+        root = root.base_instance
+    original = root.relevance if _has_condition(root.relevance) else option.relevance
+    return gen_operation_hash(original)
+
+
 def generate_choice_filter(strategy, node):
-    if isinstance(node, TriccNodeSelectOption) and node.relevance and node.relevance != TriccStatic(True):
-        return gen_operation_hash(node.relevance)
+    if isinstance(node, TriccNodeSelectOption):
+        return option_filter_fingerprint(node)
     if not isinstance(node, (TriccNodeSelectMultiple, TriccNodeSelectOne)):
         return
     relevances = {}
     for o in node.options.values():
-        if o.relevance and o.relevance != TriccStatic(True):
-            key = gen_operation_hash(o.relevance)
+        if _has_condition(o.relevance):
+            key = option_filter_fingerprint(o)
             if key not in relevances:
                 relevances[key] = o.relevance
     if relevances:
