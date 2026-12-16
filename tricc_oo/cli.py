@@ -90,6 +90,14 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Optional test strategy (does not change deployable output).",
     )
     parser.add_argument(
+        "--app-id",
+        dest="app_ids",
+        action="append",
+        default=None,
+        help="OpenSRP app id(s) the package is tagged for (repeat or comma-separate; "
+        "overrides tricc.yaml outputs.opensrp.app_id).",
+    )
+    parser.add_argument(
         "-l",
         dest="log_level",
         default="i",
@@ -119,6 +127,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         cli_input_strategy=args.input_strategy,
         cli_output_strategy=args.output_strategy,
         test_strategy_name=args.test_strategy,
+        cli_app_ids=args.app_ids,
     )
 
 

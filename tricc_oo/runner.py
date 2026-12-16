@@ -38,7 +38,7 @@ from tricc_oo.converters.project_config import (
     resolve_segment_globs,
     valid_exts_for_strategy,
 )
-from tricc_oo.models.project_config import TriccInterventionConfig, TriccProjectConfig
+from tricc_oo.models.project_config import TriccInterventionConfig, TriccProjectConfig, parse_app_ids
 from tricc_oo.strategies.input.base_input_strategy import BaseInputStrategy
 from tricc_oo.visitors.calls import write_data_needs
 from tricc_oo.strategies.registry import (
@@ -550,6 +550,17 @@ def run_grouped_export(
     return output_strategy
 
 
+def apply_cli_app_ids(project_config: TriccProjectConfig, cli_app_ids: Optional[Sequence[str]]) -> None:
+    """Replace ``outputs.opensrp.app_id`` with the ``--app-id`` values, when there are any.
+
+    Raises:
+        ValueError: ``E_OPENSRP_APP_ID`` for an invalid id.
+    """
+    ids = parse_app_ids(list(cli_app_ids or []), "--app-id")
+    if ids:
+        project_config.outputs.opensrp.app_id = ids
+
+
 def run_project_build(
     in_filepath: str,
     out_path: str,
@@ -558,11 +569,17 @@ def run_project_build(
     cli_output_strategy: Optional[str] = None,
     test_strategy_name: Optional[str] = None,
     precollected_files: Optional[List[str]] = None,
+    cli_app_ids: Optional[Sequence[str]] = None,
 ) -> int:
-    """Load ``tricc.yaml`` from ``in_filepath`` and convert. Returns a process exit code."""
+    """Load ``tricc.yaml`` from ``in_filepath`` and convert. Returns a process exit code.
+
+    ``cli_app_ids`` (``--app-id``) replaces ``tricc.yaml`` ``outputs.opensrp.app_id``
+    (feature/20261216-opensrp-app-id.md).
+    """
     try:
         project_config = load_project_config_for_input(in_filepath)
         enforce_tricc_version(project_config)
+        apply_cli_app_ids(project_config, cli_app_ids)
     except Exception as exc:
         logger.critical("%s", exc)
         return 1

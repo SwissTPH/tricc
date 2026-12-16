@@ -38,10 +38,11 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import stat
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from tricc_oo.converters.duration import to_fhir_duration
 from tricc_oo.converters.fhir.ids import (
@@ -60,6 +61,7 @@ from tricc_oo.converters.fhir.questionnaire_item_mapper import (
 from tricc_oo.converters.fhir.session_helper import not_skipped_condition
 from tricc_oo.converters.fhir.structuremap import target_structuremap_extension
 from tricc_oo.converters.fhir.text_format import TEXT_FORMAT_MARKDOWN
+from tricc_oo.models.project_config import parse_app_ids
 from tricc_oo.strategies.output.fhir_form import (
     DEFAULT_BASE_URL,
     FHIRStrategy,
@@ -99,9 +101,40 @@ CQF_EXT_LIBRARY = "http://hl7.org/fhir/StructureDefinition/cqf-library"
 
 # App package tag — Android/cdss shell sync pulls content with:
 #   ResourceType?_tag=https://smartregister.org/app-id|{app_id}
-# Override via OPENSRP_APP_ID or FHIR_APP_ID (default ``cdss``).
+# Set by --app-id, tricc.yaml outputs.opensrp.app_id, OPENSRP_APP_ID or FHIR_APP_ID, in that
+# order; ``cdss`` with a warning otherwise (feature/20261216-opensrp-app-id.md).
 APP_ID_TAG_SYSTEM = "https://smartregister.org/app-id"
 DEFAULT_OPENSRP_APP_ID = "cdss"
+APP_ID_ENV_VARS = ("OPENSRP_APP_ID", "FHIR_APP_ID")
+
+
+def resolve_app_ids(project: Any) -> Tuple[List[str], Optional[str]]:
+    """The app ids an OpenSRP package is tagged for, and where they come from.
+
+    ``project.outputs["opensrp"]["app_id"]`` (``tricc.yaml``, replaced by ``--app-id``) wins over
+    the ``OPENSRP_APP_ID`` / ``FHIR_APP_ID`` environment variables.
+
+    Args:
+        project: The TriccIntervention being exported.
+
+    Returns:
+        ``(ids, source)``; ``([DEFAULT_OPENSRP_APP_ID], None)`` when nothing is set.
+
+    Raises:
+        ValueError: ``E_OPENSRP_APP_ID`` for an invalid id.
+    """
+    outputs = getattr(project, "outputs", None)
+    opensrp = outputs.get("opensrp") if isinstance(outputs, dict) else None
+    configured = opensrp.get("app_id") if isinstance(opensrp, dict) else None
+    ids = parse_app_ids(configured, "outputs.opensrp.app_id")
+    if ids:
+        return ids, "outputs.opensrp.app_id"
+    for var in APP_ID_ENV_VARS:
+        ids = parse_app_ids(os.environ.get(var), var)
+        if ids:
+            return ids, var
+    return [DEFAULT_OPENSRP_APP_ID], None
+
 
 # Questionnaire.item types that hold no answer. A tree built only from these renders
 # nothing, so it does not make a questionnaire worth emitting.
@@ -161,12 +194,9 @@ class OpenSRPStrategy(FHIRStrategy):
         self.activity_definitions: Dict[str, dict] = {}
         self.composition: Optional[dict] = None
         self.process_chain: List[str] = []
-        # App id for meta.tag (content delivery) — not the package Composition identifier.
-        self.app_id: str = (
-            os.environ.get("OPENSRP_APP_ID")
-            or os.environ.get("FHIR_APP_ID")
-            or DEFAULT_OPENSRP_APP_ID
-        ).strip() or DEFAULT_OPENSRP_APP_ID
+        # App ids for meta.tag (content delivery) — not the package Composition identifier.
+        self.app_ids, self.app_id_source = resolve_app_ids(project)
+        self.app_id: str = self.app_ids[0]
 
     def _boolean_choice_orientation_extension(self) -> Optional[dict]:
         """Yes/No sit side by side in the openSRP questionnaire UI."""
@@ -305,7 +335,7 @@ class OpenSRPStrategy(FHIRStrategy):
         logger.info(
             "OpenSRPStrategy: exported openSRP package to %s (app_id tag=%s)",
             base,
-            self.app_id,
+            ",".join(self.app_ids),
         )
 
     def validate(self):
@@ -1492,6 +1522,9 @@ class OpenSRPStrategy(FHIRStrategy):
             logger.warning("OpenSRP push templates missing at %s", templates)
             return
 
+        # The ids the package is tagged for, as the push helpers read them (APP_ID=bkm,cdss)
+        app_ids = getattr(self, "app_ids", None)
+        app_id_value = ",".join(app_ids) if isinstance(app_ids, list) and app_ids else DEFAULT_OPENSRP_APP_ID
         # Always refresh the push script, the example template, and the Postman helpers
         for name in (
             "push-to-fhir.sh",
@@ -1509,6 +1542,11 @@ class OpenSRPStrategy(FHIRStrategy):
                 continue
             dest = base / name
             shutil.copy2(src, dest)
+            if name == "env.fhir.example":
+                self._write_app_id_setting(dest, app_id_value)
+            elif name == "push-to-fhir.postman_environment.json":
+                # Postman sends APP_ID as the App-Id header: one id
+                self._write_app_id_setting(dest, app_id_value.split(",")[0])
             if name.endswith(".sh"):
                 mode = dest.stat().st_mode
                 dest.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -1522,12 +1560,51 @@ class OpenSRPStrategy(FHIRStrategy):
             logger.info("OpenSRPStrategy: created %s from env.fhir.example", env_dest)
         elif env_dest.exists():
             logger.debug("OpenSRPStrategy: leaving existing %s unchanged", env_dest)
+            local_app_id = self._read_env_value(env_dest, "APP_ID")
+            if local_app_id is not None and local_app_id != app_id_value:
+                logger.warning(
+                    "OpenSRPStrategy: %s sets APP_ID=%s but the package is tagged for %s; "
+                    "push-to-fhir.sh would upload with the old app id. Edit .env, or RETAG=1 to re-tag",
+                    env_dest,
+                    local_app_id,
+                    app_id_value,
+                )
 
         logger.info(
             "OpenSRPStrategy: push helpers at %s/push-to-fhir.sh "
             "(edit .env / .secrets; .env is not overwritten on re-export)",
             base,
         )
+
+    @staticmethod
+    def _write_app_id_setting(path: Path, app_id_value: str) -> None:
+        """Write ``APP_ID`` into a copied push template (``env.fhir.example`` or a Postman environment).
+
+        Args:
+            path: The copied template.
+            app_id_value: The app ids, comma-separated.
+        """
+        if path.suffix == ".json":
+            data = json.loads(path.read_text(encoding="utf-8"))
+            for item in data.get("values") or []:
+                if isinstance(item, dict) and item.get("key") == "APP_ID":
+                    item["value"] = app_id_value
+            path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            return
+        text = path.read_text(encoding="utf-8")
+        path.write_text(re.sub(r"(?m)^APP_ID=.*$", f"APP_ID={app_id_value}", text), encoding="utf-8")
+
+    @staticmethod
+    def _read_env_value(path: Path, key: str) -> Optional[str]:
+        """The last ``KEY=value`` of a ``.env`` file (quotes removed), or None."""
+        value = None
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if line.startswith("export "):
+                line = line[len("export "):].strip()
+            if line.startswith(f"{key}="):
+                value = line[len(key) + 1:].split(" #", 1)[0].strip().strip("'\"")
+        return value
 
     def _write_related_person_contract(self, base: Path):
         """Write RelatedPerson contract JSON for registration / StructureMap authors.
@@ -1599,16 +1676,17 @@ class OpenSRPStrategy(FHIRStrategy):
 
     # ── Utilities ─────────────────────────────────────────────────────────────
 
-    def _app_id_coding(self) -> dict:
-        """Return the Coding used as ``meta.tag`` for this app package."""
+    def _app_id_coding(self, app_id: Optional[str] = None) -> dict:
+        """Return the Coding used as ``meta.tag`` for one app of this package (the first by default)."""
+        app_id = app_id or self.app_id
         return {
             "system": APP_ID_TAG_SYSTEM,
-            "code": self.app_id,
-            "display": f"{self.app_id} application package",
+            "code": app_id,
+            "display": f"{app_id} application package",
         }
 
     def stamp_app_id_tag(self, resource: Optional[dict]) -> Optional[dict]:
-        """Ensure ``resource.meta.tag`` includes the app-id Coding (idempotent).
+        """Ensure ``resource.meta.tag`` includes one app-id Coding per app id (idempotent).
 
         Package Compositions keep their own ``identifier`` (tricc system) and
         must **not** use shell app-id as Composition.identifier — only meta.tag.
@@ -1623,21 +1701,17 @@ class OpenSRPStrategy(FHIRStrategy):
             return resource
         meta = resource.setdefault("meta", {})
         if not isinstance(meta, dict):
-            resource["meta"] = {"tag": [self._app_id_coding()]}
-            return resource
+            meta = resource["meta"] = {}
         tags = meta.setdefault("tag", [])
         if not isinstance(tags, list):
-            meta["tag"] = [self._app_id_coding()]
-            return resource
-        coding = self._app_id_coding()
-        for t in tags:
-            if (
-                isinstance(t, dict)
-                and t.get("system") == coding["system"]
-                and t.get("code") == coding["code"]
+            tags = meta["tag"] = []
+        for app_id in self.app_ids:
+            coding = self._app_id_coding(app_id)
+            if not any(
+                isinstance(t, dict) and t.get("system") == coding["system"] and t.get("code") == coding["code"]
+                for t in tags
             ):
-                return resource
-        tags.append(coding)
+                tags.append(coding)
         return resource
 
     def ensure_opensrp_questionnaire_fields(self, q: Optional[dict]) -> Optional[dict]:
@@ -1695,10 +1769,17 @@ class OpenSRPStrategy(FHIRStrategy):
                 self.stamp_app_id_tag(binary)
         if self.composition:
             self.stamp_app_id_tag(self.composition)
+        if self.app_id_source is None:
+            logger.warning(
+                "W_OPENSRP_APP_ID_DEFAULT: no OpenSRP app id set; the package is tagged for the default app "
+                "%r. Set tricc.yaml outputs.opensrp.app_id or --app-id (feature/20261216-opensrp-app-id.md)",
+                DEFAULT_OPENSRP_APP_ID,
+            )
         logger.info(
-            "OpenSRPStrategy: stamped meta.tag %s|%s and Questionnaire.subjectType=%s",
+            "OpenSRPStrategy: app_id tag=%s (from %s); stamped meta.tag %s and Questionnaire.subjectType=%s",
+            ",".join(self.app_ids),
+            self.app_id_source or "default",
             APP_ID_TAG_SYSTEM,
-            self.app_id,
             self.intervention_subject(),
         )
 

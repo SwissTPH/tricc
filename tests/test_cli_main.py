@@ -50,7 +50,13 @@ def test_strategy_overrides_reach_the_runner(tmp_path, runner_calls):
         "cli_input_strategy": "YamlStrategy",
         "cli_output_strategy": "FHIRStrategy",
         "test_strategy_name": "X",
+        "cli_app_ids": None,
     }
+
+
+def test_app_ids_reach_the_runner(tmp_path, runner_calls):
+    cli.main(["-i", str(tmp_path), "-o", str(tmp_path / "o"), "--app-id", "bkm", "--app-id", "a,b"])
+    assert runner_calls[0][2]["cli_app_ids"] == ["bkm", "a,b"]
 
 
 def test_no_override_means_none(tmp_path, runner_calls):
@@ -59,6 +65,7 @@ def test_no_override_means_none(tmp_path, runner_calls):
         "cli_input_strategy": None,
         "cli_output_strategy": None,
         "test_strategy_name": None,
+        "cli_app_ids": None,
     }
 
 

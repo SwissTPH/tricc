@@ -13,8 +13,15 @@
 #   DRY_RUN=1 ./push-to-fhir.sh
 #   SKIP_AUTH=1 FHIR_BASE_URL=http://localhost:8082/fhir ./push-to-fhir.sh
 #   SKIP_CQL_COMPILE=1 ./push-to-fhir.sh      # upload the Libraries as CQL text only
+#   APP_ID=bkm RETAG=1 ./push-to-fhir.sh      # publish this export for another app
 #
-# Env (see env.fhir.example): FHIR_BASE_URL, APP_ID, KEYCLOAK_*, SKIP_AUTH, …
+# Env (see env.fhir.example): FHIR_BASE_URL, APP_ID, RETAG, KEYCLOAK_*, SKIP_AUTH, …
+# A variable set in the environment wins over .env / .secrets.
+#
+# APP_ID: the app id(s) the package is for, comma-separated; the gateway App-Id header uses
+# the first. RETAG=1 replaces the https://smartregister.org/app-id meta.tag of every resource by
+# APP_ID before the PUT; without it, a package not tagged for APP_ID gets a warning
+# (feature/20261216-opensrp-app-id.md).
 #
 # CQL Libraries: library/*.cql is compiled once to ELM (compile-cql.sh: cql-to-elm with the
 # app engine's options) and each Library is PUT with an application/elm+json content after its
@@ -28,8 +35,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTENT_DIR="${1:-$SCRIPT_DIR}"
 
 # ---------------------------------------------------------------------------
-# Load .env / .secrets (do not override already-exported vars unless in file)
+# Load .env / .secrets; a variable already set in the environment wins over them
 # ---------------------------------------------------------------------------
+declare -A PRESET_ENV=()
+for _k in $(compgen -e); do
+  PRESET_ENV[$_k]="${!_k}"
+done
 load_env_file() {
   local f="$1"
   [[ -f "$f" ]] || return 0
@@ -52,10 +63,23 @@ load_env_file "${PWD}/.secrets"
 if [[ -f "$SCRIPT_DIR/../../../../.env" ]]; then
   load_env_file "$SCRIPT_DIR/../../../../.env"
 fi
+for _k in "${!PRESET_ENV[@]}"; do
+  if [[ "${!_k-}" != "${PRESET_ENV[$_k]}" ]]; then
+    export "$_k=${PRESET_ENV[$_k]}"
+  fi
+done
+unset _k PRESET_ENV
 
 FHIR_BASE_URL="${FHIR_BASE_URL:-${FHIR:-http://localhost:8082/fhir}}"
 FHIR_BASE_URL="${FHIR_BASE_URL%/}"
 APP_ID="${APP_ID:-cdss}"
+APP_ID="$(echo "$APP_ID" | tr -d '[:space:]')"
+APP_ID_HEADER="${APP_ID%%,*}"
+RETAG="${RETAG:-0}"
+if [[ ! "$APP_ID" =~ ^[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*$ ]]; then
+  echo "ERROR: E_OPENSRP_APP_ID — APP_ID '$APP_ID' is not a comma-separated list of app ids" >&2
+  exit 1
+fi
 SKIP_AUTH="${SKIP_AUTH:-0}"
 DRY_RUN="${DRY_RUN:-0}"
 KEYCLOAK_BASE_URL="${KEYCLOAK_BASE_URL:-${KEYCLOAK:-}}"
@@ -78,7 +102,7 @@ fi
 echo "=== push TRICC OpenSRP package ==="
 echo "CONTENT_DIR=$CONTENT_DIR"
 echo "FHIR_BASE_URL=$FHIR_BASE_URL"
-echo "APP_ID=$APP_ID"
+echo "APP_ID=$APP_ID RETAG=$RETAG"
 echo "SKIP_AUTH=$SKIP_AUTH DRY_RUN=$DRY_RUN SKIP_CQL_COMPILE=$SKIP_CQL_COMPILE"
 
 # Optional type filter
@@ -177,7 +201,7 @@ if [[ "$SKIP_AUTH" != "1" ]]; then
         python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("access_token") or sys.exit("no access_token: "+json.dumps(d)))'
     )
   fi
-  AUTH_HDR=(-H "Authorization: Bearer ${FHIR_ACCESS_TOKEN}" -H "App-Id: ${APP_ID}")
+  AUTH_HDR=(-H "Authorization: Bearer ${FHIR_ACCESS_TOKEN}" -H "App-Id: ${APP_ID_HEADER}")
 fi
 
 # ---------------------------------------------------------------------------
@@ -277,6 +301,33 @@ fi
 if [[ ${#ORDERED[@]} -eq 0 ]]; then
   echo "ERROR: no FHIR resources (resourceType+id) found under $CONTENT_DIR" >&2
   exit 1
+fi
+
+# A package not tagged for APP_ID uploads fine but never reaches the app: say so
+if [[ "$RETAG" != "1" ]]; then
+  python3 - "$APP_ID" "${ORDERED[@]}" <<'PY' || true
+import json, sys
+system = "https://smartregister.org/app-id"
+wanted = [a for a in sys.argv[1].split(",") if a]
+found, missing = set(), 0
+for path in sys.argv[2:]:
+    try:
+        with open(path, encoding="utf-8") as f:
+            tags = ((json.load(f).get("meta") or {}).get("tag")) or []
+    except (OSError, ValueError, AttributeError):
+        continue
+    codes = {t.get("code") for t in tags if isinstance(t, dict) and t.get("system") == system}
+    found |= codes
+    if not set(wanted) <= codes:
+        missing += 1
+if missing:
+    print(
+        f"WARN: {missing} resource(s) are not tagged for APP_ID={','.join(wanted)} "
+        f"(package tags: {','.join(sorted(c for c in found if c)) or 'none'}); the app will not see them.\n"
+        "  Re-export with --app-id / tricc.yaml outputs.opensrp.app_id, or RETAG=1 to re-tag at upload.",
+        file=sys.stderr,
+    )
+PY
 fi
 
 echo "=== uploading ${#ORDERED[@]} resources (URL uses JSON id, not filename) ==="
@@ -431,6 +482,34 @@ PY
   printf '%s\n' "$out"
 }
 
+# Replace the app-id meta.tag Codings of a resource by one per APP_ID (RETAG=1). Prints the
+# path of the re-tagged copy.
+retag_payload() {
+  local file="$1"
+  local out
+  out="$(mktemp)"
+  if ! python3 - "$file" "$APP_ID" "$out" <<'PY'; then
+import json, sys
+src, app_ids, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+system = "https://smartregister.org/app-id"
+with open(src, encoding="utf-8") as f:
+    res = json.load(f)
+meta = res.get("meta") if isinstance(res.get("meta"), dict) else {}
+tags = [t for t in meta.get("tag") or [] if not (isinstance(t, dict) and t.get("system") == system)]
+tags += [{"system": system, "code": a, "display": f"{a} application package"} for a in app_ids.split(",") if a]
+meta["tag"] = tags
+res["meta"] = meta
+with open(out_path, "w", encoding="utf-8") as f:
+    json.dump(res, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+PY
+    rm -f "$out"
+    echo "ERROR: could not re-tag $file" >&2
+    return 1
+  fi
+  printf '%s\n' "$out"
+}
+
 put_one() {
   # Always re-read resourceType + id from the JSON body for the REST URL.
   # Package filenames are human-readable and must not drive PUT paths.
@@ -454,6 +533,13 @@ put_one() {
   elif [[ "$rt" == "Library" && -n "$ELM_DIR" ]]; then
     payload="$(library_payload "$file")" || return 1
     cleanup="$payload"
+  fi
+  if [[ "$RETAG" == "1" ]]; then
+    local retagged
+    retagged="$(retag_payload "$payload")" || { rm -f "$cleanup"; return 1; }
+    rm -f "$cleanup"
+    payload="$retagged"
+    cleanup="$retagged"
   fi
   if [[ "$DRY_RUN" == "1" ]]; then
     rm -f "$cleanup"

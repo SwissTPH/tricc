@@ -1001,6 +1001,8 @@ class _PushScriptCase(unittest.TestCase):
     """Builds the fever fixture with OpenSRPStrategy once and runs its push script offline."""
 
     package: Path
+    # extra tests/build.py arguments
+    build_args: tuple = ()
 
     @classmethod
     def setUpClass(cls):
@@ -1008,7 +1010,7 @@ class _PushScriptCase(unittest.TestCase):
         out = Path(cls._tmp.name) / "out"
         result = subprocess.run(
             [sys.executable, "tests/build.py", "-i", str(_FEVER_YAML), "-o", str(out),
-             "-I", "YamlStrategy", "-O", "OpenSRPStrategy", "-l", "w"],
+             "-I", "YamlStrategy", "-O", "OpenSRPStrategy", "-l", "w", *cls.build_args],
             capture_output=True, text=True, timeout=300, cwd=_REPO,
             env={**os.environ, "PYTHONPATH": str(_REPO)},
         )
@@ -1187,6 +1189,203 @@ class TestPushScriptCompilesCql(_PushScriptCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("E_CQL_COMPILE", result.stderr)
         self.assertIn(child.name, result.stderr)
+        self.assertEqual(bodies, {})
+
+
+# ---------------------------------------------------------------------------
+# The target app id (feature/20261216-opensrp-app-id.md)
+# ---------------------------------------------------------------------------
+
+
+def _app_id_tags(resource):
+    from tricc_oo.strategies.output.opensrp import APP_ID_TAG_SYSTEM
+
+    return [t["code"] for t in resource["meta"]["tag"] if t.get("system") == APP_ID_TAG_SYSTEM]
+
+
+class TestOpenSRPAppId(unittest.TestCase):
+    """Where the app id comes from, and the tags it gives."""
+
+    def setUp(self):
+        env = patch.dict(os.environ, {}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+        for var in ("OPENSRP_APP_ID", "FHIR_APP_ID"):
+            os.environ.pop(var, None)
+
+    @staticmethod
+    def _project(app_id=None):
+        from tricc_oo.models.project_config import TriccProjectConfig
+        from tricc_oo.strategies.input.base_input_strategy import BaseInputStrategy
+
+        outputs = {"opensrp": {"app_id": app_id}} if app_id is not None else {}
+        return BaseInputStrategy.new_project(TriccProjectConfig(outputs=outputs))
+
+    @staticmethod
+    def _strategy(project):
+        from tricc_oo.strategies.output.opensrp import OpenSRPStrategy
+
+        strategy = OpenSRPStrategy(project, "/tmp/opensrp_test_out")
+        strategy.questionnaires = {"main": {"resourceType": "Questionnaire", "id": "q1"}}
+        return strategy
+
+    def test_tricc_yaml(self):
+        strategy = self._strategy(self._project("bkm"))
+        self.assertEqual(strategy.app_ids, ["bkm"])
+        self.assertEqual(strategy.app_id_source, "outputs.opensrp.app_id")
+        strategy._stamp_package_app_id_tags()
+        self.assertEqual(_app_id_tags(strategy.questionnaires["main"]), ["bkm"])
+
+    def test_tricc_yaml_wins_over_environment(self):
+        os.environ["OPENSRP_APP_ID"] = "fromenv"
+        self.assertEqual(self._strategy(self._project("bkm")).app_ids, ["bkm"])
+
+    def test_cli_wins_over_tricc_yaml(self):
+        from tricc_oo.models.project_config import TriccProjectConfig
+        from tricc_oo.runner import apply_cli_app_ids
+        from tricc_oo.strategies.input.base_input_strategy import BaseInputStrategy
+
+        config = TriccProjectConfig(outputs={"opensrp": {"app_id": "cdss"}})
+        apply_cli_app_ids(config, ["bkm", "other,bkm"])
+        strategy = self._strategy(BaseInputStrategy.new_project(config))
+        self.assertEqual(strategy.app_ids, ["bkm", "other"])
+        apply_cli_app_ids(config, None)
+        self.assertEqual(config.outputs.opensrp.app_id, ["bkm", "other"])
+
+    def test_cli_option_parsed(self):
+        from tricc_oo.cli import parse_args
+
+        self.assertEqual(parse_args(["--app-id", "bkm", "--app-id", "x,y"]).app_ids, ["bkm", "x,y"])
+        self.assertIsNone(parse_args([]).app_ids)
+
+    def test_environment(self):
+        os.environ["FHIR_APP_ID"] = "fromfhir"
+        strategy = self._strategy(self._project())
+        self.assertEqual((strategy.app_ids, strategy.app_id_source), (["fromfhir"], "FHIR_APP_ID"))
+        os.environ["OPENSRP_APP_ID"] = "fromopensrp"
+        self.assertEqual(self._strategy(self._project()).app_ids, ["fromopensrp"])
+
+    def test_default_warns(self):
+        from tricc_oo.strategies.output.opensrp import DEFAULT_OPENSRP_APP_ID
+
+        strategy = self._strategy(self._project())
+        self.assertEqual(strategy.app_ids, [DEFAULT_OPENSRP_APP_ID])
+        with self.assertLogs("default", level="WARNING") as logs:
+            strategy._stamp_package_app_id_tags()
+        self.assertIn("W_OPENSRP_APP_ID_DEFAULT", "\n".join(logs.output))
+        self.assertEqual(_app_id_tags(strategy.questionnaires["main"]), [DEFAULT_OPENSRP_APP_ID])
+
+    def test_set_app_id_does_not_warn(self):
+        strategy = self._strategy(self._project("bkm"))
+        with self.assertLogs("default", level="INFO") as logs:
+            strategy._stamp_package_app_id_tags()
+        text = "\n".join(logs.output)
+        self.assertNotIn("W_OPENSRP_APP_ID_DEFAULT", text)
+        self.assertIn("app_id tag=bkm (from outputs.opensrp.app_id)", text)
+
+    def test_two_ids_two_tags_idempotent(self):
+        strategy = self._strategy(self._project(["bkm", "cdss"]))
+        strategy._stamp_package_app_id_tags()
+        strategy._stamp_package_app_id_tags()
+        self.assertEqual(_app_id_tags(strategy.questionnaires["main"]), ["bkm", "cdss"])
+        self.assertEqual(strategy.app_id, "bkm")
+
+    def test_invalid_ids(self):
+        from pydantic import ValidationError
+        from tricc_oo.models.project_config import TriccProjectConfig, parse_app_ids
+
+        for bad in ("b k", "bkm|x", ["ok", "no/slash"], [True]):
+            with self.subTest(bad=bad), self.assertRaises(ValidationError) as ctx:
+                TriccProjectConfig(outputs={"opensrp": {"app_id": bad}})
+            self.assertIn("E_OPENSRP_APP_ID", str(ctx.exception))
+        with self.assertRaisesRegex(ValueError, "E_OPENSRP_APP_ID: --app-id"):
+            parse_app_ids(["b k"], "--app-id")
+        os.environ["OPENSRP_APP_ID"] = "a b"
+        with self.assertRaisesRegex(ValueError, "E_OPENSRP_APP_ID: OPENSRP_APP_ID"):
+            self._strategy(self._project())
+
+    def test_outputs_block_optional(self):
+        from tricc_oo.models.project_config import TriccProjectConfig
+
+        for doc in ({}, {"outputs": None}, {"outputs": {"opensrp": None}}, {"outputs": {"cht": {"x": 1}}}):
+            with self.subTest(doc=doc):
+                self.assertEqual(TriccProjectConfig(**doc).outputs.opensrp.app_id, [])
+
+    def test_templates_carry_the_app_id_and_no_server(self):
+        strategy = self._strategy(self._project(["bkm", "cdss"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            strategy._copy_push_scripts(base)
+            example = (base / "env.fhir.example").read_text()
+            self.assertIn("\nAPP_ID=bkm,cdss\n", example)
+            self.assertEqual((base / ".env").read_text(), example)
+            for leaked in ("194.182", "KEYCLOAK_PASSWORD=demo", "KEYCLOAK_USER=demo"):
+                self.assertNotIn(leaked, example)
+            postman = json.loads((base / "push-to-fhir.postman_environment.json").read_text())
+            values = {v["key"]: v["value"] for v in postman["values"]}
+            self.assertEqual(values["APP_ID"], "bkm")
+            self.assertEqual(values["KEYCLOAK_PASSWORD"], "change-me")
+
+    def test_stale_env_warns(self):
+        strategy = self._strategy(self._project("bkm"))
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / ".env").write_text('FHIR_BASE_URL=x\nAPP_ID="cdss"\n')
+            with self.assertLogs("default", level="WARNING") as logs:
+                strategy._copy_push_scripts(base)
+            self.assertIn("APP_ID=cdss but the package is tagged for bkm", "\n".join(logs.output))
+            self.assertIn('APP_ID="cdss"', (base / ".env").read_text())
+
+
+class TestPushScriptAppId(_PushScriptCase):
+    """Built with --app-id bkm; the push script's environment precedence and RETAG."""
+
+    build_args = ("--app-id", "bkm")
+
+    def _run(self, extra_env, dotenv=None):
+        package = self._copy_package()
+        if dotenv is not None:
+            (package / ".env").write_text(dotenv)
+        env = {"SKIP_CQL_COMPILE": "1", "FHIR_RESOURCE_TYPES": "Questionnaire", **extra_env}
+        return self._push(package, os.environ["PATH"].split(os.pathsep), env)
+
+    def test_package_tagged_and_env_example(self):
+        questionnaires = list((self.package / "questionnaire").glob("*.json"))
+        self.assertTrue(questionnaires)
+        for path in questionnaires:
+            self.assertEqual(_app_id_tags(json.loads(path.read_text())), ["bkm"], path.name)
+        self.assertIn("\nAPP_ID=bkm\n", (self.package / "env.fhir.example").read_text())
+
+    def test_environment_wins_over_dotenv(self):
+        result, bodies = self._run(
+            {"APP_ID": "bkm"},
+            dotenv="FHIR_BASE_URL=http://wrong.invalid/fhir\nAPP_ID=cdss\nRETAG=1\n",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("APP_ID=bkm RETAG=1", result.stdout)
+        self.assertTrue(bodies)
+        self.assertTrue(all(url.startswith("http://fhir.invalid/fhir/") for url in bodies), list(bodies))
+
+    def test_untagged_app_warns(self):
+        result, bodies = self._run({"APP_ID": "other"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("not tagged for APP_ID=other", result.stderr)
+        self.assertIn("package tags: bkm", result.stderr)
+        for body in bodies.values():
+            self.assertEqual(_app_id_tags(body), ["bkm"])
+
+    def test_retag(self):
+        result, bodies = self._run({"APP_ID": "other,cdss", "RETAG": "1"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("not tagged", result.stderr)
+        self.assertTrue(bodies)
+        for body in bodies.values():
+            self.assertEqual(_app_id_tags(body), ["other", "cdss"])
+
+    def test_invalid_app_id_stops(self):
+        result, bodies = self._run({"APP_ID": "a b|c"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("E_OPENSRP_APP_ID", result.stderr)
         self.assertEqual(bodies, {})
 
 
