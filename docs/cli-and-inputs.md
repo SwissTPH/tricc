@@ -15,6 +15,9 @@ launch.json debug matrix).
   material without changing the deployable artifact. See [Test strategies](#test-strategies--t).
 - `-d`: form id. Deprecated and unused; the form is named by `interventions[].name`
   (or, without interventions, by the main start's legacy `form_id`).
+- `--app-id`: OpenSRP app id the package is tagged for (repeat it or comma-separate for
+  several apps). Overrides `tricc.yaml` `outputs.opensrp.app_id`; see
+  [OpenSRP export](./open-srp-export.md#target-app-id).
 - `-l`: log level shortcut (`d`, `i`, `w`).
 - `-D`: download directory.
 

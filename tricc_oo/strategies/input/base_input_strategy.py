@@ -149,6 +149,7 @@ class BaseInputStrategy:
             project.decision_table_max_inline_rows = project_config.decision_table_max_inline_rows
             project.simplify_expressions = project_config.simplify_expressions
             project.parameters = dict(project_config.parameters or {})
+            project.outputs = {key: dict(block) for key, block in project_config.outputs.items()}
         project.config = intervention
         return project
 

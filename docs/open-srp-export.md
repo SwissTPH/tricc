@@ -68,6 +68,33 @@ tests/output/opensrp/
 Package **filenames** are human-readable. Server REST paths use the JSON **`id`**
 (UUID). `push-to-fhir.sh` always reads `resourceType` + `id` from the file body.
 
+### Target app id
+
+An OpenSRP app only downloads the resources tagged with its own app id
+(`meta.tag` `https://smartregister.org/app-id|<app id>`). The export tags every resource of the
+package (Questionnaire, Library, StructureMap, ValueSet, PlanDefinition, Binary, Composition)
+with the app id(s), taken from, in order (`feature/20261216-opensrp-app-id.md`):
+
+1. `--app-id bkm` on the command line (`tricc` or `tests/build.py`; repeat or comma-separate);
+2. `tricc.yaml`:
+
+   ```yaml
+   outputs:
+     opensrp:
+       app_id: bkm          # or a list: [bkm, cdss]
+   ```
+
+3. the `OPENSRP_APP_ID` / `FHIR_APP_ID` environment variables (kept for compatibility);
+4. `cdss`, with a `W_OPENSRP_APP_ID_DEFAULT` warning. The setting will be required later.
+
+The log says `app_id tag=<ids> (from <source>)`. An id is letters, digits, `.`, `_` or `-`;
+anything else stops with `E_OPENSRP_APP_ID`. Several ids give one tag each, so one package can
+serve several apps. The Composition `identifier` stays the TRICC package identifier.
+
+The ids are written to `APP_ID=` in `env.fhir.example` (and the first one in the Postman
+environment). An existing `.env` is never overwritten: when its `APP_ID` differs, the export
+warns.
+
 ### Push export to a FHIR server
 
 After export, the package root contains `push-to-fhir.sh`, `compile-structuremap.sh`,
@@ -114,8 +141,20 @@ stays): about a tenth of the size, so the app can download all Libraries in one 
   else pinned Maven Central jars cached in `~/.cache/tricc/cql-to-elm-compiler/<version>/`,
   `CompileCql.java` built with `javac` (`JAVA_HOME` first) or the `eclipse-temurin` image.
 
-Credentials are read from the environment, then `.env`, then `.secrets` (later wins).
-Do **not** commit `.env` / `.secrets`. Template sources:
+Settings are read from `.env`, then `.secrets` (later wins); a variable already set in the
+environment wins over both, e.g. `FHIR_BASE_URL=… ./push-to-fhir.sh`.
+Do **not** commit `.env` / `.secrets`.
+
+`APP_ID` is the app id(s) of the package (comma-separated; the gateway `App-Id` header uses the
+first). When the package is not tagged for `APP_ID`, the script warns: the upload works but the
+app will not see it. `RETAG=1` replaces the app-id tags of every resource by `APP_ID` before
+the PUT, to publish an export for another app without regenerating it:
+
+```bash
+APP_ID=bkm RETAG=1 ./push-to-fhir.sh
+```
+
+Template sources:
 `tricc_oo/strategies/output/templates/opensrp/`.
 ---
 

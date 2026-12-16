@@ -324,6 +324,18 @@ class TriccProjectConfig(BaseModel):
     # Output capability statements loaded in the project; the active ones are checked at load
     # (feature/20261125-output-capabilities.md).
     capabilities: List[TriccCapabilityEntry] = Field(default_factory=list)
+    # Settings per output, keyed by output (e.g. ``opensrp: {app_id: bkm}``); each output
+    # strategy reads and checks its own block (feature/20261216-opensrp-app-id.md).
+    outputs: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+
+    @field_validator("outputs", mode="before")
+    @classmethod
+    def _none_outputs(cls, value: Any) -> Any:
+        if value is None:
+            return {}
+        if isinstance(value, dict):
+            return {key: ({} if block is None else block) for key, block in value.items()}
+        return value
 
     @field_validator("terminology", "libraries", "decision_tables")
     @classmethod

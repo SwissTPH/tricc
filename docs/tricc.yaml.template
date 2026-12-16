@@ -104,6 +104,14 @@ parameters:
 #     sha256: <sha256 of the file>
 #     active: true
 
+# Settings per output. opensrp.app_id: the OpenSRP app(s) the package is tagged for
+# (meta.tag https://smartregister.org/app-id); a list tags it for several apps. The app only
+# downloads packages tagged with its id. --app-id on the command line wins; without either,
+# OPENSRP_APP_ID / FHIR_APP_ID, else "cdss" with a warning. feature/20261216-opensrp-app-id.md
+# outputs:
+#   opensrp:
+#     app_id: bkm
+
 # Each entry is one algorithm. Omit this list to keep today's behaviour
 # (every top-level drawing in -i is one implicit on-demand intervention).
 #

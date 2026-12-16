@@ -40,6 +40,7 @@ from tricc_oo.converters.project_config import (
 )
 from tricc_oo.models.project_config import TriccInterventionConfig, TriccProjectConfig
 from tricc_oo.strategies.input.base_input_strategy import BaseInputStrategy
+from tricc_oo.strategies.output.base_output_strategy import TriccOutputSettingError
 from tricc_oo.visitors.calls import write_data_needs
 from tricc_oo.strategies.registry import (
     all_input_extensions,
@@ -550,6 +551,15 @@ def run_grouped_export(
     return output_strategy
 
 
+def apply_cli_app_ids(project_config: TriccProjectConfig, cli_app_ids: Optional[Sequence[str]]) -> None:
+    """Replace ``outputs.opensrp.app_id`` with the ``--app-id`` values, when there are any.
+
+    The values are passed as given; ``OpenSRPStrategy`` checks them when it is created.
+    """
+    if cli_app_ids:
+        project_config.outputs.setdefault("opensrp", {})["app_id"] = list(cli_app_ids)
+
+
 def run_project_build(
     in_filepath: str,
     out_path: str,
@@ -558,11 +568,17 @@ def run_project_build(
     cli_output_strategy: Optional[str] = None,
     test_strategy_name: Optional[str] = None,
     precollected_files: Optional[List[str]] = None,
+    cli_app_ids: Optional[Sequence[str]] = None,
 ) -> int:
-    """Load ``tricc.yaml`` from ``in_filepath`` and convert. Returns a process exit code."""
+    """Load ``tricc.yaml`` from ``in_filepath`` and convert. Returns a process exit code.
+
+    ``cli_app_ids`` (``--app-id``) replaces ``tricc.yaml`` ``outputs.opensrp.app_id``
+    (feature/20261216-opensrp-app-id.md).
+    """
     try:
         project_config = load_project_config_for_input(in_filepath)
         enforce_tricc_version(project_config)
+        apply_cli_app_ids(project_config, cli_app_ids)
     except Exception as exc:
         logger.critical("%s", exc)
         return 1
@@ -626,7 +642,7 @@ def run_project_build(
                     # the project is the same for every output: check it once per intervention
                     capability_statements=statements if strategy_name == output_strategies[0] else (),
                 )
-            except TriccCapabilityError as exc:
+            except (TriccCapabilityError, TriccOutputSettingError) as exc:
                 logger.critical("%s", exc)
                 return 1
             if intervention is not None:

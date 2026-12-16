@@ -112,6 +112,7 @@ def print_help():
     print("Prefer the `tricc` command for local projects:  tricc -i <project> -o <output>")
     print("-T test strategy, runs after the output strategy and adds test material")
     print("     without changing the deployable artifact (e.g. TestSpecStrategy)")
+    print("--app-id OpenSRP app id(s) the package is tagged for (repeat or comma-separate)")
     print("-h / --help print that menu")
 
 
@@ -151,11 +152,12 @@ if __name__ == "__main__":
     cli_input_strategy = None
     cli_output_strategy = None
     test_strategy = None
+    cli_app_ids = []
     try:
         opts, args = getopt.getopt(
             sys.argv[1:],
             "hti:o:s:I:O:T:l:d:D:",
-            ["input=", "output=", "help", "trads"],
+            ["input=", "output=", "help", "trads", "app-id="],
         )
     except getopt.GetoptError:
         print_help()
@@ -182,6 +184,8 @@ if __name__ == "__main__":
             trad = True
         elif opt == "-D":
             download_dir = arg
+        elif opt == "--app-id":
+            cli_app_ids.append(arg)
     if in_filepath is None:
         print_help()
         sys.exit(2)
@@ -264,6 +268,7 @@ if __name__ == "__main__":
         cli_output_strategy=cli_output_strategy,
         test_strategy_name=test_strategy,
         precollected_files=files,
+        cli_app_ids=cli_app_ids,
     )
     if exit_code:
         sys.exit(exit_code)
