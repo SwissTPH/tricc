@@ -61,7 +61,7 @@ from tricc_oo.converters.fhir.questionnaire_item_mapper import (
 from tricc_oo.converters.fhir.session_helper import not_skipped_condition
 from tricc_oo.converters.fhir.structuremap import target_structuremap_extension
 from tricc_oo.converters.fhir.text_format import TEXT_FORMAT_MARKDOWN
-from tricc_oo.models.project_config import parse_app_ids
+from tricc_oo.strategies.output.base_output_strategy import TriccOutputSettingError
 from tricc_oo.strategies.output.fhir_form import (
     DEFAULT_BASE_URL,
     FHIRStrategy,
@@ -106,13 +106,50 @@ CQF_EXT_LIBRARY = "http://hl7.org/fhir/StructureDefinition/cqf-library"
 APP_ID_TAG_SYSTEM = "https://smartregister.org/app-id"
 DEFAULT_OPENSRP_APP_ID = "cdss"
 APP_ID_ENV_VARS = ("OPENSRP_APP_ID", "FHIR_APP_ID")
+APP_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def parse_app_ids(value: Any, where: str) -> List[str]:
+    """Read app ids from a string (comma-separated) or a list, in order, without duplicates.
+
+    Args:
+        value: ``"bkm"``, ``"bkm,cdss"``, ``["bkm", "cdss"]`` or ``None``.
+        where: Where the value comes from, for the error message.
+
+    Returns:
+        The ids; ``[]`` when ``value`` is empty.
+
+    Raises:
+        TriccOutputSettingError: ``E_OPENSRP_APP_ID`` when an id is not a ``[A-Za-z0-9._-]+`` token.
+    """
+    if value is None:
+        return []
+    items = value if isinstance(value, (list, tuple)) else [value]
+    ids: List[str] = []
+    for item in items:
+        if not isinstance(item, (str, int)) or isinstance(item, bool):
+            raise TriccOutputSettingError(
+                f"E_OPENSRP_APP_ID: {where} must be a text or a list of texts, got {item!r}"
+            )
+        for part in str(item).split(","):
+            app_id = part.strip()
+            if not app_id:
+                continue
+            if not APP_ID_PATTERN.match(app_id):
+                raise TriccOutputSettingError(
+                    f"E_OPENSRP_APP_ID: {where} {app_id!r} is not a valid app id (letters, digits, '.', '_', '-')"
+                )
+            if app_id not in ids:
+                ids.append(app_id)
+    return ids
 
 
 def resolve_app_ids(project: Any) -> Tuple[List[str], Optional[str]]:
     """The app ids an OpenSRP package is tagged for, and where they come from.
 
     ``project.outputs["opensrp"]["app_id"]`` (``tricc.yaml``, replaced by ``--app-id``) wins over
-    the ``OPENSRP_APP_ID`` / ``FHIR_APP_ID`` environment variables.
+    the ``OPENSRP_APP_ID`` / ``FHIR_APP_ID`` environment variables. Checked here, when the strategy
+    is created: the project model does not know the output settings.
 
     Args:
         project: The TriccIntervention being exported.
@@ -121,7 +158,7 @@ def resolve_app_ids(project: Any) -> Tuple[List[str], Optional[str]]:
         ``(ids, source)``; ``([DEFAULT_OPENSRP_APP_ID], None)`` when nothing is set.
 
     Raises:
-        ValueError: ``E_OPENSRP_APP_ID`` for an invalid id.
+        TriccOutputSettingError: ``E_OPENSRP_APP_ID`` for an invalid id.
     """
     outputs = getattr(project, "outputs", None)
     opensrp = outputs.get("opensrp") if isinstance(outputs, dict) else None

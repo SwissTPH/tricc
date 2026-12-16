@@ -46,8 +46,9 @@ The upload helper has the same default: its `APP_ID` is `cdss`.
   a block per output so other strategies can get their own settings), and the CLI option
   `--app-id` (`tricc_oo/cli.py`, repeatable or comma-separated). Precedence: CLI > `tricc.yaml` >
   `OPENSRP_APP_ID` / `FHIR_APP_ID` (kept for compatibility) > default `cdss` with a warning.
-  `run_project_build(cli_app_ids=…)` writes the CLI value into the config;
-  `BaseInputStrategy.new_project` copies `outputs` to `TriccIntervention.outputs`.
+  `TriccProjectConfig.outputs` is a generic `{output: {setting: value}}` dict: the model holds no
+  OpenSRP code. `run_project_build(cli_app_ids=…)` writes the CLI value into it as given;
+  `BaseInputStrategy.new_project` copies it to `TriccIntervention.outputs`.
 - **Several ids:** `app_id` takes a string or a list. `stamp_app_id_tag` adds one `meta.tag`
   Coding per app id, so one package can serve several apps.
 - **Export:** `OpenSRPStrategy.__init__` reads the resolved list (`resolve_app_ids`) instead of
@@ -66,8 +67,10 @@ The upload helper has the same default: its `APP_ID` is `cdss`.
 
 ### 2. Validation and errors
 
-- Each app id must be a non-empty token (`[A-Za-z0-9._-]+`): `tricc.yaml` fails at load, the CLI
-  and the environment variables stop the export, with `E_OPENSRP_APP_ID`.
+- Each app id must be a non-empty token (`[A-Za-z0-9._-]+`). `OpenSRPStrategy.__init__` checks
+  the setting (`parse_app_ids`, `resolve_app_ids`), whatever its source, and raises
+  `TriccOutputSettingError` (`base_output_strategy.py`) with `E_OPENSRP_APP_ID`; the runner logs it
+  as CRITICAL and the build exits with 1.
 - Export log at INFO: `app_id tag=<ids> (from <source>)`; WARNING
   `W_OPENSRP_APP_ID_DEFAULT` when the default is used.
 
@@ -95,3 +98,4 @@ None.
 
 - 2026-12-16: `tricc.yaml` place is a per-output block `outputs: {opensrp: {app_id: …}}` (@delcroip)
 - 2026-12-16: keep the `cdss` default with a warning for one release, then require it (@delcroip)
+- 2026-12-16: the output strategy checks its own settings when it is created; no strategy code in the models (@delcroip)

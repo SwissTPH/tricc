@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -287,71 +286,6 @@ class TriccCapabilityEntry(BaseModel):
     active: bool = True
 
 
-#: An OpenSRP app id: the code of the ``https://smartregister.org/app-id`` meta.tag
-#: (feature/20261216-opensrp-app-id.md)
-APP_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
-
-
-def parse_app_ids(value: Any, where: str) -> List[str]:
-    """Read app ids from a string (comma-separated) or a list, in order, without duplicates.
-
-    Args:
-        value: ``"bkm"``, ``"bkm,cdss"``, ``["bkm", "cdss"]`` or ``None``.
-        where: Where the value comes from, for the error message.
-
-    Returns:
-        The ids; ``[]`` when ``value`` is empty.
-
-    Raises:
-        ValueError: ``E_OPENSRP_APP_ID`` when an id is not a ``[A-Za-z0-9._-]+`` token.
-    """
-    if value is None:
-        return []
-    items = value if isinstance(value, (list, tuple)) else [value]
-    ids: List[str] = []
-    for item in items:
-        if not isinstance(item, (str, int)) or isinstance(item, bool):
-            raise ValueError(f"E_OPENSRP_APP_ID: {where} must be a text or a list of texts, got {item!r}")
-        for part in str(item).split(","):
-            app_id = part.strip()
-            if not app_id:
-                continue
-            if not APP_ID_PATTERN.match(app_id):
-                raise ValueError(
-                    f"E_OPENSRP_APP_ID: {where} {app_id!r} is not a valid app id (letters, digits, '.', '_', '-')"
-                )
-            if app_id not in ids:
-                ids.append(app_id)
-    return ids
-
-
-class TriccOpenSRPOutputConfig(BaseModel):
-    """``outputs.opensrp`` in ``tricc.yaml`` (feature/20261216-opensrp-app-id.md)."""
-
-    model_config = ConfigDict(extra="allow")
-
-    # The app(s) the package is for: one meta.tag Coding per id
-    app_id: List[str] = Field(default_factory=list)
-
-    @field_validator("app_id", mode="before")
-    @classmethod
-    def _app_ids(cls, value: Any) -> List[str]:
-        return parse_app_ids(value, "outputs.opensrp.app_id")
-
-
-class TriccOutputsConfig(BaseModel):
-    """``outputs`` in ``tricc.yaml``: one settings block per output (only ``opensrp`` is read)."""
-
-    model_config = ConfigDict(extra="allow")
-
-    opensrp: TriccOpenSRPOutputConfig = Field(default_factory=TriccOpenSRPOutputConfig)
-
-    @field_validator("opensrp", mode="before")
-    @classmethod
-    def _none_is_empty(cls, value: Any) -> Any:
-        return {} if value is None else value
-
-
 class TriccProjectConfig(BaseModel):
     """Root `tricc.yaml` document."""
 
@@ -390,13 +324,18 @@ class TriccProjectConfig(BaseModel):
     # Output capability statements loaded in the project; the active ones are checked at load
     # (feature/20261125-output-capabilities.md).
     capabilities: List[TriccCapabilityEntry] = Field(default_factory=list)
-    # Settings per output, e.g. ``opensrp: {app_id: bkm}`` (feature/20261216-opensrp-app-id.md)
-    outputs: TriccOutputsConfig = Field(default_factory=TriccOutputsConfig)
+    # Settings per output, keyed by output (e.g. ``opensrp: {app_id: bkm}``); each output
+    # strategy reads and checks its own block (feature/20261216-opensrp-app-id.md).
+    outputs: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
 
     @field_validator("outputs", mode="before")
     @classmethod
     def _none_outputs(cls, value: Any) -> Any:
-        return {} if value is None else value
+        if value is None:
+            return {}
+        if isinstance(value, dict):
+            return {key: ({} if block is None else block) for key, block in value.items()}
+        return value
 
     @field_validator("terminology", "libraries", "decision_tables")
     @classmethod

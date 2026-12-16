@@ -38,8 +38,9 @@ from tricc_oo.converters.project_config import (
     resolve_segment_globs,
     valid_exts_for_strategy,
 )
-from tricc_oo.models.project_config import TriccInterventionConfig, TriccProjectConfig, parse_app_ids
+from tricc_oo.models.project_config import TriccInterventionConfig, TriccProjectConfig
 from tricc_oo.strategies.input.base_input_strategy import BaseInputStrategy
+from tricc_oo.strategies.output.base_output_strategy import TriccOutputSettingError
 from tricc_oo.visitors.calls import write_data_needs
 from tricc_oo.strategies.registry import (
     all_input_extensions,
@@ -553,12 +554,10 @@ def run_grouped_export(
 def apply_cli_app_ids(project_config: TriccProjectConfig, cli_app_ids: Optional[Sequence[str]]) -> None:
     """Replace ``outputs.opensrp.app_id`` with the ``--app-id`` values, when there are any.
 
-    Raises:
-        ValueError: ``E_OPENSRP_APP_ID`` for an invalid id.
+    The values are passed as given; ``OpenSRPStrategy`` checks them when it is created.
     """
-    ids = parse_app_ids(list(cli_app_ids or []), "--app-id")
-    if ids:
-        project_config.outputs.opensrp.app_id = ids
+    if cli_app_ids:
+        project_config.outputs.setdefault("opensrp", {})["app_id"] = list(cli_app_ids)
 
 
 def run_project_build(
@@ -643,7 +642,7 @@ def run_project_build(
                     # the project is the same for every output: check it once per intervention
                     capability_statements=statements if strategy_name == output_strategies[0] else (),
                 )
-            except TriccCapabilityError as exc:
+            except (TriccCapabilityError, TriccOutputSettingError) as exc:
                 logger.critical("%s", exc)
                 return 1
             if intervention is not None:

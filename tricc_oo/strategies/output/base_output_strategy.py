@@ -67,6 +67,13 @@ def _has_top_level_operator(text: str, operators) -> bool:
     return False
 
 
+class TriccOutputSettingError(ValueError):
+    """A ``tricc.yaml`` ``outputs.<output>`` (or command-line) setting an output strategy cannot use.
+
+    Raised by a strategy when it is created; the runner logs it and stops the build.
+    """
+
+
 class InlineDecisionTables:
     """For a strategy that writes every decision table inline (``decision_table_calls`` false):
     it never receives a ``DMN_CALL``, so the table contract of :class:`BaseOutPutStrategy` refuses.

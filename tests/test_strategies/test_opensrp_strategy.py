@@ -1250,7 +1250,7 @@ class TestOpenSRPAppId(unittest.TestCase):
         strategy = self._strategy(BaseInputStrategy.new_project(config))
         self.assertEqual(strategy.app_ids, ["bkm", "other"])
         apply_cli_app_ids(config, None)
-        self.assertEqual(config.outputs.opensrp.app_id, ["bkm", "other"])
+        self.assertEqual(config.outputs["opensrp"]["app_id"], ["bkm", "other,bkm"])
 
     def test_cli_option_parsed(self):
         from tricc_oo.cli import parse_args
@@ -1290,26 +1290,44 @@ class TestOpenSRPAppId(unittest.TestCase):
         self.assertEqual(_app_id_tags(strategy.questionnaires["main"]), ["bkm", "cdss"])
         self.assertEqual(strategy.app_id, "bkm")
 
-    def test_invalid_ids(self):
-        from pydantic import ValidationError
-        from tricc_oo.models.project_config import TriccProjectConfig, parse_app_ids
+    def test_invalid_ids_stop_the_strategy(self):
+        from tricc_oo.strategies.output.base_output_strategy import TriccOutputSettingError
 
         for bad in ("b k", "bkm|x", ["ok", "no/slash"], [True]):
-            with self.subTest(bad=bad), self.assertRaises(ValidationError) as ctx:
-                TriccProjectConfig(outputs={"opensrp": {"app_id": bad}})
-            self.assertIn("E_OPENSRP_APP_ID", str(ctx.exception))
-        with self.assertRaisesRegex(ValueError, "E_OPENSRP_APP_ID: --app-id"):
-            parse_app_ids(["b k"], "--app-id")
+            with self.subTest(bad=bad), self.assertRaisesRegex(
+                TriccOutputSettingError, "E_OPENSRP_APP_ID: outputs.opensrp.app_id"
+            ):
+                self._strategy(self._project(bad))
         os.environ["OPENSRP_APP_ID"] = "a b"
-        with self.assertRaisesRegex(ValueError, "E_OPENSRP_APP_ID: OPENSRP_APP_ID"):
+        with self.assertRaisesRegex(TriccOutputSettingError, "E_OPENSRP_APP_ID: OPENSRP_APP_ID"):
             self._strategy(self._project())
 
-    def test_outputs_block_optional(self):
+    def test_model_keeps_output_settings_as_given(self):
         from tricc_oo.models.project_config import TriccProjectConfig
 
-        for doc in ({}, {"outputs": None}, {"outputs": {"opensrp": None}}, {"outputs": {"cht": {"x": 1}}}):
+        for doc, expected in (
+            ({}, {}),
+            ({"outputs": None}, {}),
+            ({"outputs": {"opensrp": None}}, {"opensrp": {}}),
+            (
+                {"outputs": {"opensrp": {"app_id": "b k"}, "cht": {"x": 1}}},
+                {"opensrp": {"app_id": "b k"}, "cht": {"x": 1}},
+            ),
+        ):
             with self.subTest(doc=doc):
-                self.assertEqual(TriccProjectConfig(**doc).outputs.opensrp.app_id, [])
+                self.assertEqual(TriccProjectConfig(**doc).outputs, expected)
+        self.assertEqual(self._strategy(self._project(None)).app_id_source, None)
+
+    def test_invalid_cli_id_stops_the_build(self):
+        from tricc_oo.runner import run_project_build
+
+        with tempfile.TemporaryDirectory() as tmp, self.assertLogs("default", level="CRITICAL") as logs:
+            code = run_project_build(
+                str(_FEVER_YAML), tmp, cli_input_strategy="YamlStrategy",
+                cli_output_strategy="OpenSRPStrategy", cli_app_ids=["a b"],
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("E_OPENSRP_APP_ID: outputs.opensrp.app_id 'a b'", "\n".join(logs.output))
 
     def test_templates_carry_the_app_id_and_no_server(self):
         strategy = self._strategy(self._project(["bkm", "cdss"]))
