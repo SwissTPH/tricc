@@ -83,11 +83,14 @@ class TestCatalogue:
 
     @pytest.mark.parametrize("entry", CATALOGUE, ids=lambda e: e["name"])
     def test_entry_shape(self, entry):
-        assert set(entry) == {"name", "params", "returns", "operator", "reads", "foldable"}
+        required = {"name", "params", "returns", "operator", "reads", "foldable"}
+        assert required <= set(entry) <= required | {"lms", "alias_of", "binds"}
         assert entry["reads"] in ("none", "patient", "encounter", "history", "context")
         assert entry["operator"] is None or entry["operator"] in TriccOperator.__members__
         for param in entry["params"]:
-            assert set(param) <= {"name", "type", "optional", "variadic"} and param["name"] and param["type"]
+            assert set(param) <= {"name", "type", "optional", "variadic", "table", "description"}
+            assert param["name"] and param["type"] and param.get("table", "decision") in ("decision", "growth")
+        assert ("alias_of" in entry) == ("binds" in entry)
 
     @pytest.mark.parametrize("entry", CATALOGUE, ids=lambda e: e["name"])
     def test_foldable_matches_constant_eval(self, entry):

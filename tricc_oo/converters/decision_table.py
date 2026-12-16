@@ -42,6 +42,7 @@ from tricc_oo.converters.call_binding import (
     is_named_arguments,
     split_named,
 )
+from tricc_oo.converters.lang_data import builtin_table, render_message, table_kind
 from tricc_oo.models.base import TriccOperation, TriccOperator, TriccQuantity, TriccReference, TriccStatic
 from tricc_oo.models.decision_table import (
     TABLE_FUNCTIONS,
@@ -91,53 +92,70 @@ def resolve_table(table_id: str, tables: Dict[str, DecisionTable]) -> Optional[D
     return table
 
 
-#: tricc.yaml is read from the project root, the first ``-i`` folder: no CLI option for tables
-_ADD_TABLE = (
-    "Add tables/{id}.yaml to the project and list it in tricc.yaml (decision_tables: [tables/*.yaml]); "
-    "tricc.yaml is read from the first -i folder (the tricc command and tests/build.py have no option "
-    "for tables)."
-)
-
-
 def unknown_table_message(name: str, table_id: str, tables: Dict[str, DecisionTable]) -> str:
-    """The ``E_DMN_TABLE_UNKNOWN`` message of a call ``name`` to a table nobody defines: how to add it."""
+    """The ``E_DMN_TABLE_UNKNOWN`` message of a call ``name`` to a table nobody defines: how to add it.
+
+    Rendered from ``tricc_oo/lang/errors.json`` (``export`` fix; hint by function name, then the
+    kind of its table param: ``growth`` lists the built-in tables).
+    """
     from tricc_oo.data.anthro import get_supported_tables
 
-    known = ", ".join(sorted(tables)) or "none"
-    message = f"{name}: no decision table {table_id!r} (tables: {known}). " + _ADD_TABLE.format(id=table_id)
-    if name in ("Zscore", "Izscore"):
-        builtin = ", ".join(sorted(get_supported_tables()))
-        return message + f" The WHO growth tables built into TRICC are: {builtin}."
-    if name == "DrugDosage":
-        return message + (
-            " To generate the drug tables from a CHT drugs.js: python -m tricc_oo.tools.drugs_js_to_tables "
-            "drugs.js tables/ [--weight-concept CHE.B6.DE07] [--age-concept age_in_months] "
-            f"(writes tables/<drug>.yaml, {table_id}.yaml among them when drugs.js has {table_id!r})."
-        )
-    return message + " The DrawTRICC table editor writes these files."
+    return render_message(
+        "E_DMN_TABLE_UNKNOWN",
+        "export",
+        (name, table_kind(name)),
+        call=name,
+        table=table_id,
+        known=", ".join(sorted(tables)) or "none",
+        builtin=", ".join(sorted(get_supported_tables())),
+    )
 
 
 def builtin_table_warning(node: Any, table_id: str) -> str:
     """The ``W_DMN_TABLE_BUILTIN`` message: ``node`` calls built-in table ``table_id``."""
-    from tricc_oo.data.anthro import builtin_table_x
+    from tricc_oo.data.anthro import builtin_sex_codes, builtin_table_x
 
-    return (
-        f"W_DMN_TABLE_BUILTIN: {_node_label(node)} calls decision table {table_id!r}, which the project does "
-        f"not define: the WHO growth table {table_id!r} built into TRICC is used (inputs sex 'male' / 'female' "
-        f"and x = {builtin_table_x(table_id)}; outputs l, m, s). To override it, add tables/{table_id}.yaml "
-        "with the same inputs and outputs and list it in tricc.yaml (decision_tables: [tables/*.yaml]): "
-        "a project table with the same id wins."
+    entry = builtin_table(table_id) or {}
+    return "W_DMN_TABLE_BUILTIN: " + render_message(
+        "W_DMN_TABLE_BUILTIN",
+        "export",
+        caller=_node_label(node),
+        table=table_id,
+        sex_codes=" / ".join(repr(c) for c in builtin_sex_codes(table_id)),
+        x=builtin_table_x(table_id),
+        outputs=", ".join(c["name"] for c in entry.get("outputs", ())),
     )
 
 
-#: the sex codes the built-in WHO tables read (compared as text)
-BUILTIN_SEX_CODES = ("male", "female")
+#: the columns a growth-table call reads (``lms`` in the catalogue): inputs, then outputs
+LMS_INPUTS = ("sex", "x")
+LMS_OUTPUTS = ("l", "m", "s")
+
+
+def check_lms_columns(name: str, table: DecisionTable) -> None:
+    """``E_DMN_LMS_COLUMNS`` when a growth call ``name`` reads a table without sex, x / l, m, s.
+
+    The call binds sex and x to the first two inputs: they must be named so, in that order.
+    """
+    inputs = [c.name for c in table.inputs[: len(LMS_INPUTS)]]
+    outputs = {c.name for c in table.outputs}
+    missing = [n for i, n in enumerate(LMS_INPUTS) if i >= len(inputs) or inputs[i] != n]
+    missing += [n for n in LMS_OUTPUTS if n not in outputs]
+    if missing:
+        raise DecisionTableError(
+            "E_DMN_LMS_COLUMNS",
+            render_message(
+                "E_DMN_LMS_COLUMNS", "export", call=name, table=table.id, missing=", ".join(repr(n) for n in missing)
+            ),
+        )
 
 
 def builtin_sex_codes_warning(node: Any, table_id: str, sex: str, codes: List[str]) -> str:
     """The ``W_DMN_INPUT_CODES`` message: the select ``sex`` answers ``codes``, none a built-in sex code."""
+    from tricc_oo.data.anthro import builtin_sex_codes
+
     found = ", ".join(repr(c) for c in codes)
-    expected = " / ".join(repr(c) for c in BUILTIN_SEX_CODES)
+    expected = " / ".join(repr(c) for c in builtin_sex_codes(table_id))
     return (
         f"W_DMN_INPUT_CODES: {_node_label(node)} calls the built-in WHO table {table_id!r} with sex {sex!r}, "
         f"which answers {found}; the table expects {expected} (compared as text). No row matches, so this "
@@ -186,7 +204,9 @@ def _warn_builtin_sex_codes(nodes: List[Any], builtin: Set[str]) -> None:
             if key in seen or codes is None:
                 continue
             seen.add(key)
-            if not set(codes) & set(BUILTIN_SEX_CODES):
+            from tricc_oo.data.anthro import builtin_sex_codes
+
+            if not set(codes) & set(builtin_sex_codes(table_id)):
                 logger.warning(builtin_sex_codes_warning(node, table_id, sex.value, codes))
 
 
@@ -392,8 +412,10 @@ def _zscore_arguments(operator, args) -> Tuple[str, str, List[Any]]:
 def _zscore_table(operator, args, tables) -> Tuple[str, List[Any]]:
     """``(table id, [sex, x, value])`` of a zscore call whose table exists (the project's or built in)."""
     name, table_id, rest = _zscore_arguments(operator, args)
-    if resolve_table(table_id, tables) is None:
+    table = resolve_table(table_id, tables)
+    if table is None:
         raise DecisionTableError("E_DMN_TABLE_UNKNOWN", unknown_table_message(name, table_id, tables))
+    check_lms_columns(name, table)
     return table_id, rest
 
 

@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, Union
 
 import yaml
 
+from tricc_oo.converters.lang_data import builtin_aliases, table_functions
 from tricc_oo.models.ucum import UnitError, validate_unit
 from tricc_oo.models.ucum import convert as ucum_convert
 
@@ -37,7 +38,8 @@ logger = logging.getLogger("default")
 HIT_POLICIES = ("first", "unique", "rule_order")
 TABLE_COLUMN_TYPES = ("string", "integer", "decimal", "boolean", "quantity")
 #: the table functions; ``DMN`` uses the table's hit policy, the others force one
-TABLE_FUNCTIONS = ("DMN", "DMNFirst", "DMNList")
+#: (from the catalogue ``tricc_oo/lang/functions.json``: operator ``DMN``, a ``decision`` table param, no alias)
+TABLE_FUNCTIONS: Tuple[str, ...] = table_functions()
 
 HitPolicy = Literal["first", "unique", "rule_order"]
 ColumnType = Literal["string", "integer", "decimal", "boolean", "quantity"]
@@ -124,8 +126,9 @@ class FunctionAlias:
 
 
 #: ``DrugDosage`` keeps working when a project declares no alias of that name
+#: (the catalogue's ``alias_of`` / ``binds``, ``tricc_oo/lang/functions.json``)
 BUILTIN_ALIASES: Dict[str, FunctionAlias] = {
-    "DrugDosage": FunctionAlias(function="DMN", args=["table", "age", "weight"]),
+    name: FunctionAlias(function=function, args=list(binds)) for name, (function, binds) in builtin_aliases().items()
 }
 
 

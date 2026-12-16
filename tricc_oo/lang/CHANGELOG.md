@@ -4,6 +4,22 @@ The version in `VERSION` covers the whole folder; it is bumped on any change to 
 an upstream grammar update included. `package.json` carries the same version
 (`tests/test_npm_packages.py` checks it); the package is published to npm as `@tricc/lang`.
 
+## 1.2.0 (2026-12-16)
+
+Decision-table facts that tricc_oo and the editor each kept in code (fix/20261216-builtin-tables-lang.md,
+SwissTPH/tricc#139, SwissTPH/tricc-frontend#103). Additive.
+
+- `functions.json`: `table` (`decision` / `growth`) on the param holding a table id (`DMN`,
+  `DMNFirst`, `DMNList`, `DrugDosage`; `Zscore`, `Izscore`, `ZScore`, `iZScore`); `lms: true` on
+  the z-score functions; `alias_of: "DMN"`, `binds: ["table", "age", "weight"]` on `DrugDosage`;
+  the z-score param `age` is renamed `x` (it is a length / height for `wfl` / `wfh`).
+- `tables.json` (new): the built-in WHO growth tables `wfa`, `wfl`, `wfh`, `lhfa` (`lfa`, `hfa`),
+  `bfa` (`bmi`), `hcfa`, `acfa`, `tsfa`, `ssfa`: inputs (`sex` codes `male` / `female`, what `x`
+  reads), outputs `l`, `m`, `s`, source. No rows (GPL-3 data, `tricc_oo/data/anthro`).
+- `errors.json`: `messages` `E_DMN_TABLE_UNKNOWN`, `W_DMN_TABLE_BUILTIN`, `E_DMN_LMS_COLUMNS` (text,
+  `fix.export` / `fix.editor`, hints by function name or table kind) and the rendered
+  `message_cases` vector.
+
 ## 1.1.0 (2026-12-04)
 
 Changes since 1.0.0 as pinned by tricc-frontend (tricc `12ef4e00`); the first two were made

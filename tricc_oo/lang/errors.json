@@ -48,5 +48,49 @@
       "texts": ["."],
       "message": "Member access (x.member, x.f()) is not supported in a form; reference a question as \"name\" and call a function with the value as its first argument."
     }
+  ],
+  "messages_description": "Named, rendered messages shared by tricc_oo and tricc-frontend (fix/20261216-builtin-tables-lang.md). Render: `text`, then `fix.<surface>` (`export`: tricc_oo, files and tricc.yaml; `editor`: DrawTRICC), then one hint: the first of the caller's hint keys (function name, then the table kind of its table param) found in `hints`, else `hints.default`; a hint is a text, or an object by surface (no entry: no hint). The parts are joined with one space, then each {placeholder} is replaced by its value. `message_cases`: inputs and the rendered text, run by both sides.",
+  "messages": {
+    "E_DMN_TABLE_UNKNOWN": {
+      "severity": "error",
+      "text": "{call}: no decision table '{table}' (tables: {known}).",
+      "fix": {
+        "export": "Add tables/{table}.yaml to the project and list it in tricc.yaml (decision_tables: [tables/*.yaml]); tricc.yaml is read from the first -i folder (the tricc command and tests/build.py have no option for tables).",
+        "editor": "Check the name, or add the table in the Tables view."
+      },
+      "hints": {
+        "growth": "The WHO growth tables built into TRICC are: {builtin}.",
+        "DrugDosage": "To generate the drug tables from a CHT drugs.js: python -m tricc_oo.tools.drugs_js_to_tables drugs.js tables/ [--weight-concept CHE.B6.DE07] [--age-concept age_in_months] (writes tables/<drug>.yaml, {table}.yaml among them when drugs.js has '{table}').",
+        "default": {
+          "export": "The DrawTRICC table editor writes these files."
+        }
+      }
+    },
+    "W_DMN_TABLE_BUILTIN": {
+      "severity": "warning",
+      "text": "{caller} calls decision table '{table}', which the project does not define: the WHO growth table '{table}' built into TRICC is used (inputs sex {sex_codes} and x = {x}; outputs {outputs}).",
+      "fix": {
+        "export": "To override it, add tables/{table}.yaml with the same inputs and outputs and list it in tricc.yaml (decision_tables: [tables/*.yaml]): a project table with the same id wins.",
+        "editor": "To override it, create a table '{table}' with the same inputs and outputs in the Tables view: a project table with the same id wins."
+      }
+    },
+    "E_DMN_LMS_COLUMNS": {
+      "severity": "error",
+      "text": "{call}: table '{table}' is read as a growth chart, which needs the inputs sex, x and the outputs l, m, s; it lacks {missing}.",
+      "fix": {
+        "export": "Add or rename these columns in tables/{table}.yaml.",
+        "editor": "Add or rename these columns in the Tables view."
+      }
+    }
+  },
+  "message_cases": [
+    {"code": "E_DMN_TABLE_UNKNOWN", "surface": "export", "hints": ["Zscore", "growth"], "values": {"call": "Zscore", "table": "nope", "known": "none", "builtin": "acfa, bfa, bmi, hcfa, hfa, lfa, lhfa, ssfa, tsfa, wfa, wfh, wfl"}, "rendered": "Zscore: no decision table 'nope' (tables: none). Add tables/nope.yaml to the project and list it in tricc.yaml (decision_tables: [tables/*.yaml]); tricc.yaml is read from the first -i folder (the tricc command and tests/build.py have no option for tables). The WHO growth tables built into TRICC are: acfa, bfa, bmi, hcfa, hfa, lfa, lhfa, ssfa, tsfa, wfa, wfh, wfl."},
+    {"code": "E_DMN_TABLE_UNKNOWN", "surface": "export", "hints": ["DrugDosage", "decision"], "values": {"call": "DrugDosage", "table": "diazepam", "known": "none"}, "rendered": "DrugDosage: no decision table 'diazepam' (tables: none). Add tables/diazepam.yaml to the project and list it in tricc.yaml (decision_tables: [tables/*.yaml]); tricc.yaml is read from the first -i folder (the tricc command and tests/build.py have no option for tables). To generate the drug tables from a CHT drugs.js: python -m tricc_oo.tools.drugs_js_to_tables drugs.js tables/ [--weight-concept CHE.B6.DE07] [--age-concept age_in_months] (writes tables/<drug>.yaml, diazepam.yaml among them when drugs.js has 'diazepam')."},
+    {"code": "E_DMN_TABLE_UNKNOWN", "surface": "export", "hints": ["DMN", "decision"], "values": {"call": "DMN", "table": "dose", "known": "fever, wfh"}, "rendered": "DMN: no decision table 'dose' (tables: fever, wfh). Add tables/dose.yaml to the project and list it in tricc.yaml (decision_tables: [tables/*.yaml]); tricc.yaml is read from the first -i folder (the tricc command and tests/build.py have no option for tables). The DrawTRICC table editor writes these files."},
+    {"code": "E_DMN_TABLE_UNKNOWN", "surface": "editor", "hints": ["Izscore", "growth"], "values": {"call": "Izscore", "table": "wfhh", "known": "none", "builtin": "acfa, bfa, bmi, hcfa, hfa, lfa, lhfa, ssfa, tsfa, wfa, wfh, wfl"}, "rendered": "Izscore: no decision table 'wfhh' (tables: none). Check the name, or add the table in the Tables view. The WHO growth tables built into TRICC are: acfa, bfa, bmi, hcfa, hfa, lfa, lhfa, ssfa, tsfa, wfa, wfh, wfl."},
+    {"code": "E_DMN_TABLE_UNKNOWN", "surface": "editor", "hints": ["DMN", "decision"], "values": {"call": "DMN", "table": "dose", "known": "fever"}, "rendered": "DMN: no decision table 'dose' (tables: fever). Check the name, or add the table in the Tables view."},
+    {"code": "W_DMN_TABLE_BUILTIN", "surface": "export", "hints": [], "values": {"caller": "node 'WFH' (measurements)", "table": "wfh", "sex_codes": "'male' / 'female'", "x": "height in cm, 65-120", "outputs": "l, m, s"}, "rendered": "node 'WFH' (measurements) calls decision table 'wfh', which the project does not define: the WHO growth table 'wfh' built into TRICC is used (inputs sex 'male' / 'female' and x = height in cm, 65-120; outputs l, m, s). To override it, add tables/wfh.yaml with the same inputs and outputs and list it in tricc.yaml (decision_tables: [tables/*.yaml]): a project table with the same id wins."},
+    {"code": "W_DMN_TABLE_BUILTIN", "surface": "editor", "hints": [], "values": {"caller": "Zscore('hfa', …)", "table": "hfa", "sex_codes": "'male' / 'female'", "x": "age in days", "outputs": "l, m, s"}, "rendered": "Zscore('hfa', …) calls decision table 'hfa', which the project does not define: the WHO growth table 'hfa' built into TRICC is used (inputs sex 'male' / 'female' and x = age in days; outputs l, m, s). To override it, create a table 'hfa' with the same inputs and outputs in the Tables view: a project table with the same id wins."},
+    {"code": "E_DMN_LMS_COLUMNS", "surface": "export", "hints": [], "values": {"call": "Zscore", "table": "wfh", "missing": "'x', 's'"}, "rendered": "Zscore: table 'wfh' is read as a growth chart, which needs the inputs sex, x and the outputs l, m, s; it lacks 'x', 's'. Add or rename these columns in tables/wfh.yaml."}
   ]
 }
