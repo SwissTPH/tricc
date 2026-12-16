@@ -2,7 +2,7 @@
 
 | Field             | Value |
 | ----------------- | ----- |
-| **Status**        | Approved (2026-12-16, mirror of SwissTPH/tricc_platform#10) |
+| **Status**        | Phase 1 implemented (2026-12-16); phase 2 (live test on dt-test) pending the platform export |
 | **Branch target** | `feature/platform-input` → `develop` |
 | **Scope**         | `tricc_oo/cli.py`, `tricc_oo/runner.py`, `tricc_oo/converters/platform.py` (new) |
 | **Related**       | tricc_platform `feature/20261216-api-keys.md` (API keys, export endpoint, named versions; the server side). `tricc_oo/converters/google_drive.py` (the other remote input, same cache pattern). |
@@ -53,7 +53,8 @@ cannot be rebuilt without doing it by hand.
     `requests.get(export_url, headers={"Authorization": f"Bearer {api_key}", "If-None-Match":
     <cached etag>}, timeout=60)`; 200 → unzip (stdlib `zipfile`, refuse absolute paths and `..`)
     into `dest_dir/<uuid>[-proposal-<tag>|-version-<tag>]/` after clearing it, store the `ETag` in
-    `.etag` there; 304 → keep the folder; returns the folder. Logs the `X-Tricc-Source` header.
+    `.etag` there; 304 → keep the folder; returns the folder holding `tricc.yaml` (the folder, or
+    its single top-level directory when the archive has one). Logs the `X-Tricc-Source` header.
   - `PlatformInputError` with the messages: 401 → "API key missing, expired or revoked"; 404 →
     "no such project, proposal or version, or the key cannot read it"; other → status and
     address.
