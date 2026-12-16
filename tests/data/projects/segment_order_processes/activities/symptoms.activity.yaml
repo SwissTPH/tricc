@@ -1,0 +1,13 @@
+id: symptoms
+title: Symptoms
+nodes:
+  - {id: s_start, type: activity_start, name: symptoms, label: Symptoms}
+  - {id: s_q, type: integer, name: cough_days, label: Days of cough}
+  - {id: s_rh, type: rhombus, name: long_cough_, label: "Long cough?", reference: '"cough_days" > 14'}
+  - {id: s_stop, type: end, name: end_symptoms}
+  - {id: s_end, type: activity_end}
+edges:
+  - {id: s_e1, source: s_start, target: s_q}
+  - {id: s_e2, source: s_q, target: s_rh}
+  - {id: s_e3, source: s_rh, target: s_stop, value: "Yes"}
+  - {id: s_e4, source: s_rh, target: s_end, value: "No"}

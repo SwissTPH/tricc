@@ -1,0 +1,11 @@
+id: seg-symptoms
+name: seg_symptoms
+title: Symptoms (segment)
+process: history-and-physical
+nodes:
+  - {id: ss_start, type: start}
+  - {id: ss_goto, type: goto, link: symptoms}
+  - {id: ss_end, type: activity_end}
+edges:
+  - {id: ss_e1, source: ss_start, target: ss_goto}
+  - {id: ss_e2, source: ss_goto, target: ss_end}

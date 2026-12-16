@@ -1,0 +1,11 @@
+id: seg-exam
+name: seg_exam
+title: Exam (segment)
+process: history-and-physical
+nodes:
+  - {id: se_start, type: start}
+  - {id: se_goto, type: goto, link: exam}
+  - {id: se_end, type: activity_end}
+edges:
+  - {id: se_e1, source: se_start, target: se_goto}
+  - {id: se_e2, source: se_goto, target: se_end}
