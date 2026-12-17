@@ -130,6 +130,14 @@ def register_test_strategy(name: str):
 # Lookup functions (with direct class passthrough)
 # ---------------------------------------------------------------------------
 
+
+def _load_plugins() -> None:
+    """Plugins register before the first lookup (``tricc_oo.plugins``, source-resolvers §1)."""
+    from tricc_oo.plugins import load_plugins
+
+    load_plugins()
+
+
 @overload
 def get_input_strategy(name_or_cls: str) -> Type: ...
 @overload
@@ -143,6 +151,7 @@ def get_input_strategy(name_or_cls: Union[str, Type]) -> Type:
     This is the recommended way to obtain strategy classes throughout the codebase
     and in the CLI.
     """
+    _load_plugins()
     if isinstance(name_or_cls, type):
         # Direct class usage (very useful for tests and programmatic calls)
         return name_or_cls
@@ -171,6 +180,7 @@ def input_extensions(name_or_cls: Union[str, Type]) -> Tuple[str, ...]:
 
 def all_input_extensions() -> Tuple[str, ...]:
     """Every extension some registered input strategy reads, in registration order."""
+    _load_plugins()
     seen: Dict[str, None] = {}
     for cls in INPUT_STRATEGIES.values():
         for ext in getattr(cls, "file_extensions", ()) or ():
@@ -188,6 +198,7 @@ def get_output_strategy(name_or_cls: Union[str, Type]) -> Type:
     """
     Resolve an output strategy by registered name or by passing the class directly.
     """
+    _load_plugins()
     if isinstance(name_or_cls, type):
         return name_or_cls
 
@@ -211,6 +222,7 @@ def get_test_strategy(name_or_cls: Union[str, Type]) -> Type:
     """
     Resolve a test strategy by registered name or by passing the class directly.
     """
+    _load_plugins()
     if isinstance(name_or_cls, type):
         return name_or_cls
 

@@ -218,6 +218,64 @@ Important:
 - Fallback can return HTML pages for restricted files.
 - HTML downloads later fail XML parse with `lxml.etree.XMLSyntaxError`.
 
+## Source resolvers
+
+Every remote input (`tricc -i`, an `activity:` entry in `tricc.yaml`, `tests/build.py -i`) goes
+through the same list of **resolvers** (`feature/20261217-source-resolvers.md`). Each resolver
+recognises its own addresses and downloads them; the first one whose result the input strategy
+accepts wins, and the others are not tried. When none succeeds the error lists what each one
+said. `tricc --list-plugins` shows the resolvers in the order they are tried.
+
+| Resolver | Addresses | Credentials |
+| -------- | --------- | ----------- |
+| `google-drive` | Drive file and folder URLs | `TRICC_GOOGLE_AUTH` or `auth/google.json` |
+| `drawtricc` | `https://<host>/project/<uuid>` (the browser address), `-i` only; `--proposal <tag>` / `--version <tag>` | `--api-key-file`, `TRICC_API_KEY`, or `auth/drawtricc.json` |
+| `local` (last) | paths and one-level globs | — |
+
+`auth/<resolver>.json` is looked up in `TRICC_<RESOLVER>_AUTH`, `{project}/auth/`, `{cwd}/auth/`
+and the TRICC checkout's `auth/` (git-ignored). It is strict JSON. For DrawTRICC:
+
+```json
+{ "api_key": "tricc_…", "base_urls": ["dt-test.swisstph-mis.ch"] }
+```
+
+The key from the file is sent only to the hosts in `base_urls` (without `base_urls`, any host,
+with a warning). A key from `TRICC_API_KEY` or `--api-key-file` is not restricted.
+
+```bash
+tricc -i https://dt-test.swisstph-mis.ch/project/<uuid> -o out/ --version v1.2
+```
+
+### Plugins: your own resolver or strategy
+
+A plugin is a Python module that registers with `@register_resolver`
+(`tricc_oo.resolvers`) or the strategy decorators (`tricc_oo.strategies.registry`). It works with
+`tricc` installed from pip:
+
+- `TRICC_PLUGINS=/path/my_plugin.py` (or a module name; several separated by `:`, `;` on
+  Windows), or
+- a package declaring `[project.entry-points."tricc_oo.plugins"] my_org = "my_org.tricc_plugin"`.
+
+```python
+from typing import List
+from tricc_oo.resolvers import ResolveContext, ResolverError, SourceResolver, register_resolver
+
+
+@register_resolver
+class FileServerResolver(SourceResolver):
+    name = "file-server"
+    priority = 50  # lower runs first; the local resolver is 1000
+
+    def handles(self, address: str) -> bool:
+        return address.startswith("https://files.example.org/")
+
+    def resolve(self, address: str, ctx: ResolveContext) -> List[str]:
+        ...  # download into ctx.dest_dir, return the local paths; raise ResolverError on failure
+```
+
+A plugin registering a name already used replaces it. A plugin that fails to import stops the
+run with its module name and the error.
+
 ## Practical input recommendations
 
 - Prefer absolute local paths during debugging.
