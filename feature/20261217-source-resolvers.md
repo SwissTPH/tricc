@@ -2,7 +2,7 @@
 
 | Field             | Value |
 | ----------------- | ----- |
-| **Status**        | Approved (2026-12-17, in conversation) |
+| **Status**        | Implemented (2026-12-17) |
 | **Branch target** | `feature/source-resolvers` → `develop` |
 | **Scope**         | `tricc_oo/resolvers/` (new), `tricc_oo/converters/google_drive.py`, `tricc_oo/converters/platform.py`, `tricc_oo/converters/project_config.py`, `tricc_oo/cli.py`, `tests/build.py`, `BaseInputStrategy` |
 | **Related**       | `20261216-platform-input.md` (DrawTRICC input; its CLI special case becomes a resolver here). tricc_platform `feature/20261216-api-keys.md` (the keys and the export endpoint). |
@@ -187,6 +187,25 @@ def resolve_source(address: str, ctx: ResolveContext) -> List[str]:
    `20261216-platform-input.md` updated to point here.
 
 ---
+
+## Implementation notes (2026-12-17)
+
+- `ResolveContext` has an `extensions` field next to `accepts`: the local resolver filters glob
+  hits by extension (as before) and `ctx.is_accepted` falls back to `default_accepts` with them
+  when no `accepts` is given.
+- `ResolverUsageError` (a `ResolverError`) stops the chain at once; the CLI exits 2 for it
+  (missing key, bad `--proposal`/`--version`), keeping the exit codes of the platform input.
+- `SourceResolutionError` is a `ValueError`, so callers catching `ValueError` keep working.
+- The Google Drive resolver calls `converters.project_config.resolve_google_drive_source` (a
+  re-export), so the existing tests that patch that name pass unchanged.
+- A segment URL that no resolver handles keeps the message "not a supported Google Drive file or
+  folder", now followed by the registered resolver names.
+- Same-name strategy overrides keep the registry's existing warning; resolvers log at info.
+- `credentials.PKG_ROOT` (the checkout's `auth/`) can be set to None; the tests do, so a real
+  `auth/drawtricc.json` never leaks into them.
+- `tricc -i` with several resolved files (a Drive folder) builds them from their folder with
+  `precollected_files`.
+- Docs: `docs/cli-and-inputs.md` § Source resolvers.
 
 ## Open questions
 

@@ -1,17 +1,20 @@
 """``tricc -i <platform address>``: download a project, proposal or version from the TRICC platform
-(feature/20261216-platform-input.md)."""
+(feature/20261216-platform-input.md), through the DrawTRICC resolver (feature/20261217-source-resolvers.md)."""
 from __future__ import annotations
 
 import io
 import logging
 import os
 import threading
+import json
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
 from tricc_oo import cli
+from tricc_oo.resolvers import ResolveContext, SourceResolutionError, resolve_source
+from tricc_oo.resolvers import credentials as credentials_module
 from tricc_oo.converters.platform import (
     PlatformInputError,
     export_url,
@@ -22,6 +25,8 @@ from tricc_oo.converters.platform import (
 PROJECT_ID = "0b6f7c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e"
 KEY = "tricc_TESTKEYID0001_c2VjcmV0LXNlY3JldC1zZWNyZXQ"
 PROJECT = os.path.join(os.path.dirname(__file__), "data", "projects", "constant_in_flow")
+#: An auth file given for the live test, read before the fixture below hides ambient credentials.
+LIVE_AUTH = os.environ.get("TRICC_DRAWTRICC_AUTH")
 
 
 def _archive(root: str = PROJECT, extra: dict | None = None) -> bytes:
@@ -82,6 +87,14 @@ def platform():
     server = _Platform()
     yield server
     server.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_credentials(tmp_path_factory, monkeypatch):
+    """No real ``auth/drawtricc.json`` (tricc checkout, working folder, variable) leaks into a test."""
+    monkeypatch.setattr(credentials_module, "PKG_ROOT", None)
+    monkeypatch.delenv("TRICC_DRAWTRICC_AUTH", raising=False)
+    monkeypatch.chdir(tmp_path_factory.mktemp("cwd"))
 
 
 @pytest.fixture(autouse=True)
@@ -214,6 +227,72 @@ def test_an_archive_with_an_unsafe_path_is_refused(platform, tmp_path):
     assert not (tmp_path / "cache" / PROJECT_ID).exists()
 
 
+# Credentials from auth/drawtricc.json (feature/20261217-source-resolvers.md §4–§5)
+
+
+def _auth_file(folder, **content) -> None:
+    (folder / "auth").mkdir(exist_ok=True)
+    (folder / "auth" / "drawtricc.json").write_text(json.dumps(content), encoding="utf-8")
+
+
+def test_the_key_comes_from_auth_drawtricc_json(platform, tmp_path, monkeypatch):
+    monkeypatch.delenv("TRICC_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    _auth_file(tmp_path, api_key=KEY, base_urls=["127.0.0.1"])
+    out = tmp_path / "out"
+    assert cli.main(["-i", f"{platform.base}/project/{PROJECT_ID}", "-o", str(out)]) == 0
+    assert platform.requests[0]["headers"]["Authorization"] == f"Bearer {KEY}"
+
+
+def test_the_variable_wins_over_the_file(platform, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _auth_file(tmp_path, api_key="tricc_FROMFILE00001_secret", base_urls=["127.0.0.1"])
+    monkeypatch.setenv("TRICC_API_KEY", KEY)
+    platform.status = 401
+    assert cli.main(["-i", f"{platform.base}/project/{PROJECT_ID}", "-o", str(tmp_path / "out")]) == 1
+    assert platform.requests[0]["headers"]["Authorization"] == f"Bearer {KEY}"
+
+
+def test_a_file_without_api_key_is_refused(platform, tmp_path, monkeypatch, caplog):
+    monkeypatch.delenv("TRICC_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    _auth_file(tmp_path, username="me@example.org", base_urls=["127.0.0.1"])
+    with caplog.at_level(logging.ERROR, logger="default"):
+        assert cli.main(["-i", f"{platform.base}/project/{PROJECT_ID}", "-o", str(tmp_path / "out")]) == 1
+    assert "has no api_key" in caplog.text
+    assert platform.requests == []
+
+
+def test_a_host_outside_base_urls_gets_no_request(platform, tmp_path, monkeypatch, caplog):
+    monkeypatch.delenv("TRICC_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    _auth_file(tmp_path, api_key=KEY, base_urls=["dt-test.swisstph-mis.ch"])
+    with caplog.at_level(logging.ERROR, logger="default"):
+        assert cli.main(["-i", f"{platform.base}/project/{PROJECT_ID}", "-o", str(tmp_path / "out")]) == 1
+    assert "127.0.0.1 is not in base_urls" in caplog.text
+    assert platform.requests == []
+
+
+def test_the_key_never_reaches_the_log_or_the_messages(platform, tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("TRICC_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    _auth_file(tmp_path, api_key=KEY, base_urls=["127.0.0.1"])
+    platform.status = 401
+    out = tmp_path / "out"
+    assert cli.main(["-i", f"{platform.base}/project/{PROJECT_ID}", "-o", str(out), "-l", "d"]) == 1
+    captured = capsys.readouterr()
+    log = (out / "debug.log").read_text(encoding="utf-8")
+    assert "API key missing, expired or revoked" in log
+    for text in (log, captured.out, captured.err):
+        assert KEY not in text and KEY.split("_")[-1] not in text
+
+
+def test_a_drawtricc_address_is_not_a_segment_file(tmp_path):
+    ctx = ResolveContext(kind="files", dest_dir=str(tmp_path), extensions=(".drawio",))
+    with pytest.raises(SourceResolutionError, match="drawtricc: a DrawTRICC address is a whole project"):
+        resolve_source(f"https://h/project/{PROJECT_ID}", ctx)
+
+
 # Live platform (dt-test): set TRICC_PLATFORM_URL, TRICC_API_KEY and TRICC_TEST_PROJECT.
 
 LIVE = all(os.environ.get(name) for name in ("TRICC_PLATFORM_URL", "TRICC_API_KEY", "TRICC_TEST_PROJECT"))
@@ -230,3 +309,14 @@ def test_live_platform_build(tmp_path, selector):
             pytest.skip(f"TRICC_TEST_{selector.upper()} not set")
         args += [f"--{selector}", tag]
     assert cli.main(args) == 0
+
+
+LIVE_FILE = LIVE_AUTH and all(os.environ.get(name) for name in ("TRICC_PLATFORM_URL", "TRICC_TEST_PROJECT"))
+
+
+@pytest.mark.skipif(not LIVE_FILE, reason="no live platform with TRICC_DRAWTRICC_AUTH configured")
+def test_live_platform_build_with_the_auth_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("TRICC_API_KEY", raising=False)
+    monkeypatch.setenv("TRICC_DRAWTRICC_AUTH", LIVE_AUTH)
+    url = f"{os.environ['TRICC_PLATFORM_URL'].rstrip('/')}/project/{os.environ['TRICC_TEST_PROJECT']}"
+    assert cli.main(["-i", url, "-o", str(tmp_path)]) == 0

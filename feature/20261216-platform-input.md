@@ -5,7 +5,7 @@
 | **Status**        | Phase 1 implemented (2026-12-16); phase 2 (live test on dt-test) pending the platform export |
 | **Branch target** | `feature/platform-input` → `develop` |
 | **Scope**         | `tricc_oo/cli.py`, `tricc_oo/runner.py`, `tricc_oo/converters/platform.py` (new) |
-| **Related**       | tricc_platform `feature/20261216-api-keys.md` (API keys, export endpoint, named versions; the server side). `tricc_oo/converters/google_drive.py` (the other remote input, same cache pattern). |
+| **Related**       | `20261217-source-resolvers.md` (since 2026-12-17 the download runs as the `drawtricc` source resolver; the key may also come from `auth/drawtricc.json`).  tricc_platform `feature/20261216-api-keys.md` (API keys, export endpoint, named versions; the server side). `tricc_oo/converters/google_drive.py` (the other remote input, same cache pattern). |
 | **RFC**           | SwissTPH/tricc_platform#10 |
 
 ---

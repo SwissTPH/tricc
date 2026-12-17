@@ -13,6 +13,10 @@ from tricc_oo.resolvers.base import ResolverError
 logger = logging.getLogger("default")
 
 
+#: The tricc checkout (its ``auth/`` is git-ignored); tests set it to None to ignore real files.
+PKG_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
 class CredentialsError(ResolverError):
     """A credential file exists but cannot be used. The message never holds its values."""
 
@@ -27,8 +31,8 @@ def find_auth_json(name: str, project_root: Optional[str] = None) -> Optional[st
     if project_root:
         candidates.append(os.path.join(project_root, "auth", filename))
     candidates.append(os.path.join(os.getcwd(), "auth", filename))
-    pkg_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-    candidates.append(os.path.join(pkg_root, "auth", filename))
+    if PKG_ROOT:
+        candidates.append(os.path.join(PKG_ROOT, "auth", filename))
     for path in candidates:
         if path and os.path.isfile(path):
             return os.path.abspath(path)

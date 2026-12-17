@@ -20,7 +20,7 @@ logger = logging.getLogger("default")
 #: name -> (registration sequence, resolver instance)
 RESOLVERS: Dict[str, Tuple[int, SourceResolver]] = {}
 _sequence = itertools.count()
-_BUILTIN_MODULES = ("tricc_oo.resolvers.local", "tricc_oo.resolvers.google_drive")
+_BUILTIN_MODULES = ("tricc_oo.resolvers.local", "tricc_oo.resolvers.google_drive", "tricc_oo.resolvers.drawtricc")
 _builtins_loaded = False
 
 
