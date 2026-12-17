@@ -26,6 +26,7 @@ import sys
 from typing import List, Optional
 
 from tricc_oo.converters.platform import PlatformInputError, fetch_platform_project, is_platform_url, resolve
+from tricc_oo.plugins import PluginError, describe
 from tricc_oo.runner import run_project_build
 
 logger = logging.getLogger("default")
@@ -124,7 +125,14 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         default=None,
         help="Platform input: file holding the API key (default: the TRICC_API_KEY variable).",
     )
+    parser.add_argument(
+        "--list-plugins",
+        action="store_true",
+        help="List the registered resolvers and strategies with their origin, then exit.",
+    )
     args = parser.parse_args(argv)
+    if args.list_plugins:
+        return args
     if args.proposal and args.version:
         parser.error("--proposal and --version cannot be used together")
     if (args.proposal or args.version or args.api_key_file) and not (args.input and is_platform_url(args.input)):
@@ -141,6 +149,13 @@ def _api_key(args: argparse.Namespace) -> str:
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
+    if args.list_plugins:
+        try:
+            describe()
+        except PluginError as error:
+            print(f"tricc: {error}", file=sys.stderr)
+            return 1
+        return 0
     if args.input and is_platform_url(args.input):
         return _main_platform(args)
     in_filepath = os.path.abspath(args.input or os.getcwd())

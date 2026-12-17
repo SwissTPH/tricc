@@ -1,6 +1,6 @@
 import abc
 import os
-from typing import Tuple
+from typing import Sequence, Tuple
 
 from tricc_oo.models.tricc import (
     TriccIntervention,
@@ -27,6 +27,18 @@ class BaseInputStrategy:
     processes = ["main"]
     #: file extensions this strategy reads (lower case, with the dot)
     file_extensions: Tuple[str, ...] = ()
+
+    @classmethod
+    def accepts(cls, paths: Sequence[str], kind: str = "files") -> bool:
+        """Whether resolved ``paths`` are input this strategy reads (feature/20261217-source-resolvers.md §2).
+
+        Default: ``kind="files"`` — at least one path, each a file with one of ``file_extensions``;
+        ``kind="project"`` — one folder holding ``tricc.yaml``, or files as above. Override for
+        other layouts.
+        """
+        from tricc_oo.resolvers.base import default_accepts
+
+        return default_accepts(paths, kind, cls.file_extensions)
 
     def execute_linked_process(self, project):
         # create an overall activity only if not specified

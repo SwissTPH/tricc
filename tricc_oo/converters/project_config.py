@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import glob
 import logging
 import os
 from typing import Iterable, List, Optional, Sequence, Tuple
 
 import yaml
 
-from tricc_oo.converters.google_drive import is_google_drive_source, resolve_google_drive_source
+# Re-exported: the Google Drive resolver calls it through this module (tests patch it here).
+from tricc_oo.converters.google_drive import resolve_google_drive_source  # noqa: F401
 from tricc_oo.models.project_config import TriccProjectConfig, coerce_max_dimension
 
 logger = logging.getLogger("default")
@@ -146,9 +146,23 @@ def resolve_segment_globs(
     valid_exts: Iterable[str] = DRAWIO_EXTS,
     *,
     dest_dir: Optional[str] = None,
+    input_strategy: Optional[str] = None,
 ) -> List[str]:
-    """Expand one-level globs and Google Drive URLs. ``*`` does not cross ``/``."""
+    """Resolve segment entries through the source resolvers (feature/20261217-source-resolvers.md §3).
+
+    A local entry is a one-level glob (``*`` does not cross ``/``); a URL goes to the resolver that
+    handles it (Google Drive, a plugin…). ``input_strategy`` names the strategy whose ``accepts``
+    checks the files; without it, the files must end in ``valid_exts``.
+    """
+    from tricc_oo.resolvers import ResolveContext, SourceResolutionError, resolve_source
+
     exts = tuple(e.lower() for e in valid_exts)
+    accepts = None
+    if input_strategy:
+        from tricc_oo.strategies.registry import get_input_strategy
+
+        strategy = get_input_strategy(input_strategy)
+        accepts = lambda paths: strategy.accepts(paths, "files")  # noqa: E731
     matched: List[str] = []
     seen = set()
     drive_dest = dest_dir or os.path.join(project_root, ".tricc-drive-cache")
@@ -156,10 +170,25 @@ def resolve_segment_globs(
         pattern = (pattern or "").strip().replace("\\", "/")
         if not pattern:
             continue
-        if pattern.startswith("https://"):
-            files = _resolve_segment_drive_url(pattern, drive_dest, exts, project_root)
-        else:
-            files = _resolve_local_segment_glob(project_root, pattern, exts)
+        ctx = ResolveContext(
+            kind="files",
+            dest_dir=drive_dest,
+            project_root=project_root,
+            extensions=exts,
+            accepts=accepts,
+        )
+        detail = ""
+        try:
+            files = resolve_source(pattern, ctx)
+        except SourceResolutionError as error:
+            if error.unhandled and "://" in pattern:
+                raise ValueError(
+                    f"activity URL is not a supported Google Drive file or folder, nor handled by another "
+                    f"resolver ({', '.join(error.registered)}): {pattern}"
+                ) from None
+            remote = [f"{name}: {reason}" for name, reason in error.attempts if name != "local"]
+            detail = f"; {'; '.join(remote)}" if remote else ""
+            files = []
         new_files = []
         for abs_hit in files:
             if abs_hit in seen:
@@ -169,46 +198,12 @@ def resolve_segment_globs(
         if not new_files:
             raise ValueError(
                 f"activity glob {pattern!r} under {project_root} matched no input files "
-                f"(expected extensions {', '.join(exts)})"
+                f"(expected extensions {', '.join(exts)}){detail}"
             )
         matched.extend(sorted(new_files))
     if not matched:
         raise ValueError(f"no input files resolved under {project_root}")
     return matched
-
-
-def _resolve_local_segment_glob(project_root: str, pattern: str, exts: Tuple[str, ...]) -> List[str]:
-    if os.path.isabs(pattern):
-        full_pattern = os.path.normpath(pattern)
-    else:
-        full_pattern = os.path.join(project_root, *pattern.split("/"))
-    hits = glob.glob(full_pattern)
-    if not hits and os.path.isfile(full_pattern):
-        hits = [full_pattern]
-    files = []
-    for hit in hits:
-        if not os.path.isfile(hit):
-            continue
-        if not hit.lower().endswith(exts):
-            continue
-        files.append(os.path.abspath(hit))
-    return files
-
-
-def _resolve_segment_drive_url(
-    url: str,
-    dest_dir: str,
-    exts: Tuple[str, ...],
-    project_root: str,
-) -> List[str]:
-    if not is_google_drive_source(url):
-        raise ValueError(f"activity URL is not a supported Google Drive file or folder: {url}")
-    return resolve_google_drive_source(
-        url,
-        dest_dir,
-        valid_exts=exts,
-        project_root=project_root,
-    )
 
 
 def valid_exts_for_strategy(input_strategy: str) -> Tuple[str, ...]:
