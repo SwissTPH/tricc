@@ -310,3 +310,88 @@ def test_runner_explicit_empty_output_strategies(tmp_path, caplog):
     assert yaml.safe_load(open(os.path.join(folder, "tricc.yaml")))["output_strategies"] == []
     assert _build(folder, tmp_path, caplog) == 1
     assert [r.levelno for r in caplog.records if "E_OUTPUT_NONE" in r.getMessage()] == [logging.CRITICAL]
+
+
+# ---------------------------------------------------------------- phase 2: interventions per output
+
+
+def test_each_output_builds_only_its_interventions(tmp_path, caplog):
+    folder = _project(
+        tmp_path, ["xlsform-cht", "xlsform-cht-hf"], interventions=("community", "facility"),
+        outputs={"cht": {"interventions": ["community"]}, "cht_hf": {"interventions": ["facility"]}},
+    )
+    assert _build(folder, tmp_path, caplog) == 0
+    assert _logged(caplog, "XLSFormCHTStrategy: skips") == [
+        "XLSFormCHTStrategy: skips facility (outputs.cht.interventions)"
+    ]
+    assert _logged(caplog, "XLSFormCHTHFStrategy: skips") == [
+        "XLSFormCHTHFStrategy: skips community (outputs.cht_hf.interventions)"
+    ]
+    out = tmp_path / "out"
+    assert sorted(p for p in os.listdir(out) if not p.startswith(".")) == ["XLSFormCHTHFStrategy", "XLSFormCHTStrategy"]
+    assert os.listdir(out / "XLSFormCHTStrategy") == ["community"]
+    assert os.listdir(out / "XLSFormCHTHFStrategy") == ["facility"]
+
+
+def test_without_the_option_every_intervention_is_built(tmp_path, caplog):
+    folder = _project(
+        tmp_path, ["xlsform-cht", "xlsform-cht-hf"], interventions=("community", "facility"),
+        outputs={"cht": {"interventions": ["community", "facility"]}},
+    )
+    assert _build(folder, tmp_path, caplog) == 0
+    assert not _logged(caplog, "XLSFormCHTStrategy: skips") and not _logged(caplog, "XLSFormCHTHFStrategy: skips")
+    out = tmp_path / "out"
+    assert sorted(os.listdir(out / "XLSFormCHTStrategy")) == ["community", "facility"]
+    assert sorted(os.listdir(out / "XLSFormCHTHFStrategy")) == ["community", "facility"]
+
+
+def test_a_strategy_without_statement_builds_every_intervention(tmp_path, caplog):
+    # the cht_hf statement is loaded but not active: XLSFormCHTHFStrategy has no key
+    folder = _project(
+        tmp_path, ["xlsform-cht", "xlsform-cht-hf"], interventions=("community", "facility"),
+        outputs={"cht": {"interventions": ["community"]}, "cht_hf": {"interventions": ["facility"]}},
+        active={"@tricc/capabilities-xlsform-cht"},
+    )
+    assert _build(folder, tmp_path, caplog) == 0
+    assert _logged(caplog, "XLSFormCHTStrategy: skips") == [
+        "XLSFormCHTStrategy: skips facility (outputs.cht.interventions)"
+    ]
+    assert not _logged(caplog, "XLSFormCHTHFStrategy: skips")
+    assert sorted(os.listdir(tmp_path / "out" / "XLSFormCHTHFStrategy")) == ["community", "facility"]
+
+
+def test_the_capability_check_runs_for_an_intervention_only_another_output_builds(tmp_path):
+    from tricc_oo import runner
+
+    folder = _project(
+        tmp_path, ["xlsform-cht", "xlsform-cht-hf"], interventions=("community", "facility"),
+        outputs={"cht": {"interventions": ["community"]}, "cht_hf": {"interventions": ["facility"]}},
+    )
+    calls = []
+    original = runner.run_grouped_export
+
+    def spy(groups, out_dir, strategy, config, intervention, **kwargs):
+        calls.append((strategy, intervention.id, bool(kwargs.get("capability_statements"))))
+        return original(groups, out_dir, strategy, config, intervention, **kwargs)
+
+    runner.run_grouped_export = spy
+    try:
+        assert run_project_build(folder, str(tmp_path / "out")) == 0
+    finally:
+        runner.run_grouped_export = original
+    assert calls == [("XLSFormCHTStrategy", "community", True), ("XLSFormCHTHFStrategy", "facility", True)]
+
+
+def test_a_follow_up_whose_parent_this_output_skips_is_not_linked(caplog):
+    from tricc_oo.runner import _link_follow_ups
+
+    config = TriccProjectConfig.model_validate({"interventions": [
+        {"id": "parent", "title": "P", "activity": ["p/*"]},
+        {"id": "child", "title": "C", "activity": ["c/*"],
+         "start": {"on": "event", "intervention": "parent", "due": "3 d"}},
+    ]})
+    caplog.set_level(logging.WARNING, logger="default")
+    _link_follow_ups(config, {"child": object()}, {"parent"}, "FHIRStrategy")
+    assert "FHIRStrategy: follow-up 'child' is built without its parent 'parent'" in caplog.text
+    with pytest.raises(ValueError, match="parent 'parent' was not built"):
+        _link_follow_ups(config, {"child": object()}, set(), "FHIRStrategy")

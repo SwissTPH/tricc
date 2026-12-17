@@ -23,6 +23,7 @@ from tricc_oo.converters.capabilities import (
     ResolvedStatement,
     TriccCapabilityError,
     check_output_options,
+    output_key,
     check_output_statements,
     check_project,
     load_project_statements,
@@ -626,9 +627,19 @@ def run_project_build(
     provided: Dict[str, Set[str]] = {}
     derived: Dict[str, Dict[str, List[Any]]] = {}
     option_codes: Dict[str, Dict[str, Dict[str, str]]] = {}
+    checked: Set[Optional[str]] = set()
     for strategy_name in output_strategies:
         built = {}
+        covered = output_interventions(project_config, strategy_name, statements)
+        skipped: Set[str] = set()
         for intervention, job_groups in jobs:
+            if covered is not None and intervention is not None and intervention.id not in covered:
+                logger.info(
+                    "%s: skips %s (outputs.%s.interventions)",
+                    strategy_name, intervention.id, output_key(strategy_name, statements),
+                )
+                skipped.add(intervention.id)
+                continue
             groups = [(name, files, read_input_file_contents(files)) for name, files in job_groups]
             if not any(contents for _, _, contents in groups):
                 logger.critical("No valid input files found or loaded")
@@ -659,16 +670,18 @@ def run_project_build(
                     ),
                     required_derived=required_intervention_derived(intervention, derived),
                     required_option_codes=required_intervention_option_codes(intervention, option_codes),
-                    # the project is the same for every output: check it once per intervention
-                    capability_statements=statements if strategy_name == output_strategies[0] else (),
+                    # the project is the same for every output: check it once per intervention,
+                    # with the first output that builds it
+                    capability_statements=statements if intervention_id not in checked else (),
                 )
             except (TriccCapabilityError, TriccOutputSettingError) as exc:
                 logger.critical("%s", exc)
                 return 1
+            checked.add(intervention_id)
             if intervention is not None:
                 built[intervention.id] = output_strategy
         try:
-            _link_follow_ups(project_config, built)
+            _link_follow_ups(project_config, built, skipped, strategy_name)
         except Exception as exc:
             logger.critical("%s", exc)
             return 1
@@ -679,7 +692,23 @@ def run_project_build(
     return 0
 
 
-def _link_follow_ups(project_config: TriccProjectConfig, built) -> None:
+def output_interventions(
+    project_config: TriccProjectConfig, strategy_name: str, statements: Sequence[ResolvedStatement]
+) -> Optional[Set[str]]:
+    """The interventions an output builds: ``outputs.<key>.interventions`` (feature/20261217-output-options.md
+    §1.5), the key coming from the strategy's active statement; None (all of them) when it is not
+    set or the strategy has no statement."""
+    key = output_key(strategy_name, statements)
+    block = project_config.outputs.get(key) if key else None
+    chosen = block.get("interventions") if isinstance(block, dict) else None
+    return set(chosen) if isinstance(chosen, list) else None
+
+
+def _link_follow_ups(
+    project_config: TriccProjectConfig, built, skipped: Set[str] = frozenset(), strategy_name: str = ""
+) -> None:
+    """Link each follow-up intervention built to its parent; a parent this output skips
+    (``outputs.<key>.interventions``) is not linked, with a warning."""
     if not project_config.interventions:
         return
     for intervention in project_config.interventions:
@@ -688,6 +717,13 @@ def _link_follow_ups(project_config: TriccProjectConfig, built) -> None:
             continue
         for start in intervention.follow_up_starts():
             parent = built.get(start.intervention)
+            if parent is None and start.intervention in skipped:
+                logger.warning(
+                    "%s: follow-up %r is built without its parent %r, which this output skips "
+                    "(its interventions option): they are not linked",
+                    strategy_name, intervention.id, start.intervention,
+                )
+                continue
             if parent is None:
                 raise ValueError(
                     f"follow-up {intervention.id!r} parent {start.intervention!r} was not built"
@@ -711,7 +747,7 @@ def _link_create_tasks(project_config: TriccProjectConfig, built) -> None:
         strategy.link_create_tasks(built, project_config)
         targeted.update(getattr(strategy, "create_tasks", {}))
     for intervention in project_config.interventions:
-        if intervention.task_start() is not None and intervention.id not in targeted:
+        if intervention.id in built and intervention.task_start() is not None and intervention.id not in targeted:
             logger.warning(
                 "W_TASK_START_UNUSED: intervention %r starts on: task but no create_task node targets it",
                 intervention.id,

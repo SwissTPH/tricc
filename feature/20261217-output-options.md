@@ -2,7 +2,7 @@
 
 | Field             | Value |
 | ----------------- | ----- |
-| **Status**        | Approved (2026-12-17, RFC #197) |
+| **Status**        | Implemented (2026-12-17; approved 2026-12-17, RFC #197) |
 | **RFC**           | #197 |
 | **Branch target** | `feature/output-options` → `develop` |
 | **Scope**         | `tricc_oo/lang` (`statement.schema.json`, `errors.json`), `capabilities/*` (statements), `tricc_oo/converters/capabilities.py`, `tricc_oo/runner.py`, `tricc_oo/models/project_config.py`, `@tricc/test-data` (vectors) |
@@ -147,6 +147,10 @@ is skipped when that strategy's `outputs.<key>.interventions` is set and does no
   it builds all interventions.
 - In a project without `interventions`, setting the option is `E_OUTPUT_OPTIONS` ("the project
   has no interventions").
+- The load-time capability check (`check_project`) runs once per intervention, with the first
+  output that builds it (it ran with the first output only, which may now skip it).
+- A follow-up built for an output that skips its parent is not linked to it, with a warning
+  (`<strategy>: follow-up 'x' is built without its parent 'y'`); it was an error.
 
 **1.6 Messages** (`tricc_oo/lang/errors.json` `messages`, shared with DrawTRICC as in #139):
 `E_OUTPUT_OPTIONS`, `I_OUTPUT_OPTIONS_UNUSED` (the first `info` severity) and `E_OUTPUT_NONE`,
@@ -205,6 +209,8 @@ each with `fix.export` / `fix.editor`, and `message_cases` vectors. This is a mi
   - A child statement without `options` has its parent's (tricc-frontend#159 §3 "inherited
     through `extends`").
   - The vectors compare the distinct codes (validators report a different number of errors).
+  - Phase 2: the capability check runs with the first output that builds each intervention; a
+    follow-up whose parent the output skips is built unlinked, with a warning.
 
 ## Open questions
 
