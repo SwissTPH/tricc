@@ -58,7 +58,28 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
         # CDSS-only coalesce/$this handling must not run for CHT exports.
         return XLSFormStrategy.generate_export(self, node, **kwargs)
 
+    # CHT person field the age functions read when given no field (fix/20261217-cht-age-from-contact.md)
+    CONTACT_DOB_FIELD = "date_of_birth"
+    PATIENT_DOB = "patient_dob"
+
+    def default_dob_expression(self) -> str:
+        """``AgeIn*()`` with no field: the patient's date of birth handed over in ``inputs/contact``."""
+        self._age_from_contact = True
+        return f"${{{self.PATIENT_DOB}}}"
+
+    def _drawn(self, name) -> bool:
+        """A field of that name is in the drawing: it is kept, nothing is injected over it."""
+        drawn = name in set(self.df_survey["name"])
+        if drawn and name == self.CONTACT_DOB_FIELD and getattr(self, "_age_from_contact", False):
+            logger.warning(
+                f"the form has its own '{name}': AgeIn*() without a field reads "
+                f"${{{self.PATIENT_DOB}}} from ../inputs/contact/{self.CONTACT_DOB_FIELD}; "
+                f"rename '{name}' or pass the date field to the age function"
+            )
+        return drawn
+
     def process_export(self, start_pages, **kwargs):
+        self._age_from_contact = False
         self.activity_export(start_pages[self.processes[0]], **kwargs)
         cht_input_df = self.get_cht_input(start_pages, **kwargs)
         self.df_survey = self.df_survey[~self.df_survey["name"].isin(cht_input_df["name"])]
@@ -600,29 +621,32 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
                 "",
                 "",
             ]
-        ## TODO We removed date_of_birth from header to not overwrite from drawing @pdx let us know if this is required
-        #f not len(df_input[df_input["name"] == "date_of_birth"]):
-        #   df_input.loc[len(df_input)] = [
-        #       "hidden",
-        #       "date_of_birth",
-        #       *list(langs.get_trads("Date of birth", force_dict=True).values()),
-        #       *list(empty.values()),
-        #       *list(empty.values()),
-        #       "",
-        #       "hidden",
-        #       "",
-        #       *list(empty.values()),
-        #       "",
-        #       "",
-        #       "",
-        #       *list(empty.values()),
-        #       "",
-        #       "",
-        #       "",
-        #       "",
-        #       "",
-        #       "",
-        #   ]
+        if (
+            getattr(self, "_age_from_contact", False)
+            and not len(df_input[df_input["name"] == self.CONTACT_DOB_FIELD])
+            and not self._drawn(self.CONTACT_DOB_FIELD)
+        ):
+            df_input.loc[len(df_input)] = [
+                "hidden",
+                self.CONTACT_DOB_FIELD,
+                *list(langs.get_trads("Date of birth", force_dict=True).values()),
+                *list(empty.values()),
+                *list(empty.values()),
+                "",
+                "hidden",
+                "",
+                *list(empty.values()),
+                "",
+                "",
+                "",
+                *list(empty.values()),
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+            ]
 
         return df_input
 
@@ -670,30 +694,29 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
             "",
             "",
         ]
-        
-                ## TODO We removed patient_dob from header because it refers to the removed dob @pdx let us know if this is required
-
-        #df_input.loc[len(df_input)] = [
-        #    "calculate",
-        #    "patient_dob",
-        #    *list(langs.get_trads("Date of birth", force_dict=True).values()),
-        #    *list(empty.values()),
-        #    *list(empty.values()),
-        #    "",
-        #    "hidden",
-        #    "",
-        #    *list(empty.values()),
-        #    "",
-        #    "",
-        #    "",
-        #    *list(empty.values()),
-        #    "",
-        #    "coalesce(date(../inputs/contact/date_of_birth),today())",
-        #    "",
-        #    "",
-        #    "",
-        #    "",
-        #]
+        # the drawing's own patient_dob, if any, is used as it is
+        if getattr(self, "_age_from_contact", False) and not self._drawn(self.PATIENT_DOB):
+            df_input.loc[len(df_input)] = [
+                "calculate",
+                self.PATIENT_DOB,
+                *list(langs.get_trads("Date of birth", force_dict=True).values()),
+                *list(empty.values()),
+                *list(empty.values()),
+                "",
+                "hidden",
+                "",
+                *list(empty.values()),
+                "",
+                "",
+                "",
+                *list(empty.values()),
+                "",
+                f"../inputs/contact/{self.CONTACT_DOB_FIELD}",
+                "",
+                "",
+                "",
+                "",
+            ]
 
         return df_input
 

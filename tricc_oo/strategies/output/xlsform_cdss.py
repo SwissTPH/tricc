@@ -120,14 +120,24 @@ class XLSFormCDSSStrategy(XLSFormStrategy):
         else:
             node.trigger = new_trigger
 
+    def default_dob_expression(self) -> str:
+        """The date of birth an age function reads when it is given no field."""
+        return "${birthday}"
+
+    def _days_since_birth(self, ref_expressions) -> str:
+        """``(today()-date(<dob>))``: the argument as serialized, or the default date of birth."""
+        if ref_expressions:
+            dob = ref_expressions[0]
+            dob = f"${{{dob.value}}}" if hasattr(dob, "value") else str(dob)
+        else:
+            dob = self.default_dob_expression()
+        return f"(today()-date({dob}))"
+
     def tricc_operation_age_day(self, ref_expressions, original_references=None):
-        dob_node_name = ref_expressions[0].value if ref_expressions else "birthday"
-        return f"int((today()-date(${{{dob_node_name}}})))"
+        return f"int({self._days_since_birth(ref_expressions)})"
 
     def tricc_operation_age_month(self, ref_expressions, original_references=None):
-        dob_node_name = ref_expressions[0].value if ref_expressions else "birthday"
-        return f"int((today()-date(${{{dob_node_name}}})) div 30.25)"
+        return f"int({self._days_since_birth(ref_expressions)} div 30.25)"
 
     def tricc_operation_age_year(self, ref_expressions, original_references=None):
-        dob_node_name = ref_expressions[0].value if ref_expressions else "birthday"
-        return f"int((today()-date(${{{dob_node_name}}})) div 365.25)"
+        return f"int({self._days_since_birth(ref_expressions)} div 365.25)"

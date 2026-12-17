@@ -18,8 +18,9 @@ def test_cht_hf_age_operator_is_not_supported(operator):
 
 @pytest.mark.parametrize("operator", AGE_OPERATORS)
 def test_cht_still_writes_age_operator(operator):
+    # CHT reads the contact's date of birth (fix/20261217-cht-age-from-contact.md)
     strategy = XLSFormCHTStrategy.__new__(XLSFormCHTStrategy)
-    assert "${birthday}" in strategy.get_tricc_operation_expression(TriccOperation(operator))
+    assert "${patient_dob}" in strategy.get_tricc_operation_expression(TriccOperation(operator))
 
 
 def test_cdss_has_qualifier_is_not_supported():
