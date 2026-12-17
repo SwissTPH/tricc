@@ -77,19 +77,9 @@ def extract_google_drive_folder_id(url: str) -> Optional[str]:
 
 def find_google_auth_json(project_root: Optional[str] = None) -> Optional[str]:
     """Locate service-account credentials (env, project, cwd, TRICC checkout)."""
-    candidates = []
-    env_path = os.environ.get("TRICC_GOOGLE_AUTH")
-    if env_path:
-        candidates.append(env_path)
-    if project_root:
-        candidates.append(os.path.join(project_root, "auth", "google.json"))
-    candidates.append(os.path.join(os.getcwd(), "auth", "google.json"))
-    pkg_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-    candidates.append(os.path.join(pkg_root, "auth", "google.json"))
-    for path in candidates:
-        if path and os.path.isfile(path):
-            return os.path.abspath(path)
-    return None
+    from tricc_oo.resolvers.credentials import find_auth_json
+
+    return find_auth_json("google", project_root)
 
 
 def get_drive_service(project_root: Optional[str] = None):

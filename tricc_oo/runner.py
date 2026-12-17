@@ -142,6 +142,7 @@ def build_grouped_jobs(
                     globs,
                     valid_exts_for_strategy(strategy_name),
                     dest_dir=dest_dir,
+                    input_strategy=strategy_name,
                 )
                 groups.append((strategy_name, files))
             _add_block_files(project_root, project_config, groups, dest_dir)

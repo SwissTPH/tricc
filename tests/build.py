@@ -10,6 +10,7 @@ from tricc_oo.converters.google_drive import (  # noqa: F401 — re-export for t
     resolve_google_drive_source,
 )
 from tricc_oo.converters.project_config import load_project_config_for_input
+from tricc_oo.resolvers import ResolveContext, resolve_source
 from tricc_oo.runner import run_project_build
 import getopt
 import logging
@@ -220,30 +221,27 @@ if __name__ == "__main__":
     for current_input in in_filepath_list:
         current_input = current_input.strip()
 
-        if is_google_drive_folder_url(current_input) or is_google_drive_url(current_input):
+        if "://" in current_input:
+            # Remote inputs go through the source resolvers (feature/20261217-source-resolvers.md §3).
             if project_config.interventions:
                 logger.warning(
-                    "Ignoring Google Drive -i %s because tricc.yaml lists interventions; "
-                    "put Drive URLs in each intervention's segment: list instead",
+                    "Ignoring remote -i %s because tricc.yaml lists interventions; "
+                    "put the URL in each intervention's segment: list instead",
                     current_input,
                 )
                 continue
-            logger.info("Detected Google Drive URL: %s", current_input)
+            logger.info("Resolving remote input: %s", current_input)
             try:
-                local_paths = resolve_google_drive_source(
+                local_paths = resolve_source(
                     current_input,
-                    tempfile.gettempdir(),
-                    valid_exts=(".drawio",),
+                    ResolveContext(kind="files", dest_dir=tempfile.gettempdir(), extensions=(".drawio",)),
                 )
             except ValueError as exc:
                 logger.error("%s", exc)
                 sys.exit(1)
-            if not local_paths:
-                logger.error("No .drawio files downloaded from Google Drive: %s", current_input)
-                sys.exit(1)
             downloaded_files.extend(local_paths)
             add_unique_files(files, local_paths)
-            logger.info("Downloaded %s Google Drive file(s)", len(local_paths))
+            logger.info("Resolved %s remote file(s)", len(local_paths))
         else:
             # Handle local files/directories unless tricc.yaml lists intervention globs.
             if project_config.interventions:
