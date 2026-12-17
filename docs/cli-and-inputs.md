@@ -66,6 +66,26 @@ interventions:
 ```
 
 - **CLI `-I` / `-O` win** when passed; `-O` replaces the YAML list (does not append).
+- **`output_strategies`**: absent builds `XLSFormCHTStrategy`; an explicit empty list
+  (`output_strategies: []`, nothing ticked in DrawTRICC) stops the build with `E_OUTPUT_NONE`
+  unless `-O` is passed.
+- **`outputs`**: settings per output, keyed by the `options.key` of the output's capability
+  statement (`xlsform`, `cdss`, `cht`, `cht_hf`, `fhir`, `opensrp`, `html`, `dhis2`, `openmrs`).
+  Every output has `interventions`, the interventions it builds (absent: all of them); OpenSRP
+  also has `app_id`. With an active statement for the output, the block is checked at load
+  (`E_OUTPUT_OPTIONS`); see [Expression languages](./expression-languages.md#output-options)
+  and `feature/20261217-output-options.md`.
+
+  ```yaml
+  output_strategies: [XLSFormCHTStrategy, XLSFormCHTHFStrategy, OpenSRPStrategy]
+  outputs:
+    cht:
+      interventions: [community]
+    cht_hf:
+      interventions: [facility]
+    opensrp:
+      app_id: [bkm, cdss]          # interventions absent: all of them
+  ```
 - **`parameters.tricc_version`** must equal the installed `tricc-oo` version, or the
   build fails. Omit the key to skip the check.
 - **`terminology`** lists project CodeSystem files (FHIR JSON, globs relative to

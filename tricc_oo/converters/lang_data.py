@@ -146,7 +146,7 @@ def _number(value: Any) -> str:
 
 
 def message_severity(code: str) -> str:
-    """``error`` or ``warning`` for a message code of ``errors.json``."""
+    """``error``, ``warning`` or ``info`` for a message code of ``errors.json``."""
     return load_lang_json("errors.json")["messages"][code]["severity"]
 
 

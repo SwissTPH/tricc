@@ -1,0 +1,277 @@
+{
+  "description": "Output options vectors (feature/20261217-output-options.md, SwissTPH/tricc#197), run by tricc_oo (jsonschema, tests/test_output_options.py) and DrawTRICC (ajv). Each vector builds the outputs of `statements` (package ids of the @tricc/capabilities-* statements, resolved through extends) for a project with `interventions` (null: none) and the tricc.yaml `outputs`; `expected` lists the distinct codes of the check, sorted (validators report a different number of errors for one value): E_OUTPUT_OPTIONS for an outputs.<key> problem (validated against the statement's options.schema merged with @tricc/lang statement.schema.json $defs.output_options, then an interventions id the project does not have), I_OUTPUT_OPTIONS_UNUSED for an outputs block no output being built reads. The reason texts differ between validators; only the codes are compared.",
+  "vectors": [
+    {
+      "name": "app_id: one id",
+      "statements": [
+        "@tricc/capabilities-opensrp"
+      ],
+      "outputs": {
+        "opensrp": {
+          "app_id": "bkm"
+        }
+      },
+      "interventions": null,
+      "expected": []
+    },
+    {
+      "name": "app_id: a list",
+      "statements": [
+        "@tricc/capabilities-opensrp"
+      ],
+      "outputs": {
+        "opensrp": {
+          "app_id": [
+            "bkm",
+            "cdss"
+          ]
+        }
+      },
+      "interventions": null,
+      "expected": []
+    },
+    {
+      "name": "app_id: a comma-separated list (as --app-id bkm,cdss)",
+      "statements": [
+        "@tricc/capabilities-opensrp"
+      ],
+      "outputs": {
+        "opensrp": {
+          "app_id": "bkm, cdss"
+        }
+      },
+      "interventions": null,
+      "expected": []
+    },
+    {
+      "name": "app_id: a space in an id",
+      "statements": [
+        "@tricc/capabilities-opensrp"
+      ],
+      "outputs": {
+        "opensrp": {
+          "app_id": "bad id"
+        }
+      },
+      "interventions": null,
+      "expected": [
+        "E_OUTPUT_OPTIONS"
+      ]
+    },
+    {
+      "name": "app_id: an empty list",
+      "statements": [
+        "@tricc/capabilities-opensrp"
+      ],
+      "outputs": {
+        "opensrp": {
+          "app_id": []
+        }
+      },
+      "interventions": null,
+      "expected": [
+        "E_OUTPUT_OPTIONS"
+      ]
+    },
+    {
+      "name": "app_id: a number",
+      "statements": [
+        "@tricc/capabilities-opensrp"
+      ],
+      "outputs": {
+        "opensrp": {
+          "app_id": 3
+        }
+      },
+      "interventions": null,
+      "expected": [
+        "E_OUTPUT_OPTIONS"
+      ]
+    },
+    {
+      "name": "no block: the defaults",
+      "statements": [
+        "@tricc/capabilities-opensrp"
+      ],
+      "outputs": {},
+      "interventions": null,
+      "expected": []
+    },
+    {
+      "name": "an unknown option is allowed (no additionalProperties)",
+      "statements": [
+        "@tricc/capabilities-opensrp"
+      ],
+      "outputs": {
+        "opensrp": {
+          "other": true
+        }
+      },
+      "interventions": null,
+      "expected": []
+    },
+    {
+      "name": "interventions: known ids",
+      "statements": [
+        "@tricc/capabilities-xlsform-cht",
+        "@tricc/capabilities-xlsform-cht-hf"
+      ],
+      "outputs": {
+        "cht": {
+          "interventions": [
+            "community"
+          ]
+        },
+        "cht_hf": {
+          "interventions": [
+            "facility"
+          ]
+        }
+      },
+      "interventions": [
+        "community",
+        "facility"
+      ],
+      "expected": []
+    },
+    {
+      "name": "interventions: an unknown id",
+      "statements": [
+        "@tricc/capabilities-xlsform-cht"
+      ],
+      "outputs": {
+        "cht": {
+          "interventions": [
+            "nope"
+          ]
+        }
+      },
+      "interventions": [
+        "community",
+        "facility"
+      ],
+      "expected": [
+        "E_OUTPUT_OPTIONS"
+      ]
+    },
+    {
+      "name": "interventions: the project has none",
+      "statements": [
+        "@tricc/capabilities-fhir"
+      ],
+      "outputs": {
+        "fhir": {
+          "interventions": [
+            "community"
+          ]
+        }
+      },
+      "interventions": null,
+      "expected": [
+        "E_OUTPUT_OPTIONS"
+      ]
+    },
+    {
+      "name": "interventions: empty list",
+      "statements": [
+        "@tricc/capabilities-xlsform-cht"
+      ],
+      "outputs": {
+        "cht": {
+          "interventions": []
+        }
+      },
+      "interventions": [
+        "community"
+      ],
+      "expected": [
+        "E_OUTPUT_OPTIONS"
+      ]
+    },
+    {
+      "name": "interventions: a duplicate",
+      "statements": [
+        "@tricc/capabilities-xlsform-cht"
+      ],
+      "outputs": {
+        "cht": {
+          "interventions": [
+            "community",
+            "community"
+          ]
+        }
+      },
+      "interventions": [
+        "community"
+      ],
+      "expected": [
+        "E_OUTPUT_OPTIONS"
+      ]
+    },
+    {
+      "name": "interventions: not a list",
+      "statements": [
+        "@tricc/capabilities-xlsform-cht"
+      ],
+      "outputs": {
+        "cht": {
+          "interventions": "community"
+        }
+      },
+      "interventions": [
+        "community"
+      ],
+      "expected": [
+        "E_OUTPUT_OPTIONS"
+      ]
+    },
+    {
+      "name": "a block no output being built reads",
+      "statements": [
+        "@tricc/capabilities-xlsform-cht"
+      ],
+      "outputs": {
+        "cht": {},
+        "opensrp": {
+          "app_id": "bkm"
+        }
+      },
+      "interventions": null,
+      "expected": [
+        "I_OUTPUT_OPTIONS_UNUSED"
+      ]
+    },
+    {
+      "name": "a child does not read its parent's block (cht_hf is not cht)",
+      "statements": [
+        "@tricc/capabilities-xlsform-cht-hf"
+      ],
+      "outputs": {
+        "cht": {
+          "interventions": [
+            "community"
+          ]
+        }
+      },
+      "interventions": [
+        "community"
+      ],
+      "expected": [
+        "I_OUTPUT_OPTIONS_UNUSED"
+      ]
+    },
+    {
+      "name": "OpenSRP reads its own block, not FHIR's",
+      "statements": [
+        "@tricc/capabilities-opensrp"
+      ],
+      "outputs": {
+        "fhir": {}
+      },
+      "interventions": null,
+      "expected": [
+        "I_OUTPUT_OPTIONS_UNUSED"
+      ]
+    }
+  ]
+}

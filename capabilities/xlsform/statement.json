@@ -1,7 +1,7 @@
 {
   "$schema": "../statement.schema.json",
   "id": "@tricc/capabilities-xlsform",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "strategy": "XLSFormStrategy",
   "description": "XLSForm (ODK) forms.",
   "lang": "^1.0.0",
@@ -68,5 +68,9 @@
   "retrieval_contexts": ["custom"],
   "populate_contexts": [],
   "data_types": ["note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date"],
-  "features": ["decision_table_calls"]
+  "features": ["decision_table_calls"],
+  "options": {
+    "key": "xlsform",
+    "description": "Settings of the XLSFormStrategy output (tricc.yaml outputs.xlsform)."
+  }
 }

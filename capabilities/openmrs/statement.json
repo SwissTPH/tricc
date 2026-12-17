@@ -1,7 +1,7 @@
 {
   "$schema": "../statement.schema.json",
   "id": "@tricc/capabilities-openmrs",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "strategy": "OpenMRSStrategy",
   "description": "OpenMRS forms.",
   "lang": "^1.0.0",
@@ -51,5 +51,9 @@
   "retrieval_contexts": [],
   "populate_contexts": [],
   "data_types": ["note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date"],
-  "features": []
+  "features": [],
+  "options": {
+    "key": "openmrs",
+    "description": "Settings of the OpenMRSStrategy output (tricc.yaml outputs.openmrs)."
+  }
 }

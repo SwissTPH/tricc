@@ -22,6 +22,7 @@ import tricc_oo.strategies  # noqa: F401  — register built-in strategies
 from tricc_oo.converters.capabilities import (
     ResolvedStatement,
     TriccCapabilityError,
+    check_output_options,
     check_output_statements,
     check_project,
     load_project_statements,
@@ -584,7 +585,11 @@ def run_project_build(
         logger.critical("%s", exc)
         return 1
     input_strategy = resolve_input_strategy(cli_input_strategy, project_config)
-    output_strategies = resolve_output_strategies(cli_output_strategy, project_config)
+    try:
+        output_strategies = resolve_output_strategies(cli_output_strategy, project_config)
+    except ValueError as exc:  # E_OUTPUT_NONE
+        logger.critical("%s", exc)
+        return 1
     try:
         jobs = build_grouped_jobs(
             in_filepath,
@@ -600,6 +605,20 @@ def run_project_build(
         logger.critical("%s", exc)
         return 1
     check_output_statements(output_strategies, statements)
+    try:
+        # the outputs.<key> blocks against the statements' options (feature/20261217-output-options.md)
+        report_issues(
+            check_output_options(
+                project_config.outputs,
+                output_strategies,
+                statements,
+                [i.id for i in project_config.interventions],
+            ),
+            code="E_OUTPUT_OPTIONS",
+        )
+    except TriccCapabilityError as exc:
+        logger.critical("%s", exc)
+        return 1
 
     n_strategies = len(output_strategies)
     has_interventions = bool(project_config.interventions)

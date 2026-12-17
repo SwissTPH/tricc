@@ -66,11 +66,11 @@ outputs:
     "type": "object",
     "properties": {
       "app_id": {
-        "description": "The app id(s) the bundles are tagged for.",
+        "description": "The app id(s) the bundles are tagged for: one id, a comma-separated list, or a list (letters, digits, '.', '_', '-').",
         "default": "cdss",
         "oneOf": [
-          { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
-          { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" }, "minItems": 1 }
+          { "type": "string", "pattern": "^[A-Za-z0-9._-]+( *, *[A-Za-z0-9._-]+)*$" },
+          { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]+( *, *[A-Za-z0-9._-]+)*$" }, "minItems": 1 }
         ]
       }
     }
@@ -83,8 +83,11 @@ outputs:
 - `schema` is a JSON Schema (draft 2020-12) of that block, with `description` and `default` on
   each property. It does not set `additionalProperties`; the common options are added to it
   (§1.2).
-- Through `extends`, a child statement replaces its parent's `options` as a whole. A child does
-  not share its parent's `outputs` block: CHT and CHT health facility each read their own.
+- Through `extends`, a child statement replaces its parent's `options` as a whole; a child
+  without `options` has its parent's. A child does not share its parent's `outputs` block: every
+  TRICC statement has its own `options`, so CHT and CHT health facility each read their own.
+- The `app_id` pattern accepts a comma-separated list, as `OpenSRPStrategy` and `--app-id bkm,cdss`
+  already do.
 
 **1.2 The common options.** `statement.schema.json` `$defs.output_options` holds the options
 every output has. Both tricc_oo and DrawTRICC merge it into each output's schema, and a
@@ -125,7 +128,9 @@ each output strategy built that has an active statement with `options`:
   statement's schema merged with `$defs.output_options`. A failure is `E_OUTPUT_OPTIONS`, giving
   the key, the path and the reason, and the build stops.
 - An id in `interventions` that the project does not have is `E_OUTPUT_OPTIONS` too.
-- A block in `outputs` that no output being built reads is an `I_OUTPUT_OPTIONS_UNUSED` info.
+- A block in `outputs` that no output being built reads is an `I_OUTPUT_OPTIONS_UNUSED` info. It
+  is given only when every output being built has a statement with `options`: an output built
+  without one may read any block.
 - An output with no statement is not checked, as with `W_OUTPUT_NO_STATEMENT`.
 - `OpenSRPStrategy` keeps its own `app_id` check. `--app-id` still replaces the value before the
   check runs.
@@ -144,8 +149,9 @@ is skipped when that strategy's `outputs.<key>.interventions` is set and does no
   has no interventions").
 
 **1.6 Messages** (`tricc_oo/lang/errors.json` `messages`, shared with DrawTRICC as in #139):
-`E_OUTPUT_OPTIONS` and `I_OUTPUT_OPTIONS_UNUSED`, each with `fix.export` / `fix.editor`, and
-`message_cases` vectors. This is a minor version of `@tricc/lang`.
+`E_OUTPUT_OPTIONS`, `I_OUTPUT_OPTIONS_UNUSED` (the first `info` severity) and `E_OUTPUT_NONE`,
+each with `fix.export` / `fix.editor`, and `message_cases` vectors. This is a minor version of
+`@tricc/lang` (1.3.0).
 
 ### 2. Validation and errors
 
@@ -190,6 +196,15 @@ is skipped when that strategy's `outputs.<key>.interventions` is set and does no
     already is.
   - The options description and JSON Schema live in the statement. They are validated with
     `jsonschema` here and `ajv` in DrawTRICC, using shared vectors.
+
+- 2026-12-17 (implementation, spec edits):
+  - `app_id` accepts a comma-separated list (`bkm, cdss`): the spec's pattern rejected what
+    `OpenSRPStrategy` and `--app-id bkm,cdss` accept.
+  - `E_OUTPUT_NONE` is an `errors.json` message too.
+  - `I_OUTPUT_OPTIONS_UNUSED` only when every output built has a statement with `options`.
+  - A child statement without `options` has its parent's (tricc-frontend#159 §3 "inherited
+    through `extends`").
+  - The vectors compare the distinct codes (validators report a different number of errors).
 
 ## Open questions
 

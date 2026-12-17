@@ -132,11 +132,26 @@ def resolve_input_strategy(cli_value: Optional[str], config: TriccProjectConfig)
     return (cli_value or "").strip() or config.input_strategy or DEFAULT_INPUT_STRATEGY
 
 
+class TriccOutputNoneError(ValueError):
+    """``E_OUTPUT_NONE``: ``tricc.yaml`` has ``output_strategies: []`` and no ``-O`` was given."""
+
+
 def resolve_output_strategies(cli_value: Optional[str], config: TriccProjectConfig) -> List[str]:
+    """The output strategies to build: ``-O``, else ``tricc.yaml`` ``output_strategies``, else
+    ``XLSFormCHTStrategy`` when the key is absent.
+
+    Raises:
+        TriccOutputNoneError: ``E_OUTPUT_NONE`` when ``output_strategies`` is an explicit empty
+            list and there is no ``-O`` (feature/20261217-output-options.md).
+    """
     if cli_value and cli_value.strip():
         return [cli_value.strip()]
     if config.output_strategies:
         return list(config.output_strategies)
+    if "output_strategies" in config.model_fields_set:
+        from tricc_oo.converters.lang_data import render_message
+
+        raise TriccOutputNoneError(f"E_OUTPUT_NONE: {render_message('E_OUTPUT_NONE', 'export')}")
     return [DEFAULT_OUTPUT_STRATEGY]
 
 

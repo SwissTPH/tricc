@@ -1,7 +1,7 @@
 {
   "name": "@tricc/test-data",
-  "version": "1.0.0",
-  "description": "Test data shared by tricc_oo and tricc-frontend: the calculate_functions and capabilities projects, retrieval CQL vectors, display-text fixtures and decision-table vectors.",
+  "version": "1.1.0",
+  "description": "Test data shared by tricc_oo and tricc-frontend: the calculate_functions and capabilities projects, retrieval CQL vectors, output options vectors, display-text fixtures and decision-table vectors.",
   "license": "MPL-2.0",
   "repository": {
     "type": "git",
@@ -19,6 +19,7 @@
     "data/projects/calculate_functions/",
     "data/projects/capabilities/",
     "data/retrieval_cql_vectors.json",
+    "data/output_options_vectors.json",
     "data/decision_tables/tables.json",
     "data/decision_tables/units.json",
     "data/decision_tables/drugs.cjs",

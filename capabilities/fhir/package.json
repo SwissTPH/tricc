@@ -1,6 +1,6 @@
 {
   "name": "@tricc/capabilities-fhir",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "TRICC capability statement: FHIR SDC Questionnaire with CQL libraries; inline = FHIRPath, library = CQL.",
   "license": "MPL-2.0",
   "repository": {

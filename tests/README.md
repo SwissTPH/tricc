@@ -14,6 +14,7 @@ package as a `devDependency` at an exact version and reads the files from `node_
 | `data/projects/calculate_functions/`      | project with calculate functions (`tricc.yaml`, activities, tables, terminology, libraries) |
 | `data/projects/capabilities/`             | project with pinned capability statements (`capabilities/@tricc/…`) |
 | `data/retrieval_cql_vectors.json`         | retrieval CQL vectors (`retrieval_library_body`)                  |
+| `data/output_options_vectors.json`        | output options vectors (`check_output_options`; `ajv` in DrawTRICC) |
 | `data/decision_tables/tables.json`        | decision-table vectors                                            |
 | `data/decision_tables/units.json`         | UCUM unit vectors                                                 |
 | `data/decision_tables/drugs.cjs`          | SwissTPH/global-almanach `L4/drugs.js` at `51f2505`, the decision-table dose fixture |

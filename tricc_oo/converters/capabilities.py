@@ -9,12 +9,18 @@ A project lists its loaded statements in ``tricc.yaml`` ``capabilities`` (a copy
 the project folder, checked by ``sha256``). The runner checks the project against every
 **active** statement after it is loaded and before the walk (:func:`check_project`).
 
+A statement's ``options`` describe the ``tricc.yaml`` ``outputs.<key>`` block its strategy reads
+(feature/20261217-output-options.md); :func:`check_output_options` checks the blocks of the outputs
+being built against them, merged with the options every output has (``$defs.output_options``).
+
 Codes: ``E_CAPABILITY_FILE``, ``E_CAPABILITY_EXTENDS``, ``W_CAPABILITY_LANG``,
-``E_OUTPUT_UNSUPPORTED``, ``W_OUTPUT_LIMIT``, ``W_OUTPUT_NO_STATEMENT``.
+``E_OUTPUT_UNSUPPORTED``, ``W_OUTPUT_LIMIT``, ``W_OUTPUT_NO_STATEMENT``, ``E_OUTPUT_OPTIONS``,
+``I_OUTPUT_OPTIONS_UNUSED``.
 """
 
 from __future__ import annotations
 
+import copy
 import functools
 import hashlib
 import json
@@ -176,6 +182,9 @@ class ResolvedStatement:
     data_types: Set[str] = field(default_factory=set)
     features: Set[str] = field(default_factory=set)
     limits: Dict[str, Any] = field(default_factory=dict)
+    #: ``{key, description?, schema?}``: the ``outputs.<key>`` block the strategy reads; the
+    #: nearest in the ``extends`` chain (a child's replaces its parent's as a whole)
+    options: Optional[Dict[str, Any]] = None
 
     @property
     def label(self) -> str:
@@ -272,6 +281,7 @@ def resolve_statement(statement_id: str, statements: Dict[str, Dict[str, Any]]) 
         else:
             _apply(resolved, {k: statement.get(k) for k in SET_FIELDS + ("operators",)}, remove=False)
         resolved.limits.update(statement.get("limits") or {})
+    resolved.options = next((copy.deepcopy(c["options"]) for c in chain if c.get("options")), None)
     return resolved
 
 
@@ -471,17 +481,133 @@ def check_output_statements(output_strategies: Sequence[str], statements: Sequen
             )
 
 
-def report_issues(issues: Sequence[CapabilityIssue]) -> None:
-    """Log every issue; raise when one is an error.
+def report_issues(issues: Sequence[CapabilityIssue], code: str = "E_OUTPUT_UNSUPPORTED") -> None:
+    """Log every issue (``E_`` error, ``W_`` warning, ``I_`` info); raise when one is an error.
+
+    Args:
+        issues: The issues of one check.
+        code: The code of the error raised.
 
     Raises:
-        TriccCapabilityError: ``E_OUTPUT_UNSUPPORTED`` when any issue is an error.
+        TriccCapabilityError: ``code`` when any issue is an error.
     """
     errors = [i for i in issues if i.code.startswith("E_")]
     for issue in issues:
-        (logger.error if issue.code.startswith("E_") else logger.warning)(str(issue))
+        log = logger.error if issue.code.startswith("E_") else logger.info if issue.code.startswith("I_") \
+            else logger.warning
+        log(str(issue))
     if errors:
-        raise TriccCapabilityError(
-            "E_OUTPUT_UNSUPPORTED",
-            f"{len(errors)} construct(s) not supported by the active capability statements; first: {errors[0].message}",
-        )
+        what = ("construct(s) not supported by the active capability statements"
+                if code == "E_OUTPUT_UNSUPPORTED" else "problem(s)")
+        raise TriccCapabilityError(code, f"{len(errors)} {what}; first: {errors[0].message}")
+
+
+# ---------------------------------------------------------------- output options
+
+
+def common_output_options() -> Dict[str, Any]:
+    """The options every output has: ``statement.schema.json`` ``$defs.output_options``."""
+    return copy.deepcopy(_schema()["$defs"]["output_options"])
+
+
+def output_options_schema(options: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The JSON Schema of an ``outputs.<key>`` block: the statement's ``options.schema`` with the
+    common options (``$defs.output_options``) merged into its ``properties``.
+
+    Args:
+        options: A statement's ``options`` (``schema`` may be absent: the common options only).
+
+    Returns:
+        A draft 2020-12 schema; a common option replaces a statement property of the same name.
+    """
+    schema = copy.deepcopy((options or {}).get("schema") or {})
+    schema.setdefault("type", "object")
+    schema.setdefault("properties", {}).update(common_output_options()["properties"])
+    return schema
+
+
+def output_key(strategy: str, statements: Sequence[ResolvedStatement]) -> Optional[str]:
+    """The ``outputs`` key of a strategy: the ``options.key`` of its first active statement that has
+    one; None when it has no statement (it builds every intervention)."""
+    return next((s.options["key"] for s in statements if s.strategy == strategy and s.options), None)
+
+
+def _path(parts: Iterable[Any]) -> str:
+    return "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in parts)
+
+
+def _options_issue(code: str, statement: ResolvedStatement, where: str, **values: Any) -> CapabilityIssue:
+    from tricc_oo.converters.lang_data import render_message
+
+    key = statement.options["key"]
+    message = render_message(
+        code, "export", where=where, key=key, strategy=statement.strategy, statement=statement.label, **values
+    )
+    return CapabilityIssue(code, statement.label, statement.strategy, f"outputs.{key}", where, message)
+
+
+def check_output_options(
+    outputs: Dict[str, Any],
+    output_strategies: Sequence[str],
+    statements: Sequence[ResolvedStatement],
+    interventions: Optional[Sequence[str]] = None,
+) -> List[CapabilityIssue]:
+    """Check the ``tricc.yaml`` ``outputs`` blocks of the outputs being built (feature/20261217-output-options.md §1.4).
+
+    Each output built that has an active statement with ``options`` has its ``outputs.<key>`` block
+    validated (``jsonschema``) against :func:`output_options_schema`; an output with no statement
+    is not checked. ``interventions`` must name interventions of the project.
+
+    ``I_OUTPUT_OPTIONS_UNUSED`` is given for a block no output being built reads, only when every
+    output being built has a statement with ``options`` (otherwise an unchecked output may read it).
+
+    Args:
+        outputs: ``tricc.yaml`` ``outputs`` (after ``--app-id``).
+        output_strategies: The output strategies being built.
+        statements: The active, resolved statements.
+        interventions: The project's intervention ids; None or empty when it has none.
+
+    Returns:
+        ``E_OUTPUT_OPTIONS`` and ``I_OUTPUT_OPTIONS_UNUSED`` issues.
+    """
+    import jsonschema
+
+    built = [s for s in statements if s.strategy in output_strategies and s.options]
+    issues: List[CapabilityIssue] = []
+    seen: Set[str] = set()
+    for statement in built:
+        key = statement.options["key"]
+        block = outputs.get(key)
+        block = {} if block is None else block
+        found: List[CapabilityIssue] = []
+        validator = jsonschema.Draft202012Validator(output_options_schema(statement.options))
+        for error in sorted(validator.iter_errors(block), key=lambda e: list(e.absolute_path)):
+            found.append(_options_issue("E_OUTPUT_OPTIONS", statement, f"outputs.{key}{_path(error.absolute_path)}",
+                                        reason=error.message))
+        chosen = block.get("interventions") if isinstance(block, dict) else None
+        if isinstance(chosen, list) and not found:
+            if not interventions:
+                found.append(_options_issue("E_OUTPUT_OPTIONS", statement, f"outputs.{key}.interventions",
+                                            reason="the project has no interventions"))
+            else:
+                for index, item in enumerate(chosen):
+                    if item not in interventions:
+                        found.append(_options_issue(
+                            "E_OUTPUT_OPTIONS", statement, f"outputs.{key}.interventions[{index}]",
+                            reason=f"{item!r} is not an intervention of the project ({', '.join(interventions)})",
+                        ))
+        for issue in found:
+            if issue.message not in seen:
+                seen.add(issue.message)
+                issues.append(issue)
+    keys = {s.options["key"] for s in built}
+    covered = {s.strategy for s in built}
+    if output_strategies and all(name in covered for name in output_strategies):
+        from tricc_oo.converters.lang_data import render_message
+
+        for key in outputs:
+            if key not in keys:
+                message = render_message("I_OUTPUT_OPTIONS_UNUSED", "export", key=key,
+                                         built=", ".join(output_strategies))
+                issues.append(CapabilityIssue("I_OUTPUT_OPTIONS_UNUSED", "", "", f"outputs.{key}", "", message))
+    return issues

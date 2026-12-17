@@ -1,6 +1,6 @@
 {
   "name": "@tricc/capabilities-dhis2",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "TRICC capability statement: DHIS2 programs.",
   "license": "MPL-2.0",
   "repository": {

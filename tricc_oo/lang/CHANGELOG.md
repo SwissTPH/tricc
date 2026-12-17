@@ -4,6 +4,21 @@ The version in `VERSION` covers the whole folder; it is bumped on any change to 
 an upstream grammar update included. `package.json` carries the same version
 (`tests/test_npm_packages.py` checks it); the package is published to npm as `@tricc/lang`.
 
+## 1.3.0 (2026-12-17)
+
+Output options (feature/20261217-output-options.md, SwissTPH/tricc#197, SwissTPH/tricc-frontend#159).
+Additive.
+
+- `statement.schema.json`: an optional `options` field (`key`, the `tricc.yaml` `outputs` block the
+  strategy reads; `description`; `schema`, a JSON Schema of that block) and `$defs.output_options`,
+  the options every output has (`interventions`: the interventions it builds), merged into each
+  statement's schema by tricc_oo and DrawTRICC.
+- `errors.json`: `messages` `E_OUTPUT_OPTIONS`, `I_OUTPUT_OPTIONS_UNUSED` (the first `info`
+  severity) and `E_OUTPUT_NONE`, with `fix.export` / `fix.editor` and `message_cases` for both
+  surfaces.
+- Grammars, `functions.json`, `tables.json` and `meaning.json` unchanged; the generated parsers
+  only carry the new version in their header.
+
 ## 1.2.0 (2026-12-16)
 
 Decision-table facts that tricc_oo and the editor each kept in code (fix/20261216-builtin-tables-lang.md,
