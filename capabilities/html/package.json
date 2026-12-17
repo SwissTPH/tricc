@@ -1,6 +1,6 @@
 {
   "name": "@tricc/capabilities-html",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "TRICC capability statement: Static HTML form preview.",
   "license": "MPL-2.0",
   "repository": {

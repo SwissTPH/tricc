@@ -30,6 +30,7 @@
     "data_types": { "$ref": "#/$defs/names" },
     "features": { "$ref": "#/$defs/features" },
     "limits": { "$ref": "#/$defs/limits" },
+    "options": { "$ref": "#/$defs/options" },
     "add": { "$ref": "#/$defs/part" },
     "remove": { "$ref": "#/$defs/part" }
   },
@@ -66,6 +67,30 @@
       "additionalProperties": false,
       "properties": {
         "inline_decision_table_rows": { "type": "integer", "minimum": 0, "description": "A called table with more rows is written inline anyway, with W_OUTPUT_LIMIT." }
+      }
+    },
+    "options": {
+      "type": "object",
+      "description": "The settings of the output (feature/20261217-output-options.md): the tricc.yaml outputs.<key> block it reads. Through extends, a child's options replace its parent's as a whole; a child without options has its parent's.",
+      "required": ["key"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z0-9_]+$", "description": "The tricc.yaml outputs block the strategy reads, e.g. opensrp." },
+        "description": { "type": "string" },
+        "schema": { "type": "object", "description": "A JSON Schema (draft 2020-12) of the outputs.<key> block, with description and default on each property. It does not set additionalProperties; $defs.output_options is merged into it." }
+      }
+    },
+    "output_options": {
+      "description": "The options every output has: merged into each statement's options.schema properties by tricc_oo and DrawTRICC; a statement does not repeat them.",
+      "type": "object",
+      "properties": {
+        "interventions": {
+          "description": "The interventions this output builds; absent: all of them.",
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "uniqueItems": true
+        }
       }
     },
     "part": {

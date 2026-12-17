@@ -4,17 +4,23 @@ One npm package per output strategy (feature/20261125-output-capabilities.md), e
 own version, `CHANGELOG.md` and `statement.json`, checked by `statement.schema.json` (a copy
 is part of `@tricc/lang`, in `tricc_oo/lang/`, which tricc_oo reads).
 
-| Package                            | Strategy               | Extends                       |
-| ---------------------------------- | ---------------------- | ----------------------------- |
-| `@tricc/capabilities-xlsform`      | `XLSFormStrategy`      |                               |
-| `@tricc/capabilities-xlsform-cdss` | `XLSFormCDSSStrategy`  | `-xlsform`                    |
-| `@tricc/capabilities-xlsform-cht`  | `XLSFormCHTStrategy`   | `-xlsform-cdss`               |
-| `@tricc/capabilities-xlsform-cht-hf` | `XLSFormCHTHFStrategy` | `-xlsform-cht`              |
-| `@tricc/capabilities-fhir`         | `FHIRStrategy`         |                               |
-| `@tricc/capabilities-opensrp`      | `OpenSRPStrategy`      | `-fhir`                       |
-| `@tricc/capabilities-html`         | `HTMLStrategy`         |                               |
-| `@tricc/capabilities-openmrs`      | `OpenMRSStrategy`      |                               |
-| `@tricc/capabilities-dhis2`        | `DHIS2Strategy`        |                               |
+| Package                            | Strategy               | Extends                       | `options.key` |
+| ---------------------------------- | ---------------------- | ----------------------------- | ------------- |
+| `@tricc/capabilities-xlsform`      | `XLSFormStrategy`      |                               | `xlsform`     |
+| `@tricc/capabilities-xlsform-cdss` | `XLSFormCDSSStrategy`  | `-xlsform`                    | `cdss`        |
+| `@tricc/capabilities-xlsform-cht`  | `XLSFormCHTStrategy`   | `-xlsform-cdss`               | `cht`         |
+| `@tricc/capabilities-xlsform-cht-hf` | `XLSFormCHTHFStrategy` | `-xlsform-cht`              | `cht_hf`      |
+| `@tricc/capabilities-fhir`         | `FHIRStrategy`         |                               | `fhir`        |
+| `@tricc/capabilities-opensrp`      | `OpenSRPStrategy`      | `-fhir`                       | `opensrp` (`app_id`) |
+| `@tricc/capabilities-html`         | `HTMLStrategy`         |                               | `html`        |
+| `@tricc/capabilities-openmrs`      | `OpenMRSStrategy`      |                               | `openmrs`     |
+| `@tricc/capabilities-dhis2`        | `DHIS2Strategy`        |                               | `dhis2`       |
+
+`options` (feature/20261217-output-options.md) names the `tricc.yaml` `outputs.<key>` block the
+strategy reads and gives its JSON Schema (`description` and `default` on each property). The
+options every output has (`interventions`) live once in `statement.schema.json`
+`$defs.output_options` and are merged in; a statement does not repeat them. A child's `options`
+replace its parent's as a whole, so each output reads its own block.
 
 `data_types` are declared, not probed. `HTMLStrategy` cannot be instantiated (abstract
 `validate`); its statement describes its writer all the same.

@@ -65,3 +65,26 @@ def test_generated_parsers_do_not_drift():
         [os.path.join(ROOT, "scripts", "generate-lang-parsers.sh"), "--check"], capture_output=True, text=True
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+#: the output messages of feature/20261217-output-options.md, with sample values
+OUTPUT_MESSAGES = {
+    "E_OUTPUT_OPTIONS": {
+        "where": "outputs.opensrp.app_id", "reason": "'bad id' is not valid", "key": "opensrp",
+        "strategy": "OpenSRPStrategy", "statement": "@tricc/capabilities-opensrp@1.1.0",
+    },
+    "I_OUTPUT_OPTIONS_UNUSED": {"key": "opensrp", "built": "XLSFormCHTStrategy"},
+    "E_OUTPUT_NONE": {},
+}
+
+
+@pytest.mark.parametrize("surface", ["export", "editor"])
+@pytest.mark.parametrize("code", sorted(OUTPUT_MESSAGES))
+def test_output_messages_render_for_both_surfaces(code, surface):
+    from tricc_oo.converters.lang_data import load_lang_json, message_severity, render_message
+
+    text = render_message(code, surface, **OUTPUT_MESSAGES[code])
+    assert "{" not in text and text.endswith(".")
+    assert message_severity(code) == {"E": "error", "I": "info"}[code[0]]
+    cases = [c for c in load_lang_json("errors.json")["message_cases"] if c["code"] == code]
+    assert surface in {c["surface"] for c in cases}

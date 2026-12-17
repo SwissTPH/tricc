@@ -42,8 +42,9 @@ ANTHRO_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "tricc_oo"
 CASES = load_lang_json("errors.json")["message_cases"]
 
 
-def test_lang_version_is_1_2_0():
-    assert lang_version() == "1.2.0"
+def test_lang_version_is_1_2_0_or_later():
+    # the table facts came in 1.2.0; 1.3.0 added the output messages (feature/20261217-output-options.md)
+    assert tuple(int(p) for p in lang_version().split(".")) >= (1, 2, 0)
 
 
 # ---------------------------------------------------------------- functions.json
@@ -115,7 +116,7 @@ def test_message_vector(case):
 def test_every_message_has_both_surfaces():
     for code, message in load_lang_json("errors.json")["messages"].items():
         assert set(message["fix"]) == {"export", "editor"}, code
-        assert message["severity"] == ("warning" if code.startswith("W_") else "error"), code
+        assert message["severity"] == {"W": "warning", "I": "info", "E": "error"}[code[0]], code
 
 
 # ---------------------------------------------------------------- E_DMN_LMS_COLUMNS

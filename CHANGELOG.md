@@ -71,6 +71,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cql-to-elm 3.8.0 with the app engine's options) and uploads it next to the CQL, so the app no
   longer compiles them on the phone; a CQL translation error stops the upload (#172)
 - `tricc.yaml` `parameters.dhis2_org_units`: org units the DHIS2 program is assigned to (#136)
+- Output options (#197): each capability statement describes its `tricc.yaml` `outputs.<key>` block
+  (`options`: `xlsform`, `cdss`, `cht`, `cht_hf`, `fhir`, `opensrp`, `html`, `dhis2`, `openmrs`),
+  checked at load with `jsonschema` (`E_OUTPUT_OPTIONS`, `I_OUTPUT_OPTIONS_UNUSED`); an explicit
+  `output_strategies: []` stops the build (`E_OUTPUT_NONE`). `@tricc/lang` 1.3.0, the statements
+  1.1.0, `@tricc/test-data` 1.1.0 (`data/output_options_vectors.json`).
+- `tricc.yaml` `outputs.<key>.interventions` (#197): an output builds only the interventions it
+  lists (the others are skipped, `<strategy>: skips <id>`); absent, it builds all of them.
 
 ### Removed
 - The unmaintained Spice output (`SpiceStrategy`) and its capability package `@tricc/capabilities-spice` (#117)

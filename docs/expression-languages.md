@@ -74,3 +74,24 @@ or CQL). The check does not know which calculations the export later prunes as u
 
 A loaded but inactive statement is not checked; with no active statement nothing is checked.
 Export keeps its own errors for anything the check misses.
+
+### Output options
+
+A statement's `options` (`key`, `description`, `schema`) describe the `tricc.yaml`
+`outputs.<key>` block its strategy reads (feature/20261217-output-options.md). The options every
+output has, `statement.schema.json` `$defs.output_options` (today `interventions`), are merged
+into each schema; a child statement's `options` replace its parent's as a whole, and a child
+without `options` has its parent's. At load, for each output built that has an active statement
+with `options`, the block is validated with `jsonschema` (DrawTRICC uses `ajv` and the same
+vectors, `@tricc/test-data` `data/output_options_vectors.json`):
+
+| Code                      | Meaning                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------ |
+| `E_OUTPUT_OPTIONS`        | `outputs.<key>` does not fit its schema, or `interventions` names an id the project does not have (or the project has no interventions); the build stops |
+| `I_OUTPUT_OPTIONS_UNUSED` | a block in `outputs` no output being built reads (given only when every output built has a statement with `options`) |
+| `E_OUTPUT_NONE`           | `output_strategies: []` and no `-O`                                            |
+
+`interventions` limits what an output builds: the runner skips the other interventions for that
+output (`<strategy>: skips <id> (outputs.<key>.interventions)`). A strategy with no active
+statement has no key and builds every intervention. `--app-id` replaces
+`outputs.opensrp.app_id` before the check; `OpenSRPStrategy` keeps its own `E_OPENSRP_APP_ID`.

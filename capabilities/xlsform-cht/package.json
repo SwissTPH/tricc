@@ -1,6 +1,6 @@
 {
   "name": "@tricc/capabilities-xlsform-cht",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "TRICC capability statement: CHT app forms.",
   "license": "MPL-2.0",
   "repository": {

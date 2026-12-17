@@ -1,6 +1,6 @@
 {
   "name": "@tricc/lang",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "TRICC expression languages: CQL and FEEL grammars (TRICC profile), the function catalogue, the built-in decision tables (no rows), meaning rules, error and table messages, FEEL cell vectors and the capability statement JSON Schema.",
   "license": "MPL-2.0",
   "repository": {

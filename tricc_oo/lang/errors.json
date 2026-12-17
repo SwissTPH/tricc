@@ -49,7 +49,7 @@
       "message": "Member access (x.member, x.f()) is not supported in a form; reference a question as \"name\" and call a function with the value as its first argument."
     }
   ],
-  "messages_description": "Named, rendered messages shared by tricc_oo and tricc-frontend (fix/20261216-builtin-tables-lang.md). Render: `text`, then `fix.<surface>` (`export`: tricc_oo, files and tricc.yaml; `editor`: DrawTRICC), then one hint: the first of the caller's hint keys (function name, then the table kind of its table param) found in `hints`, else `hints.default`; a hint is a text, or an object by surface (no entry: no hint). The parts are joined with one space, then each {placeholder} is replaced by its value. `message_cases`: inputs and the rendered text, run by both sides.",
+  "messages_description": "Named, rendered messages shared by tricc_oo and tricc-frontend (fix/20261216-builtin-tables-lang.md; the output messages: feature/20261217-output-options.md). `severity`: error, warning or info. Render: `text`, then `fix.<surface>` (`export`: tricc_oo, files and tricc.yaml; `editor`: DrawTRICC), then one hint: the first of the caller's hint keys (function name, then the table kind of its table param) found in `hints`, else `hints.default`; a hint is a text, or an object by surface (no entry: no hint). The parts are joined with one space, then each {placeholder} is replaced by its value. `message_cases`: inputs and the rendered text, run by both sides.",
   "messages": {
     "E_DMN_TABLE_UNKNOWN": {
       "severity": "error",
@@ -81,6 +81,30 @@
         "export": "Add or rename these columns in tables/{table}.yaml.",
         "editor": "Add or rename these columns in the Tables view."
       }
+    },
+    "E_OUTPUT_OPTIONS": {
+      "severity": "error",
+      "text": "{where}: {reason}.",
+      "fix": {
+        "export": "Correct it in tricc.yaml: {strategy} reads outputs.{key}, whose options its capability statement {statement} describes.",
+        "editor": "Correct it in the options of {strategy} in the Outputs tab."
+      }
+    },
+    "I_OUTPUT_OPTIONS_UNUSED": {
+      "severity": "info",
+      "text": "outputs.{key} is not read: no output being built has the key '{key}' (outputs: {built}).",
+      "fix": {
+        "export": "Remove the block from tricc.yaml, or add its output to output_strategies.",
+        "editor": "Tick its output under Export to; until then the block is kept in tricc.yaml as it is."
+      }
+    },
+    "E_OUTPUT_NONE": {
+      "severity": "error",
+      "text": "No output chosen: tricc.yaml has output_strategies: [].",
+      "fix": {
+        "export": "Tick an output in DrawTRICC (Outputs tab, Export to), list one in output_strategies, or pass -O.",
+        "editor": "Tick at least one output under Export to in the Outputs tab."
+      }
     }
   },
   "message_cases": [
@@ -91,6 +115,12 @@
     {"code": "E_DMN_TABLE_UNKNOWN", "surface": "editor", "hints": ["DMN", "decision"], "values": {"call": "DMN", "table": "dose", "known": "fever"}, "rendered": "DMN: no decision table 'dose' (tables: fever). Check the name, or add the table in the Tables view."},
     {"code": "W_DMN_TABLE_BUILTIN", "surface": "export", "hints": [], "values": {"caller": "node 'WFH' (measurements)", "table": "wfh", "sex_codes": "'male' / 'female'", "x": "height in cm, 65-120", "outputs": "l, m, s"}, "rendered": "node 'WFH' (measurements) calls decision table 'wfh', which the project does not define: the WHO growth table 'wfh' built into TRICC is used (inputs sex 'male' / 'female' and x = height in cm, 65-120; outputs l, m, s). To override it, add tables/wfh.yaml with the same inputs and outputs and list it in tricc.yaml (decision_tables: [tables/*.yaml]): a project table with the same id wins."},
     {"code": "W_DMN_TABLE_BUILTIN", "surface": "editor", "hints": [], "values": {"caller": "Zscore('hfa', …)", "table": "hfa", "sex_codes": "'male' / 'female'", "x": "age in days", "outputs": "l, m, s"}, "rendered": "Zscore('hfa', …) calls decision table 'hfa', which the project does not define: the WHO growth table 'hfa' built into TRICC is used (inputs sex 'male' / 'female' and x = age in days; outputs l, m, s). To override it, create a table 'hfa' with the same inputs and outputs in the Tables view: a project table with the same id wins."},
-    {"code": "E_DMN_LMS_COLUMNS", "surface": "export", "hints": [], "values": {"call": "Zscore", "table": "wfh", "missing": "'x', 's'"}, "rendered": "Zscore: table 'wfh' is read as a growth chart, which needs the inputs sex, x and the outputs l, m, s; it lacks 'x', 's'. Add or rename these columns in tables/wfh.yaml."}
+    {"code": "E_DMN_LMS_COLUMNS", "surface": "export", "hints": [], "values": {"call": "Zscore", "table": "wfh", "missing": "'x', 's'"}, "rendered": "Zscore: table 'wfh' is read as a growth chart, which needs the inputs sex, x and the outputs l, m, s; it lacks 'x', 's'. Add or rename these columns in tables/wfh.yaml."},
+    {"code": "E_OUTPUT_OPTIONS", "surface": "export", "hints": [], "values": {"where": "outputs.opensrp.app_id", "reason": "'bad id' is not valid under any of the given schemas", "key": "opensrp", "strategy": "OpenSRPStrategy", "statement": "@tricc/capabilities-opensrp@1.1.0"}, "rendered": "outputs.opensrp.app_id: 'bad id' is not valid under any of the given schemas. Correct it in tricc.yaml: OpenSRPStrategy reads outputs.opensrp, whose options its capability statement @tricc/capabilities-opensrp@1.1.0 describes."},
+    {"code": "E_OUTPUT_OPTIONS", "surface": "editor", "hints": [], "values": {"where": "outputs.cht.interventions[0]", "reason": "'nope' is not an intervention of the project (community, facility)", "key": "cht", "strategy": "XLSFormCHTStrategy", "statement": "@tricc/capabilities-xlsform-cht@1.1.0"}, "rendered": "outputs.cht.interventions[0]: 'nope' is not an intervention of the project (community, facility). Correct it in the options of XLSFormCHTStrategy in the Outputs tab."},
+    {"code": "I_OUTPUT_OPTIONS_UNUSED", "surface": "export", "hints": [], "values": {"key": "opensrp", "built": "XLSFormCHTStrategy"}, "rendered": "outputs.opensrp is not read: no output being built has the key 'opensrp' (outputs: XLSFormCHTStrategy). Remove the block from tricc.yaml, or add its output to output_strategies."},
+    {"code": "I_OUTPUT_OPTIONS_UNUSED", "surface": "editor", "hints": [], "values": {"key": "opensrp", "built": "XLSFormCHTStrategy, FHIRStrategy"}, "rendered": "outputs.opensrp is not read: no output being built has the key 'opensrp' (outputs: XLSFormCHTStrategy, FHIRStrategy). Tick its output under Export to; until then the block is kept in tricc.yaml as it is."},
+    {"code": "E_OUTPUT_NONE", "surface": "export", "hints": [], "values": {}, "rendered": "No output chosen: tricc.yaml has output_strategies: []. Tick an output in DrawTRICC (Outputs tab, Export to), list one in output_strategies, or pass -O."},
+    {"code": "E_OUTPUT_NONE", "surface": "editor", "hints": [], "values": {}, "rendered": "No output chosen: tricc.yaml has output_strategies: []. Tick at least one output under Export to in the Outputs tab."}
   ]
 }

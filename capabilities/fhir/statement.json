@@ -1,7 +1,7 @@
 {
   "$schema": "../statement.schema.json",
   "id": "@tricc/capabilities-fhir",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "strategy": "FHIRStrategy",
   "description": "FHIR SDC Questionnaire with CQL libraries; inline = FHIRPath, library = CQL.",
   "lang": "^1.0.0",
@@ -73,5 +73,9 @@
   "features": ["decision_table_calls"],
   "limits": {
     "inline_decision_table_rows": 50
+  },
+  "options": {
+    "key": "fhir",
+    "description": "Settings of the FHIRStrategy output (tricc.yaml outputs.fhir)."
   }
 }
