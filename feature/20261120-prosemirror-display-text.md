@@ -5,7 +5,7 @@
 | **Status**        | Implemented (2026-11-21) |
 | **Branch target** | `feature/prosemirror-display-text` → `develop` (stacked on `fix/89-fhir-text-format`, PR #94) |
 | **Scope**         | `models`, `converters/xml_to_tricc`, `DrawioStrategy`, `YamlStrategy`, `XLSFormStrategy` → `XLSFormCHTStrategy`, `FHIRStrategy` → `OpenSRPStrategy` |
-| **Related**       | `feature/20260909-display-message-ast.md` (the tree this replaces; §2.9 already named ProseMirror as the interchange to pick). `feature/20261008-concept-texts-q-display-and-message-tree.md` (the `designation-message` extension, superseded here). `fix/20261120-fhir-text-format.md` (#89 / PR #94: the renderers move onto this model). Frontend mirror: `tricc-frontend/feature/20261120-prosemirror-display-text.md`. |
+| **Related**       | `feature/20260909-display-message-ast.md` (the tree this replaces; §2.9 already named ProseMirror as the interchange to pick). `feature/20261218-concept-texts-q-display-and-message-tree.md` (the `designation-message` extension, superseded here). `fix/20261120-fhir-text-format.md` (#89 / PR #94: the renderers move onto this model). Frontend mirror: `tricc-frontend/feature/20261120-prosemirror-display-text.md`. |
 
 Valid status values: `Draft` → `Approved` → `Implemented` → `Superseded`.
 

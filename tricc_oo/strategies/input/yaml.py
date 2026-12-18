@@ -239,7 +239,8 @@ TYPE_ALIASES = {"snippet_start": "block_start", "snippet": "block"}
 NO_CONCEPT_TEXT_TYPES = {
     "calculate", "rhombus", "wait", "bridge", "link_in", "link_out", "create_task", "continue_with",
 }
-TEXT_FIELD_USES = {"label": "display", "hint": "hint", "help": "help"}
+# label: the questionnaire text, else the display (feature/20261218-concept-texts-q-display-and-message-tree.md)
+TEXT_FIELD_USES = {"label": "q-display", "hint": "hint", "help": "help"}
 
 
 class YamlGroup(YamlModel):
@@ -1248,7 +1249,8 @@ class YamlStrategy(BaseInputStrategy):
     def _concept_texts(concept, project: TriccIntervention) -> Dict[str, Any]:
         """Label / hint / help of a concept in the default language: the designation's
         ``designation-doc`` document, else its old ``designation-message`` tree, else its
-        text (Markdown) (feature/20261120-prosemirror-display-text.md §1.3)."""
+        text (Markdown) (feature/20261120-prosemirror-display-text.md §1.3). The label is
+        the ``q-display``, else the ``display``."""
         if concept is None:
             return {}
         texts = {}
