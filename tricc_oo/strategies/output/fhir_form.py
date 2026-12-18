@@ -878,14 +878,14 @@ class FHIRStrategy(BaseOutPutStrategy):
             text_operation = None
         item = {
             "linkId": link_id,
-            "text": label if hidden else self._plain_text(node, "display", raw_label),
+            "text": label if hidden else self._plain_text(node, "q-display", raw_label),
             "type": fhir_type,
         }
         self._apply_item_required(item, node, hidden=hidden, fhir_type=fhir_type)
 
         if not hidden:
             set_text_rendering(item, "text", self._display_value(raw_label), self.text_format)
-            add_translations(item, "text", self._concept_translations(node, "display"))
+            add_translations(item, "text", self._concept_translations(node, "q-display"))
 
         if is_repeating(tricc_type):
             item["repeats"] = True
@@ -939,7 +939,7 @@ class FHIRStrategy(BaseOutPutStrategy):
                     option_entry["valueCoding"], "display", self._display_value(opt), self.text_format
                 )
                 add_translations(
-                    option_entry["valueCoding"], "display", self._concept_translations(opt, "display")
+                    option_entry["valueCoding"], "display", self._concept_translations(opt, "q-display")
                 )
                 answer_media_extension = self._build_item_answer_media_extension(
                     getattr(opt, "image", None)
@@ -1303,7 +1303,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         def group_text(target: dict, group: TriccGroup) -> None:
             text, _ = self._display_text_and_operation(getattr(group, "label", None) or "")
             target["text"] = text or ""
-            add_translations(target, "text", self._concept_translations(group, "display"))
+            add_translations(target, "text", self._concept_translations(group, "q-display"))
 
         def open_section(unit: Optional[dict]) -> dict:
             if unit is not None:

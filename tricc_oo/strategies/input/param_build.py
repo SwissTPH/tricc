@@ -303,7 +303,7 @@ def render_concept_text(text: Any, env: Env, language: Optional[str], project) -
         spec, value = env[name]
         if spec.type == "choice" and value is not None and not is_dynamic(value):
             option = find_concept(project.code_systems, value)
-            label = concept_text(option, "display", language or default, default) if option is not None else None
+            label = concept_text(option, "q-display", language or default, default) if option is not None else None
             return label or str(value)
         return render_value(spec, value, TEXT, raw, f"concept text {text!r}")
 

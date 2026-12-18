@@ -24,11 +24,15 @@ DESIGNATION_USES = {
     "display": (DESIGNATION_USAGE_SYSTEM, "display"),
     "hint": (TRICC_DESIGNATION_USE_SYSTEM, "hint"),
     "help": (TRICC_DESIGNATION_USE_SYSTEM, "help"),
+    # questionnaire text: what a form shows; falls back to display, the dictionary name
+    # (feature/20261218-concept-texts-q-display-and-message-tree.md §2)
+    "q-display": (TRICC_DESIGNATION_USE_SYSTEM, "q-display"),
 }
 
 
 def designation_use(designation):
-    """'display' / 'hint' / 'help' for a designation (no ``use`` counts as display), else None."""
+    """'display' / 'hint' / 'help' / 'q-display' for a designation (no ``use`` counts as display),
+    else None."""
     use = getattr(designation, "use", None)
     if use is None:
         return "display"
@@ -45,10 +49,22 @@ DESIGNATION_DOC_EXT = "https://tricc.org/StructureDefinition/designation-doc"
 DESIGNATION_MESSAGE_EXT = "https://tricc.org/StructureDefinition/designation-message"
 
 
+# A designation with one of these extensions is a text for one intervention or one flavour of
+# the node: not read (as the frontend, feature/20261218-concept-texts-q-display-and-message-tree.md)
+DESIGNATION_INTERVENTION_EXT = "https://tricc.org/StructureDefinition/designation-intervention"
+DESIGNATION_FLAVOUR_EXT = "https://tricc.org/StructureDefinition/designation-flavour"
+_SCOPE_EXTS = (DESIGNATION_INTERVENTION_EXT, DESIGNATION_FLAVOUR_EXT)
+
+
+def is_unscoped(designation):
+    """Whether ``designation`` is a text for every intervention and node (no scope extension)."""
+    return not any(getattr(e, "url", None) in _SCOPE_EXTS for e in getattr(designation, "extension", None) or [])
+
+
 def find_designation(concept, use, language):
-    """The ``use`` designation of ``concept`` in ``language``, or None."""
+    """The unscoped ``use`` designation of ``concept`` in ``language``, or None."""
     for designation in getattr(concept, "designation", None) or []:
-        if designation.language == language and designation_use(designation) == use:
+        if designation.language == language and designation_use(designation) == use and is_unscoped(designation):
             return designation
     return None
 
@@ -100,7 +116,15 @@ def designation_doc_extension(value):
 
 def concept_display_text(concept, use, language, default_language=None):
     """``use`` text of ``concept`` in ``language``, formatted: the designation's document when
-    it carries one (:func:`designation_text`), else :func:`concept_text`."""
+    it carries one (:func:`designation_text`), else :func:`concept_text`.
+
+    ``q-display`` (the questionnaire text) falls back to ``display`` when it is missing or
+    empty."""
+    if use == "q-display":
+        designation = find_designation(concept, use, language)
+        if designation is not None and _has_text(designation):
+            return designation_text(designation, where=f"concept {getattr(concept, 'code', '')} {use} {language}")
+        use = "display"
     designation = find_designation(concept, use, language)
     if designation is not None and (
         _extension_string(designation, DESIGNATION_DOC_EXT) is not None
@@ -182,12 +206,25 @@ def find_concept(codesystems, code, system=None):
     return find_concept_in_system(codesystems, code, system)[1]
 
 
+def _has_text(designation):
+    """A designation with a non-blank value or a formatted document."""
+    return bool((designation.value or "").strip()) or any(
+        _extension_string(designation, url) is not None for url in (DESIGNATION_DOC_EXT, DESIGNATION_MESSAGE_EXT)
+    )
+
+
 def concept_text(concept, use, language, default_language=None):
     """``use`` text of ``concept`` in ``language``.
 
     ``concept.display`` holds the default-language label, so it answers ``display``
     for ``default_language`` (or any language when that is None) before designations.
+    ``q-display`` falls back to ``display`` when it is missing or empty.
     """
+    if use == "q-display":
+        text = get_designation(concept, use, language)
+        if text and text.strip():
+            return text
+        use = "display"
     if use == "display" and concept.display and default_language in (None, language):
         return concept.display
     return get_designation(concept, use, language)
