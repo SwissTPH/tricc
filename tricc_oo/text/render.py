@@ -67,12 +67,27 @@ def to_plain(doc: JSONDict, interp: Interp) -> str:
 # ------------------------------------------------------------------ Markdown
 
 
-def _segments(content: List[JSONDict], interp: Interp) -> List[Tuple[frozenset, str, bool]]:
+COLOUR_PREFIX = "color:"
+
+
+def _marks_of(node: JSONDict, colour: bool) -> frozenset:
+    """The Markdown marks of an inline node, plus ``color:<value>`` for a ``textStyle`` colour
+    when ``colour`` is asked for."""
+    marks = set()
+    for mark in node.get("marks") or []:
+        if mark["type"] in MARKDOWN_MARKS:
+            marks.add(mark["type"])
+        elif colour and mark["type"] == "textStyle" and (mark.get("attrs") or {}).get("color"):
+            marks.add(COLOUR_PREFIX + str(mark["attrs"]["color"]))
+    return frozenset(marks)
+
+
+def _segments(content: List[JSONDict], interp: Interp, colour: bool = False) -> List[Tuple[frozenset, str, bool]]:
     """``(markdown marks, text, is whitespace-able text)`` per inline node."""
     segments = []
     for node in content or []:
         kind = node["type"]
-        marks = frozenset(m["type"] for m in node.get("marks") or [] if m["type"] in MARKDOWN_MARKS)
+        marks = _marks_of(node, colour)
         if kind == "text":
             segments.append((marks, node["text"], True))
         elif kind == "interp":
@@ -117,34 +132,48 @@ def _expel_whitespace(segments: List[Tuple[frozenset, str, bool]]) -> List[Tuple
     return merged
 
 
-def inline_markdown(content: List[JSONDict], interp: Interp, italic: str = "_") -> str:
+def _wrap(mark: str, wrap: Dict[str, Tuple[str, str]]) -> Tuple[str, str]:
+    if mark.startswith(COLOUR_PREFIX):
+        value = html.escape(mark[len(COLOUR_PREFIX):], quote=True)
+        return f'<span style="color: {value}">', "</span>"
+    return wrap[mark]
+
+
+def inline_markdown(content: List[JSONDict], interp: Interp, italic: str = "_", colour: bool = False) -> str:
     """Markdown of a paragraph's content: marks opened and closed around runs, so
-    ``**Give ${dose} mg**`` stays one span; bold outside italic; underline and colour have no
-    Markdown and are dropped; text is not escaped."""
+    ``**Give ${dose} mg**`` stays one span; bold outside italic; text is not escaped.
+
+    Underline has no Markdown and is dropped. Colour is dropped too, unless ``colour``: then a
+    coloured run is an inline ``<span style="color: …">`` (CHT renders HTML in labels),
+    outside the bold and italic markers."""
     wrap = dict(MARKDOWN_WRAP, italic=(italic, italic))
     out: List[str] = []
     stack: List[str] = []
-    for marks, text in _expel_whitespace(_segments(content, interp)):
+    for marks, text in _expel_whitespace(_segments(content, interp, colour)):
         keep = 0
         while keep < len(stack) and stack[keep] in marks:
             keep += 1
         while len(stack) > keep:
-            out.append(wrap[stack.pop()][1])
-        for mark in MARKDOWN_MARKS:
+            out.append(_wrap(stack.pop(), wrap)[1])
+        opening = sorted(m for m in marks if m.startswith(COLOUR_PREFIX)) + list(MARKDOWN_MARKS)
+        for mark in opening:
             if mark in marks and mark not in stack:
                 stack.append(mark)
-                out.append(wrap[mark][0])
+                out.append(_wrap(mark, wrap)[0])
         out.append(text)
     while stack:
-        out.append(wrap[stack.pop()][1])
+        out.append(_wrap(stack.pop(), wrap)[1])
     return "".join(out)
 
 
-def to_markdown(doc: JSONDict, interp: Interp) -> str:
+def to_markdown(doc: JSONDict, interp: Interp, colour: bool = False) -> str:
     """Markdown as ODK and CHT render it: ``**bold**``, ``_italic_``, ``- `` / ``1. `` list
     items, a line break as a newline, an empty paragraph as a blank line, ``interp`` as
-    ``interp(name)``, a picture as ``![alt](Binary/<id>)``."""
-    return _render_blocks(doc.get("content") or [], lambda c: inline_markdown(c, interp), BULLET_MARKDOWN)
+    ``interp(name)``, a picture as ``![alt](Binary/<id>)``. With ``colour`` (CHT), coloured
+    runs are inline ``<span style="color: …">``."""
+    return _render_blocks(
+        doc.get("content") or [], lambda c: inline_markdown(c, interp, colour=colour), BULLET_MARKDOWN
+    )
 
 
 # ------------------------------------------------------------------ XHTML
