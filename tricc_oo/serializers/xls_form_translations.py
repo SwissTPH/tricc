@@ -10,7 +10,12 @@ default-language text. Without ``parameters.languages`` the frames are left unto
 
 import logging
 
-from tricc_oo.converters.datadictionnary import concept_text, find_concept, lookup_codesystems_code
+from tricc_oo.converters.datadictionnary import (
+    concept_display_text,
+    concept_text,
+    find_concept,
+    lookup_codesystems_code,
+)
 from tricc_oo.converters.utils import remove_html_full
 from tricc_oo.models.lang import SingletonLangClass
 
@@ -60,9 +65,17 @@ def _gettext(text, lang):
     return text
 
 
-def _designation(concept, use, lang, default_lang):
+def _designation(concept, use, lang, default_lang, colour=False):
     if concept is None or use is None:
         return None
+    if colour and use in ("display", "help"):
+        # CHT: a formatted designation keeps its colours (feature/20261218-cht-label-colour.md)
+        from tricc_oo.text.model import TriccText
+        from tricc_oo.visitors.text_injection import serialize_injection_for_js_text
+
+        text = concept_display_text(concept, use, lang, default_lang)
+        if isinstance(text, TriccText):
+            return serialize_injection_for_js_text(text, colour=True).strip()
     if use == "help_body":
         from tricc_oo.serializers.xls_form import extract_help_title
 
@@ -74,7 +87,7 @@ def _designation(concept, use, lang, default_lang):
     return text
 
 
-def _translate_frame(project, df, key_of, rows):
+def _translate_frame(project, df, key_of, rows, colour=False):
     default = project.lang_code
     others = [lang for lang in project.languages if lang != default]
     columns = [c for c in TRANSLATED_COLUMNS if c in df.columns]
@@ -89,7 +102,7 @@ def _translate_frame(project, df, key_of, rows):
             values = []
             for value, entry, concept in zip(default_values, entries, concepts):
                 use = entry[1].get(column) if entry else None
-                text = _designation(concept, use, lang, default)
+                text = _designation(concept, use, lang, default, colour)
                 values.append(text if text else _gettext(value, lang))
             out[f"{column}::{lang}"] = values
         out = out.rename(columns={column: f"{column}::{default}"})
@@ -109,11 +122,12 @@ def translate_frames(strategy, project, df_survey, df_choice):
     if project is None or not translations_active(project):
         return df_survey, df_choice
     rows = getattr(strategy, "translation_rows", None) or {}
+    colour = bool(getattr(strategy, "display_text_colour", False))
     if df_survey is not None and "name" in df_survey.columns:
-        df_survey = _translate_frame(project, df_survey, lambda r: ("survey", r["name"]), rows)
+        df_survey = _translate_frame(project, df_survey, lambda r: ("survey", r["name"]), rows, colour)
     if df_choice is not None and {"list_name", "value"} <= set(df_choice.columns):
         df_choice = _translate_frame(
-            project, df_choice, lambda r: ("choices", r["list_name"], r["value"]), rows
+            project, df_choice, lambda r: ("choices", r["list_name"], r["value"]), rows, colour
         )
     return df_survey, df_choice
 

@@ -123,8 +123,9 @@ def _first_value(value: Any) -> Any:
     return value
 
 
-def _part_text(part: Any, reference: Callable[[Any], str]) -> str:
-    """Text of one part of a leftover ``CONCATENATE`` (or of a bare value)."""
+def _part_text(part: Any, reference: Callable[[Any], str], colour: bool = False) -> str:
+    """Text of one part of a leftover ``CONCATENATE`` (or of a bare value). ``colour``: keep
+    colours as inline ``<span style="color: …">`` (CHT)."""
     if part is None:
         return ""
     if isinstance(part, str):
@@ -132,12 +133,12 @@ def _part_text(part: Any, reference: Callable[[Any], str]) -> str:
     if isinstance(part, TriccStatic):
         return str(part.value)
     if isinstance(part, TriccText):
-        return to_markdown(part.doc, lambda name: reference(part.ref(name)))
+        return to_markdown(part.doc, lambda name: reference(part.ref(name)), colour=colour)
     if isinstance(part, (TriccReference, TriccNodeBaseModel)):
         return reference(part)
     if isinstance(part, TriccOperation):
         if part.operator == TriccOperator.CONCATENATE:
-            return "".join(_part_text(p, reference) for p in part.reference or [])
+            return "".join(_part_text(p, reference, colour) for p in part.reference or [])
         logger.error(
             "Display text has non-CONCATENATE operation %s; cannot serialize for JS text",
             part.operator,
@@ -146,15 +147,18 @@ def _part_text(part: Any, reference: Callable[[Any], str]) -> str:
     return str(part)
 
 
-def serialize_injection_for_js_text(value: Any, callback: Optional[Callable[[Any], str]] = None) -> str:
+def serialize_injection_for_js_text(
+    value: Any, callback: Optional[Callable[[Any], str]] = None, colour: bool = False
+) -> str:
     """Render display text for ODK/CHT: Markdown with ``${export_name}`` tokens.
 
     ``callback`` maps a resolved node or ``TriccReference`` to its export field
-    name (e.g. ``get_export_name``). Does not emit ``concat(...)``.
+    name (e.g. ``get_export_name``). Does not emit ``concat(...)``. ``colour`` keeps text
+    colours as inline ``<span style="color: …">`` (CHT renders HTML in labels; ODK does not).
     """
     if callback is None:
         callback = _default_injection_name
-    return _part_text(_first_value(value), lambda ref: "${" + str(callback(ref)) + "}")
+    return _part_text(_first_value(value), lambda ref: "${" + str(callback(ref)) + "}", colour)
 
 
 def serialize_injection_markdown(value: Any, reference_text: str) -> str:

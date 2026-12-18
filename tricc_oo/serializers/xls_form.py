@@ -74,14 +74,27 @@ def _printed_relevance_string(strategy, node, processed_nodes, process=None, **k
     return get_xfrom_trad(strategy, node, "relevance", SURVEY_MAP)
 
 
-def extract_help_title(help_message):
+def display_colour(strategy) -> bool:
+    """Whether ``strategy`` keeps text colours in its display columns (``<span style="color: …">``,
+    CHT); ODK drops them (feature/20261218-cht-label-colour.md)."""
+    return bool(getattr(strategy, "display_text_colour", False))
+
+
+def extract_help_title(help_message, colour=False):
     """
     Extract title from help message if it starts with [title].
     Returns (title, stripped_help_message) or (None, help_message)
+
+    ``colour`` (CHT): a help without a title keeps its colours as inline
+    ``<span style="color: …">`` (feature/20261218-cht-label-colour.md).
     """
     if help_message is None:
         return None, None
     if not isinstance(help_message, str):
+        if colour:
+            coloured = serialize_injection_for_js_text(help_message, colour=True)
+            if not remove_html_full(coloured).lstrip("*").startswith("["):
+                return None, coloured
         help_message = serialize_injection_for_js_text(help_message)
     if help_message and isinstance(help_message, str) and remove_html_full(help_message).startswith('**[') or remove_html_full(help_message).startswith('['):
         if remove_html_full(help_message).startswith('**['):
@@ -433,11 +446,11 @@ def get_xfrom_trad(strategy, node, column, mapping, clean_html=False):
     # ODK/CHT display columns: TriccText / leftover CONCATENATE → "text ${export} text"
     _display_types = (TriccOperation, TriccReference, TriccStatic, TriccText)
     if new_column in TRAD_MAP and isinstance(value, _display_types):
-        value = serialize_injection_for_js_text(value, get_export_name)
+        value = serialize_injection_for_js_text(value, get_export_name, display_colour(strategy))
     elif new_column in TRAD_MAP and isinstance(value, dict):
         value = {
             k: (
-                serialize_injection_for_js_text(v, get_export_name)
+                serialize_injection_for_js_text(v, get_export_name, display_colour(strategy))
                 if isinstance(v, _display_types)
                 else v
             )
@@ -610,7 +623,7 @@ def get_attr_if_exists(strategy, node, column, map_array):
             elif isinstance(value, (TriccOperation, TriccStatic, TriccReference, TriccNull)):
                 # Display text (label/hint/help/messages): ODK ${export} form, not concat()
                 if column in TRAD_MAP:
-                    return serialize_injection_for_js_text(value, get_export_name)
+                    return serialize_injection_for_js_text(value, get_export_name, display_colour(strategy))
                 if column == "calculation" and hasattr(strategy, "value_owner"):
                     # `.` in this cell is `node` itself (fix/20261209-cht-calculate-inherited-value.md)
                     with strategy.value_owner(node):
@@ -618,7 +631,7 @@ def get_attr_if_exists(strategy, node, column, map_array):
                 expression = strategy.get_tricc_operation_expression(value)
                 return expression
             elif isinstance(value, TriccNodeBaseModel) and column in TRAD_MAP:
-                return serialize_injection_for_js_text(value, get_export_name)
+                return serialize_injection_for_js_text(value, get_export_name, display_colour(strategy))
             elif isinstance(value, TriccNodeBaseModel):
                 # Bare field references (e.g. after coalesce simplification) must become
                 # XPath, not get_name() debug strings (breaks pyxform setvalue value=).
@@ -626,12 +639,15 @@ def get_attr_if_exists(strategy, node, column, map_array):
             elif isinstance(value, dict) and column in TRAD_MAP:
                 return {
                     k: (
-                        serialize_injection_for_js_text(v, get_export_name)
+                        serialize_injection_for_js_text(v, get_export_name, display_colour(strategy))
                         if isinstance(v, (TriccOperation, TriccStatic, TriccReference, TriccNodeBaseModel))
                         else v
                     )
                     for k, v in value.items()
                 }
+            elif isinstance(value, TriccText) and column in TRAD_MAP and display_colour(strategy):
+                # same text as str(value), with its colours kept (feature/20261218-cht-label-colour.md)
+                return serialize_injection_for_js_text(value, colour=True)
             elif value is not None:
                 return str(value) if not isinstance(value, dict) else value
             else:
@@ -646,7 +662,9 @@ def get_attr_if_exists(strategy, node, column, map_array):
         if column in TRAD_MAP and isinstance(
             value, (TriccOperation, TriccStatic, TriccReference, TriccNodeBaseModel)
         ):
-            return serialize_injection_for_js_text(value, get_export_name)
+            return serialize_injection_for_js_text(value, get_export_name, display_colour(strategy))
+        if isinstance(value, TriccText) and column in TRAD_MAP and display_colour(strategy):
+            return serialize_injection_for_js_text(value, colour=True)
         if isinstance(value, TriccNodeBaseModel):
             return strategy.get_tricc_operation_operand(value)
         return str(value) if not isinstance(value, dict) else value
@@ -709,7 +727,7 @@ def get_more_info_choice(strategy, counter,title=None):
 
 
 def inject_more_info(strategy, base_name, relevance, message, df_survey, df_choice, node=None):
-    title, stripped_message = extract_help_title(message)
+    title, stripped_message = extract_help_title(message, display_colour(strategy))
     if node is not None:
         remember_row(strategy, ("survey", base_name), node, MORE_INFO_TEXT_USES)
     counter = len(df_choice[(df_choice["list_name"].str.startswith("more_info"))])
