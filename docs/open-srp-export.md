@@ -115,7 +115,7 @@ after the FHIR Questionnaire / CQL / StructureMap walks complete.
 ```
 execute()
   ├── process_base()       → generate_base(node)      builds Questionnaire items
-  │                         (authored next-node order; then sort by path_len)
+  │                         (XLSForm group-aware walk: flat sections in CHT order)
   ├── process_relevance()  → generate_relevance(node)  adds enableWhenExpression (FHIRPath)
   ├── process_calculate()  → generate_calculate(node)  adds CQL defines + calculatedExpression
   ├── process_export()     → generate_export(node)     builds StructureMap rules
@@ -307,6 +307,14 @@ clinician-script page landed last. FHIR also waits until previous nodes are
 processed (same `is_ready_to_process` gate as XLSForm) and nests groups only
 inside the same Questionnaire, then sorts by `path_len`.
 
+**Updated 2026-11-18** (`fix/20261118-fhir-group-aware-sections.md`): sections follow the
+XLSForm export. `process_base` runs the `activity_export` walk (a node of another group waits
+for its group's turn, a wait for its awaited pages), so the Questionnaire has one flat group
+per run of an activity, in the CHT order; an activity resumed later gets a continuation group
+`<linkId>_<n>` with the same enableWhen. Hidden calculates sit at the top level after the
+sections. The `path_len` sort is gone. End boxes are hidden flags that skip the later
+sections (`fix/20261118-fhir-end-node-process-skip.md`, `docs/nodes/end.md`).
+
 **Updated 2026-08-21** (`fix/20260821-sdc-singleton-expressions.md`): each item may carry
 **at most one** `calculatedExpression`, one `initialExpression`, and one
 `enableWhenExpression`. A second copy crashes openSRP FHIR Data Capture at render
@@ -325,6 +333,13 @@ per calculate node based on where its references live:
 |---|---|---|
 | Yes — value(s) can be read live via nested `%resource.item.where(linkId=...)` | `calculatedExpression` | `text/fhirpath` |
 | No — depends only on data outside the form (e.g. observation history via the Helper) | `initialExpression` | `text/cql-identifier` |
+
+**Answers of another form** (2026-11-18, `fix/20261118-fhir-cross-questionnaire-reference.md`): a
+response only holds its own Questionnaire's items. When a FHIRPath expression (relevance,
+calculation, display text) reads an item that only another Questionnaire has, that item is
+imported: a hidden copy with the same `linkId` and type is added to this Questionnaire, filled
+at `$populate` by the CQL define `Import_<linkId>` from the value the other form recorded, and
+the expression reads the copy. The copy is not extracted again, and is pruned when nothing reads it.
 
 In-form calculation (e.g. BMI from weight + height both answered in the same Questionnaire):
 

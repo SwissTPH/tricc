@@ -21,6 +21,7 @@ import datetime
 import json
 import logging
 import os
+import copy
 import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -132,10 +133,18 @@ from tricc_oo.models.tricc import (
     TriccNodeDisplayModel,
     TriccNodeTrigger,
 )
-from tricc_oo.models.calculate import TriccNodeDisplayCalculateBase, TriccNodePopulate
+from tricc_oo.models.calculate import (
+    TriccNodeDisplayCalculateBase,
+    TriccNodeEnd,
+    TriccNodePopulate,
+    TriccNodeWait,
+)
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.visitors.tricc import (
+    check_stashed_loop,
+    clear_expression_walk_caches,
+    walktrhough_tricc_node_processed_stached,
     get_applicability_expression,
     get_node_expressions,
     get_prev_instance_skip_expression,
@@ -143,12 +152,16 @@ from tricc_oo.visitors.tricc import (
     is_ready_to_process,
     serialize_display_relevance,
     is_display_skip_widget,
+    NO_LABEL,
 )
 from tricc_oo.visitors.text_injection import (
     message_to_concatenate_operation,
     serialize_injection_for_js_text,
 )
 from tricc_oo.models.message import TriccMessage
+from tricc_oo.models.ordered_set import OrderedSet
+from tricc_oo.visitors.loop_guard import LoopGuard, describe_node
+from tricc_oo.visitors.utils import PROCESSES
 logger = logging.getLogger("default")
 
 # ---------------------------------------------------------------------------
@@ -246,6 +259,13 @@ _ITEM_READER_EXPRESSION_URLS = frozenset(
         SDC_EXT_ANSWER_OPTIONS_TOGGLE,
     }
 )
+
+def _walk_items(items):
+    """Depth-first iterator over Questionnaire items and their children."""
+    for item in items or []:
+        yield item
+        yield from _walk_items(item.get("item"))
+
 
 # CQL helper library template (based on pyfhirsdc/core_fhir/cql/pyfhirsdc.cql patterns)
 # Library names are quoted so FHIR-safe ids with hyphens are valid CQL identifiers.
@@ -366,11 +386,11 @@ class FHIRStrategy(BaseOutPutStrategy):
         self.cql_libraries: Dict[str, str] = {}
         self.libraries: Dict[str, dict] = {}   # Phase 2: actual FHIR Library resources
         self.fml_mappings: Dict[str, str] = {}
-        # Simple stack for building nested Questionnaire items (groups/activities)
-        self._group_stack: list[tuple[str, dict]] = []
-        # Item order: path_len (flowchart distance) then emit sequence.
-        self._item_sort_keys: Dict[int, tuple] = {}
-        self._item_seq: int = 0
+        # Sections (fix/20261118-fhir-group-aware-sections.md): id(activity) -> group
+        # header item, segment -> (activity, open group), id(header) -> [header, *continuations]
+        self._section_headers: Dict[int, dict] = {}
+        self._open_sections: Dict[str, tuple] = {}
+        self._section_continuations: Dict[int, List[dict]] = {}
         # Which Questionnaire / item an expression is currently serialised for.
         # GET_INHERITED_VALUE needs it to tell "version in this process" (live
         # FHIRPath) from "version elsewhere" (CQL initialExpression dedup).
@@ -393,6 +413,12 @@ class FHIRStrategy(BaseOutPutStrategy):
         self._activity_group_relevance: Dict[int, object] = {}
         # activity instances exported as a Questionnaire group, in relevance-walk order
         self._activity_groups: List[object] = []
+        # end nodes exported as hidden flags, and id(activity) -> ids of the end nodes
+        # the export walk met before its group (fix/20261118-fhir-end-node-process-skip.md)
+        self._end_nodes: List[object] = []
+        self._ends_before: Dict[int, set] = {}
+        # id(activity) -> FHIRPath end gates ANDed into its group (read by the done record)
+        self._end_gate_terms: Dict[int, List[str]] = {}
 
     def get_tricc_operation_expression(self, operation):
         # For CQL
@@ -458,7 +484,6 @@ class FHIRStrategy(BaseOutPutStrategy):
         # Resolve form id before library assembly so Library ids match PlanDefinitions
         self.resolve_form_id()
         if "main" in self.project.start_pages:
-            self._group_stack = []  # reset nesting stack for a fresh run
             self._pending_text_expressions = []
             self.process_base(self.project.start_pages, pages=self.project.pages, version=version)
         else:
@@ -474,7 +499,9 @@ class FHIRStrategy(BaseOutPutStrategy):
         logger.info("FHIRStrategy: generating export (StructureMap)")
         self.process_export(self.project.start_pages, pages=self.project.pages)
 
+        self._add_end_gates()
         self._add_activity_done_items()
+        self._sync_section_continuations()
 
         logger.info("FHIRStrategy: writing output files")
         self._sanitize_questionnaires()
@@ -633,6 +660,11 @@ class FHIRStrategy(BaseOutPutStrategy):
             # populate nodes reading this concept get the whole option list (§10)
             self._select_multiple_concepts.add(node.name)
 
+        cur_group = kwargs.get("cur_group")
+        if cur_group is not None and node.group is not cur_group and not isinstance(node, TriccNodeSelectOption):
+            # XLSForm export rule: another group's node waits for its own group's turn
+            return False
+
         if should_skip(tricc_type) or isinstance(node, TriccNodeSelectOption):
             return True
 
@@ -644,8 +676,9 @@ class FHIRStrategy(BaseOutPutStrategy):
             # See fix/20260821-opensrp-questionnaire-duplicate-calculates.md.
             return True
 
-        if processed_nodes is not None and not is_ready_to_process(
-            node, processed_nodes, strict=False
+        if processed_nodes is not None and (
+            not is_ready_to_process(node, processed_nodes, strict=False)
+            or (not warn and self._waits_for_unprocessed(node, processed_nodes))
         ):
             # Same gate as XLSForm generate_base: do not emit until prevs are
             # done, otherwise later pages appear first in the Questionnaire.
@@ -687,13 +720,8 @@ class FHIRStrategy(BaseOutPutStrategy):
         fhir_type = get_fhir_item_type(tricc_type)
 
         if fhir_type is None:
-            # Purely structural/navigation node (activity_end, end, goto, link_in,
-            # link_out, exclusive) — never rendered as a Questionnaire item. Still
-            # pop the group stack for end/activity_end so nesting stays balanced.
-            if tricc_type in ("end", "activity_end") and self._group_stack:
-                parent_segment, _ = self._group_stack[-1]
-                if parent_segment == segment:
-                    self._group_stack.pop()
+            # Purely structural/navigation node (activity_end, goto, link_in, link_out,
+            # exclusive): never rendered as a Questionnaire item.
             return True
 
         # Special case requested: treat "yesno" style select_one as native boolean
@@ -719,6 +747,9 @@ class FHIRStrategy(BaseOutPutStrategy):
             return True
 
         raw_label = getattr(node, 'label', None) or getattr(node, 'text', None) or ''
+        if raw_label == NO_LABEL:
+            # No title of its own (a not_available tick box): the option carries the text.
+            raw_label = ''
         # ``${REF}`` injection keeps a readable static text here; the live value is
         # rendered from the cqf-expression attached in process_display_text().
         label, text_operation = self._display_text_and_operation(raw_label)
@@ -799,31 +830,22 @@ class FHIRStrategy(BaseOutPutStrategy):
                     option_entry["extension"] = [answer_media_extension]
                 item["answerOption"].append(option_entry)
 
-        # === Nesting logic (basic) ===
-        is_group_starter = fhir_type == "group" and tricc_type in (
-            "start", "activity_start", "page"
-        )
-
-        target_list = q["item"]
-
-        if self._group_stack:
-            parent_segment, parent_item = self._group_stack[-1]
-            # Only nest inside a group that belongs to this Questionnaire.
-            if parent_segment == segment:
-                target_list = parent_item.setdefault("item", [])
-
-        self._item_seq += 1
-        self._item_sort_keys[id(item)] = (
-            int(getattr(node, "path_len", 0) or 0),
-            self._item_seq,
-        )
-        target_list.append(item)
+        # Sections follow the XLSForm export (fix/20261118-fhir-group-aware-sections.md):
+        # the walk order is the item order, a run of nodes of one activity is one group,
+        # a later run of the same activity a continuation group, and hidden calculates sit
+        # at the top level (moved after the sections by process_base).
+        if fhir_type == "group" and tricc_type in ("start", "activity_start", "page"):
+            # opened with the activity's first item (_place_item)
+            self._section_headers[id(node.activity)] = item
+            if processed_nodes is not None:
+                # the ends the walk met before this group (_add_end_gates)
+                self._ends_before[id(node.activity)] = {
+                    id(end) for end in processed_nodes if isinstance(end, TriccNodeEnd)
+                }
+        else:
+            self._place_item(segment, node, item, hidden)
         if text_operation is not None:
             self._pending_text_expressions.append((node, item, text_operation))
-
-        if is_group_starter:
-            # Push this item onto the stack so children attach under it
-            self._group_stack.append((segment, item))
 
         if not hidden:
             self._attach_help_hint_items(item, node)
@@ -943,7 +965,6 @@ class FHIRStrategy(BaseOutPutStrategy):
         parent_id = item.get("linkId")
         if not parent_id:
             return
-        path_len = int(getattr(node, "path_len", 0) or 0)
         children = []
         help_text, help_operation = self._display_text_and_operation(getattr(node, "help", None))
         if help_text:
@@ -963,36 +984,161 @@ class FHIRStrategy(BaseOutPutStrategy):
             return
         nested = item.setdefault("item", [])
         item["item"] = children + nested
-        for child in children:
-            self._item_seq += 1
-            self._item_sort_keys[id(child)] = (path_len, self._item_seq)
 
     def process_base(self, start_pages, **kwargs):
-        self._group_stack = []
-        self._item_sort_keys = {}
-        self._item_seq = 0
+        self._section_headers = {}
+        self._open_sections = {}
+        self._section_continuations = {}
         self._item_path_index = None
-        super().process_base(start_pages, **kwargs)
-        self._sort_questionnaire_items()
+        # XLSForm writes its sections in its last walk, once earlier walks have set every
+        # node's path_len (the stash priority); settle it the same way before placing items.
+        for _ in range(3):
+            self._walk_group_aware(start_pages[self.processes[0]], self._settle_walk, **{**self.get_kwargs(), **kwargs})
+        self._walk_group_aware(start_pages[self.processes[0]], self.generate_base, **{**self.get_kwargs(), **kwargs})
+        self.do_clean(**{**self.get_kwargs(), **kwargs})
+        self._move_hidden_items_last()
         self._item_path_index = None
 
-    def _sort_questionnaire_items(self) -> None:
-        """Put earlier flowchart nodes first within each Questionnaire / group."""
+    @staticmethod
+    def _waits_for_unprocessed(node, processed_nodes) -> bool:
+        """True for a wait whose awaited nodes (e.g. the previous process's pages) are not
+        all processed: XLSForm's export (``process_reference``) defers it, so the walk
+        finishes a process before it reaches the next one. Callers let it through once
+        the walk reports it is stuck (``warn``), e.g. an awaited page whose end waits too."""
+        if not isinstance(node, TriccNodeWait) or processed_nodes is None:
+            return False
+        awaited = node.reference if isinstance(node.reference, list) else [node.reference]
+        return any(
+            isinstance(ref, TriccNodeBaseModel) and ref not in processed_nodes for ref in awaited
+        )
 
-        def sort_key(item):
-            return self._item_sort_keys.get(id(item), (10**9, 10**9))
+    @classmethod
+    def _settle_walk(cls, node, processed_nodes=None, cur_group=None, warn=False, **kwargs) -> bool:
+        """Dry walk callback: the readiness and group rules of ``generate_base``, no output."""
+        if cur_group is not None and node.group is not cur_group and not isinstance(node, TriccNodeSelectOption):
+            return False
+        if processed_nodes is None or node in processed_nodes:
+            return True
+        return is_ready_to_process(node, processed_nodes, strict=False) and (
+            warn or not cls._waits_for_unprocessed(node, processed_nodes)
+        )
 
-        def sort_list(items):
-            if not items:
-                return
-            items.sort(key=sort_key)
-            for child in items:
-                nested = child.get("item")
-                if nested:
-                    sort_list(nested)
+    @staticmethod
+    def _walk_group_aware(activity, callback, **kwargs) -> None:
+        """The XLSForm export walk (``XLSFormStrategy.activity_export``): ``callback`` defers
+        a node of another group than ``cur_group``, and each stashed node is walked with its
+        own group as ``cur_group``, so a group's nodes are emitted together, in the order
+        XLSForm writes them (fix/20261118-fhir-group-aware-sections.md)."""
+        clear_expression_walk_caches()
+        processed_nodes = kwargs.pop("processed_nodes", None) or OrderedSet()
+        stashed_nodes = OrderedSet()
+        priority_map = {}
+        process = ["main"]
+        walktrhough_tricc_node_processed_stached(
+            activity.root,
+            callback,
+            processed_nodes,
+            stashed_nodes,
+            0,
+            recursive=False,
+            cur_group=activity.root.group,
+            process=process,
+            priority_map=priority_map,
+            **kwargs,
+        )
+        prev_stashed_nodes = stashed_nodes.copy()
+        loop_count = 0
+        len_prev_processed_nodes = 0
+        guard = LoopGuard(f"_walk_group_aware({callback.__name__})")
+        while len(stashed_nodes) > 0:
+            guard.tick(lambda: [f"  stashed: {describe_node(n)}" for n in stashed_nodes])
+            loop_count = check_stashed_loop(
+                stashed_nodes, prev_stashed_nodes, processed_nodes, len_prev_processed_nodes, loop_count
+            )
+            prev_stashed_nodes = stashed_nodes.copy()
+            len_prev_processed_nodes = len(processed_nodes)
+            s_node = stashed_nodes.pop()
+            if s_node in stashed_nodes:
+                stashed_nodes.remove(s_node)
+            walktrhough_tricc_node_processed_stached(
+                s_node,
+                callback,
+                processed_nodes,
+                stashed_nodes,
+                0,
+                recursive=False,
+                warn=loop_count >= (9 * len(stashed_nodes) + 1),
+                cur_group=s_node.group,
+                process=process,
+                priority_map=priority_map,
+                **kwargs,
+            )
 
+    def _place_item(self, segment: str, node, item: dict, hidden: bool) -> None:
+        """Append ``item`` to the open section of ``node``'s activity, or open one.
+
+        XLSForm ``start_group`` / ``end_group``: a run of consecutive nodes of one activity
+        is one group; when the walk comes back to an activity after another one, the
+        activity gets a continuation group with the same header (``<linkId>_<n>``) and,
+        later, the same enableWhen (``_sync_section_continuations``).
+        """
+        q = self.questionnaires[segment]
+        act = getattr(node, "group", None)
+        header = self._section_headers.get(id(act)) if act is not None else None
+        if hidden or header is None:
+            q["item"].append(item)
+            return
+        open_section = self._open_sections.get(segment)
+        if open_section is None or open_section[0] is not act:
+            open_section = (act, self._open_section(q, header))
+            self._open_sections[segment] = open_section
+        open_section[1].setdefault("item", []).append(item)
+
+    def _open_section(self, q: dict, header: dict) -> dict:
+        """Append a group for ``header``: the header itself first, then continuations."""
+        continuations = self._section_continuations.setdefault(id(header), [header])
+        if any(section is header for section in _walk_items(q.get("item"))):
+            section = {key: copy.deepcopy(value) for key, value in header.items() if key != "item"}
+            link_id = f"{header['linkId']}_{len(continuations)}"
+            while self._find_item_by_link_id(q.get("item", []), link_id) is not None:
+                link_id += "_"
+            section["linkId"] = link_id
+            continuations.append(section)
+        else:
+            section = header
+        q["item"].append(section)
+        return section
+
+    def _move_hidden_items_last(self) -> None:
+        """Hidden top-level items after the sections, as XLSForm's calculate block."""
         for q in (self.questionnaires or {}).values():
-            sort_list(q.get("item"))
+            items = q.get("item") or []
+            q["item"] = [i for i in items if not self._is_hidden_item(i)] + [
+                i for i in items if self._is_hidden_item(i)
+            ]
+
+    @staticmethod
+    def _is_hidden_item(item: dict) -> bool:
+        return any(
+            ext.get("url") == "http://hl7.org/fhir/StructureDefinition/questionnaire-hidden"
+            and ext.get("valueBoolean") is True
+            for ext in item.get("extension") or []
+        )
+
+    def _sync_section_continuations(self) -> None:
+        """Give each continuation group its header's enableWhen (after every term is in)."""
+        for sections in self._section_continuations.values():
+            header, continuations = sections[0], sections[1:]
+            conditions = [
+                ext for ext in header.get("extension") or [] if ext.get("url") == SDC_EXT_ENABLE_WHEN_EXPR
+            ]
+            for section in continuations:
+                section["extension"] = [
+                    ext for ext in section.get("extension") or [] if ext.get("url") != SDC_EXT_ENABLE_WHEN_EXPR
+                ] + copy.deepcopy(conditions)
+                for key in ("enableWhen", "enableBehavior"):
+                    if key in header:
+                        section[key] = copy.deepcopy(header[key])
 
     def _enter_serialisation_context(self, node) -> None:
         """Record the Questionnaire / item an expression is being serialised for.
@@ -1213,6 +1359,102 @@ class FHIRStrategy(BaseOutPutStrategy):
         self._activity_group_relevance[id(act)] = relevance
         self._activity_groups.append(act)
 
+    # ── End nodes → process skip (fix/20261118-fhir-end-node-process-skip.md) ──
+
+    def _add_end_gates(self) -> None:
+        """XLSForm group rule ``get_process_skip_expression``: an activity group is skipped
+        once an end node closed the path (no process, ``pause``, or a later process).
+
+        As in XLSForm, a group is gated by the last version of each end the export walk met
+        before the group (``generate_export`` records them); versions are cumulative, so it
+        closes every earlier path. An end that reads one of the group's own answers is left
+        out (gating on it would hide the answers that set it). Only ends of the same
+        Questionnaire are readable. Runs after the calculates exist and before pruning.
+        """
+        ends_by_segment: Dict[str, List[Tuple[object, str]]] = {}
+        for segment, q in (self.questionnaires or {}).items():
+            items = {item["linkId"]: item for item in _walk_items(q.get("item"))}
+            for end in self._end_nodes:
+                link_id = get_export_name(end)
+                if link_id in items and not self._is_import_item(items[link_id]):
+                    ends_by_segment.setdefault(segment, []).append((end, link_id))
+        reads_by_segment: Dict[str, Dict[str, set]] = {}
+        for act in self._activity_groups:
+            position = self._group_position(act.root)
+            if position is None or position[0] not in ends_by_segment:
+                continue
+            segment = position[0]
+            group = self._find_item_by_link_id(
+                self.questionnaires[segment].get("item", []), get_export_name(act.root)
+            )
+            if group is None:
+                continue
+            if segment not in reads_by_segment:
+                reads_by_segment[segment] = self._item_reads(self.questionnaires[segment])
+            reads = reads_by_segment[segment]
+            inside = {item["linkId"] for item in _walk_items([group])}
+            process = get_process(act.root)
+            references = ["tricc_end_", "tricc_end_pause"]
+            if process in PROCESSES:
+                references += [f"tricc_end_{p}" for p in PROCESSES[PROCESSES.index(process) + 1:]]
+            terms = []
+            for reference in references:
+                versions = [
+                    (end, link_id)
+                    for end, link_id in ends_by_segment[segment]
+                    if end.get_reference() == reference
+                    and id(end) in self._ends_before.get(id(act), ())
+                    and link_id not in inside
+                    and not self._reads_closure(link_id, reads) & inside
+                ]
+                if versions:
+                    _, link_id = max(versions, key=lambda v: getattr(v[0], "version", 0) or 0)
+                    path = "".join(
+                        f".item.where(linkId='{lid}')"
+                        for lid in self._link_id_path(self.questionnaires[segment], link_id)
+                    )
+                    terms.append(f"(%resource{path}.answer.where($this.exists()).value.where($this = true).empty())")
+            for term in terms:
+                self._and_group_enable_when(segment, act.root, term)
+            self._end_gate_terms[id(act)] = terms
+
+    @staticmethod
+    def _item_reads(q: dict) -> Dict[str, set]:
+        """{linkId: linkIds its expressions read} for the items of ``q``."""
+        reads = {}
+        for item in _walk_items(q.get("item")):
+            ids = set()
+            for ext in item.get("extension") or []:
+                if ext.get("url") in _ITEM_READER_EXPRESSION_URLS:
+                    ids.update(re.findall(r"linkId='([^']+)'", (ext.get("valueExpression") or {}).get("expression") or ""))
+            reads[item["linkId"]] = ids
+        return reads
+
+    @staticmethod
+    def _reads_closure(link_id: str, reads: Dict[str, set]) -> set:
+        """linkIds ``link_id`` reads, directly or through other items."""
+        seen, stack = set(), [link_id]
+        while stack:
+            for read in reads.get(stack.pop(), ()):
+                if read not in seen:
+                    seen.add(read)
+                    stack.append(read)
+        return seen
+
+    @staticmethod
+    def _link_id_path(q: dict, link_id: str) -> List[str]:
+        """Root-to-item linkId path of ``link_id`` in a Questionnaire."""
+        def walk(items, path):
+            for item in items or []:
+                here = path + [item["linkId"]]
+                if item["linkId"] == link_id:
+                    return here
+                found = walk(item.get("item"), here)
+                if found:
+                    return found
+            return None
+        return walk(q.get("item"), []) or [link_id]
+
     # ── Activity done → Procedure (feature/20261117-activity-procedure-dedup.md §1b) ──
 
     @staticmethod
@@ -1374,11 +1616,15 @@ class FHIRStrategy(BaseOutPutStrategy):
         terms = []
         for act in acts:
             relevance = self._activity_group_relevance.get(id(act))
+            gates = self._end_gate_terms.get(id(act), [])
             if not self._is_effective_relevance(relevance):
-                return "true"
+                if not gates:
+                    return "true"
+                terms.append(" and ".join(gates))
+                continue
             self._enter_serialisation_context(act.root)
             try:
-                terms.append(self.convert_expression_to_fhirpath(relevance))
+                terms.append(" and ".join([self.convert_expression_to_fhirpath(relevance), *gates]))
             except NotImplementedError as exc:
                 logger.warning(
                     "FHIRStrategy: activity %s is not recorded as a Procedure - %s", act.get_name(), exc
@@ -1677,6 +1923,8 @@ class FHIRStrategy(BaseOutPutStrategy):
         from other items already in this Questionnaire, otherwise initialExpression
         (CQL, evaluated once at $populate) when it depends on data outside the form
         (e.g. observation history reachable only through the CQL Helper library)."""
+        if isinstance(node, TriccNodeEnd) and all(end is not node for end in self._end_nodes):
+            self._end_nodes.append(node)
         tricc_type = getattr(node, "tricc_type", None)
         if tricc_type not in CALCULATE_NODE_TYPES and not isinstance(node, TriccNodePopulate):
             # Not a value-producing calculate node (e.g. a group/navigation node
@@ -1891,7 +2139,8 @@ class FHIRStrategy(BaseOutPutStrategy):
         """
         if link_id:
             for process, q in (self.questionnaires or {}).items():
-                if self._find_item_by_link_id(q.get("item", []), link_id) is not None:
+                item = self._find_item_by_link_id(q.get("item", []), link_id)
+                if item is not None and not self._is_import_item(item):
                     return process
         return self._node_segment(node)
 
@@ -1908,7 +2157,6 @@ class FHIRStrategy(BaseOutPutStrategy):
             # skips; extract groups must stay unique too.
             # See fix/20260824-structuremap-duplicate-extract-groups.md.
             return True
-
         concept_type = resolve_concept_type(
             node, getattr(self.project, "code_systems", None)
         )
@@ -2208,7 +2456,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             statement.split(":", 1)[0].replace("define", "", 1).strip(): statement.split(":", 1)[1]
             for statement in defines
         }
-        pending = [name for name in bodies if name in used or not name.startswith(("Calc_", "Dedup_"))]
+        pending = [name for name in bodies if name in used or not name.startswith(("Calc_", "Dedup_", "Import_"))]
         while pending:
             body = bodies[pending.pop()]
             for name in bodies:
@@ -2218,7 +2466,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         kept = []
         for statement in defines:
             name = statement.split(":", 1)[0].replace("define", "", 1).strip()
-            if name.startswith(("Calc_", "Dedup_")) and name not in used:
+            if name.startswith(("Calc_", "Dedup_", "Import_")) and name not in used:
                 continue
             kept.append(statement)
         self.cql_defines[segment] = kept
@@ -2251,7 +2499,7 @@ class FHIRStrategy(BaseOutPutStrategy):
 
     @staticmethod
     def _is_unused_hidden_calculate(item: dict, keep_ids) -> bool:
-        if item.get("type") not in _PRUNE_CALC_ITEM_TYPES:
+        if item.get("type") not in _PRUNE_CALC_ITEM_TYPES and not FHIRStrategy._is_import_item(item):
             return False
         if not FHIRStrategy._item_is_hidden(item):
             return False
@@ -2764,6 +3012,8 @@ class FHIRStrategy(BaseOutPutStrategy):
             node = self._resolve_reference_node(r)
             if node is not None and not self._is_answerable_item(node):
                 return self._fhirpath_inlined_relevance(node)
+            if node is not None:
+                return self._fhirpath_node_answer(node, get_export_name(r.value))
             return self._fhirpath_answer(get_export_name(r.value))
         elif isinstance(r, TriccStatic):
             if isinstance(r.value, bool):
@@ -2791,7 +3041,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             # (fix/20260828-answer-reference-on-non-answerable-node.md).
             if not self._is_answerable_item(r):
                 return self._fhirpath_inlined_relevance(r)
-            return self._fhirpath_answer(get_export_name(r))
+            return self._fhirpath_node_answer(r, get_export_name(r))
         else:
             raise NotImplementedError(f"This type of node {r.__class__} is not supported within an operation")
 
@@ -2967,6 +3217,58 @@ class FHIRStrategy(BaseOutPutStrategy):
     def _fhirpath_answer(self, link_id: str) -> str:
         """QuestionnaireResponse.answer collection for ``link_id``."""
         return f"{self._fhirpath_item(link_id)}.answer"
+
+    def _fhirpath_node_answer(self, node, link_id: str) -> str:
+        """Answer collection of ``node`` read from the current Questionnaire.
+
+        A response only holds its own Questionnaire's items, so a node asked or computed
+        in another Questionnaire is imported first (``_import_item``).
+        """
+        self._import_item(node, link_id)
+        return self._fhirpath_answer(link_id)
+
+    def _import_item(self, node, link_id: str) -> Optional[dict]:
+        """Hidden copy, in the current Questionnaire, of an item only another one holds.
+
+        The copy keeps the ``linkId`` and type and is pre-filled at ``$populate`` by the
+        ``Import_<linkId>`` define, which reads the value the other Questionnaire recorded.
+        Expressions then read it like a local item; without it they read an item the
+        response does not have, which is always empty. Not extracted again here.
+        See fix/20261118-fhir-cross-questionnaire-reference.md.
+
+        Returns:
+            The import item, or None when nothing is imported (no current
+            Questionnaire, the item is already here, or no Questionnaire holds it).
+        """
+        segment = getattr(self, "_current_segment", None)
+        q = (self.questionnaires or {}).get(segment) if segment else None
+        if q is None or not link_id:
+            return None
+        self._ensure_item_path_index()
+        if link_id in (self._item_path_index or {}).get(segment, {}):
+            return None
+        source = self._find_item_anywhere(link_id)
+        if source is None or source.get("type") in ("group", "display"):
+            return None
+        item = {"linkId": link_id, "text": source.get("text") or link_id, "type": source["type"]}
+        if source.get("repeats"):
+            item["repeats"] = True
+        set_item_extension(item, {"url": SDC_EXT_HIDDEN, "valueBoolean": True})
+        q.setdefault("item", []).append(item)
+        self._item_path_index = None
+
+        from tricc_oo.converters.fhir.concept_mapper import resolve_concept_type
+
+        concept_type = resolve_concept_type(node, getattr(self.project, "code_systems", None))
+        resource, _, _ = get_fhir_resource(concept_type, getattr(node, "tricc_type", None))
+        if resource == "Condition":
+            code = (getattr(node, "name", None) or link_id).replace("'", "\\'")
+            cql_expr, source_type = f"Helper.GetConditionValue('{code}')", "boolean"
+        else:
+            cql_expr, source_type = get_observation_cql_accessor_for_node(node), None
+            self._populate_reads.setdefault(getattr(node, "name", None) or link_id, set()).add(link_id)
+        self._attach_cql_initial_expression(segment, item, f"Import_{link_id}", cql_expr, source_type=source_type)
+        return item
 
     @staticmethod
     def _sanitize_hidden_item_text(node, label) -> str:
@@ -3165,9 +3467,18 @@ class FHIRStrategy(BaseOutPutStrategy):
             return None
         for q in (self.questionnaires or {}).values():
             item = self._find_item_by_link_id(q.get("item", []), link_id)
-            if item is not None:
+            if item is not None and not self._is_import_item(item):
                 return item
         return None
+
+    @staticmethod
+    def _is_import_item(item: Optional[dict]) -> bool:
+        """True for the hidden copy ``_import_item`` adds of another Questionnaire's item."""
+        return any(
+            ext.get("url") == SDC_EXT_INITIAL_EXPR
+            and ((ext.get("valueExpression") or {}).get("expression") or "").startswith("Import_")
+            for ext in (item or {}).get("extension") or []
+        )
 
     # Operators that only forward another item's value. The operand they read keeps
     # its type (a select stays a select through GetRepeatedValue / inheritance), so
@@ -3838,20 +4149,48 @@ class FHIRStrategy(BaseOutPutStrategy):
     # value). These follow CQL instead: `is true` / `is false` are false for null,
     # `is not true` / `is not false` are true for null.
     def tricc_operation_fhirpath_istrue(self, ref_expressions, original_references=None):
+        presence = self._fhirpath_choice_presence(ref_expressions, original_references, True)
+        if presence:
+            return presence
         r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where($this = true).exists())"
         return self._wrap_operand_if_needed(r_expr, original_references)
 
     def tricc_operation_fhirpath_isnottrue(self, ref_expressions, original_references=None):
+        presence = self._fhirpath_choice_presence(ref_expressions, original_references, False)
+        if presence:
+            return presence
         r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where($this = true).empty())"
         return self._wrap_operand_if_needed(r_expr, original_references)
 
     def tricc_operation_fhirpath_isfalse(self, ref_expressions, original_references=None):
+        presence = self._fhirpath_choice_presence(ref_expressions, original_references, False)
+        if presence:
+            return presence
         r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where($this = false).exists())"
         return self._wrap_operand_if_needed(r_expr, original_references)
 
     def tricc_operation_fhirpath_isnotfalse(self, ref_expressions, original_references=None):
+        presence = self._fhirpath_choice_presence(ref_expressions, original_references, True)
+        if presence:
+            return presence
         r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where($this = false).empty())"
         return self._wrap_operand_if_needed(r_expr, original_references)
+
+    def _fhirpath_choice_presence(self, ref_expressions, original_references, present: bool) -> Optional[str]:
+        """``is true`` / ``is false`` on a coded question: an option is chosen, or none is.
+
+        A coded answer is never the Boolean ``true``, so ``code = true`` is always false.
+        Like XLSForm (any option selected), a choice — e.g. a ``not_available`` box — is
+        "true" once answered. Yes/no selects exported as boolean items keep the Boolean test.
+        See fix/20261118-not-available-without-options.md.
+        """
+        ref = (original_references or [None])[0]
+        if ref is None or not ref_expressions:
+            return None
+        if self._is_boolean_item_reference(ref) or not self._is_choice_reference(ref):
+            return None
+        answers = self._choice_answer_collection(ref_expressions[0])
+        return f"({self._fhirpath_atom(answers)}.{'exists' if present else 'empty'}())"
 
     def tricc_operation_fhirpath_isnull(self, ref_expressions, original_references=None):
         # FHIRPath has no "is null"; test the answer collection directly —

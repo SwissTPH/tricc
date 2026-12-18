@@ -19,6 +19,10 @@ nav:
   - CLI and Inputs: cli-and-inputs.md
   - Visual Authoring Concepts: visual-authoring-concepts.md
   - TRICC Elements: tricc-elements.md
+  - Node Types:
+      - Export contract: nodes/README.md
+      - end: nodes/end.md
+      - not_available: nodes/not_available.md
   - Processing Pipeline: pipeline.md
   - Troubleshooting: troubleshooting.md
   - OpenSRP / FHIR-Core Export: open-srp-export.md

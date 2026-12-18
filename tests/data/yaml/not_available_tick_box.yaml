@@ -1,0 +1,66 @@
+# not_available boxes drawn without option rows are one tick box each; a later
+# question uses "is true" on one. See fix/20261118-not-available-without-options.md.
+
+id: not_available_tick_box
+title: Not available tick box
+process: main
+
+nodes:
+  - id: start
+    type: start
+    form_id: not_available_tick_box
+    label: "Start"
+
+  - id: weight
+    type: integer
+    name: weight
+    label: "Weight (kg)"
+
+  - id: weight_na
+    type: not_available
+    name: weight_na
+    label: "Weight cannot be measured"
+
+  - id: muac
+    type: integer
+    name: muac
+    label: "MUAC (mm)"
+
+  - id: muac_na
+    type: not_available
+    name: muac_na
+    label: "[MUAC] not measurable"
+
+  - id: no_weight
+    type: rhombus
+    label: "Weight missing?"
+    reference: '"weight_na" is true'
+
+  - id: estimate
+    type: integer
+    name: estimate
+    label: "Estimated weight (kg)"
+
+  - id: end
+    type: end
+    label: "End"
+
+edges:
+  - source: start
+    target: weight
+  - source: weight
+    target: weight_na
+  - source: weight_na
+    target: muac
+  - source: muac
+    target: muac_na
+  - source: muac_na
+    target: no_weight
+  - source: no_weight
+    target: estimate
+    value: "yes"
+  - source: estimate
+    target: end
+  - source: no_weight
+    target: end
+    value: "no"

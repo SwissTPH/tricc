@@ -390,6 +390,10 @@ def get_xfrom_trad(strategy, node, column, mapping, clean_html=False):
                 key: remove_html_full(entry) if isinstance(entry, str) else entry
                 for key, entry in value.items()
             }
+    if new_column == "label" and value == NO_LABEL:
+        # A question without a title of its own (e.g. a not_available tick box):
+        # the strategy's empty label, which CHT hides.
+        value = strategy.get_empty_label()
     if new_column in TRAD_MAP:
         value = langs.get_trads(value, trad=trad)
     elif column == "appearance":

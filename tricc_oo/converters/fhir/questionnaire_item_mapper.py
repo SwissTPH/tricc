@@ -86,7 +86,8 @@ NODE_TYPE_TO_FHIR: Dict[str, Tuple[str, bool, bool]] = {
     TriccNodeType.start:            (FHIR_TYPE_GROUP,    False, True),
     TriccNodeType.activity_start:   (FHIR_TYPE_GROUP,    False, True),
     TriccNodeType.activity_end:     (None,    False, True),
-    TriccNodeType.end:              (None,    False, True),
+    # An end is a hidden flag "this path ended" that gates later groups (process skip).
+    TriccNodeType.end:              (FHIR_TYPE_BOOLEAN, False, True),
     TriccNodeType.rhombus:          (FHIR_TYPE_BOOLEAN,  False, True),
     TriccNodeType.factor:           (FHIR_TYPE_DECIMAL,  False, True),
     TriccNodeType.populate:         (FHIR_TYPE_STRING,   False, True),
@@ -256,6 +257,7 @@ CALCULATE_NODE_TYPES = {
     TriccNodeType.diagnosis,
     TriccNodeType.proposed_diagnosis,
     TriccNodeType.populate,
+    TriccNodeType.end,
 }
 
 

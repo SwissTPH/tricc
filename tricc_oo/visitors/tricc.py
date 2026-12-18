@@ -1669,6 +1669,24 @@ def add_used_calculate(node, prev_node, calculates, used_calculates, processed_n
             )
 
 
+# ``[Weight] cannot be measured``: the bracketed lead is the question's title.
+_NOT_AVAILABLE_TITLE = re.compile(r"^\s*\[([^\]]+)\]\s*(.*)$", re.DOTALL)
+
+
+def split_not_available_label(label):
+    """Question title and option label of a ``not_available`` box drawn without option rows.
+
+    ``[Weight] cannot be measured`` → ``("Weight", "cannot be measured")``. Without a
+    bracketed lead the question has no title of its own (``NO_LABEL``; CHT hides it) and
+    the whole text labels the option. See fix/20261118-not-available-without-options.md.
+    """
+    if isinstance(label, str):
+        m = _NOT_AVAILABLE_TITLE.match(label)
+        if m and m.group(2).strip():
+            return m.group(1).strip(), m.group(2).strip()
+    return NO_LABEL, label
+
+
 def get_select_not_available_options(node, group, label):
     return {
         0: TriccNodeSelectOption(

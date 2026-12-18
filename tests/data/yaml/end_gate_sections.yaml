@@ -1,0 +1,140 @@
+# Registration calls a fever module, then a prevention module. A fever ends the path
+# ("jump to tests": an end node of a later process): the prevention module must then be
+# skipped, the fever module itself must not, and the FHIR sections must follow the
+# XLSForm order (fever before prevention). See fix/20261118-fhir-end-node-process-skip.md
+# and fix/20261118-fhir-group-aware-sections.md.
+
+id: registration_page
+title: "Registration"
+process: registration
+
+nodes:
+  - id: r_start
+    type: start
+    form_id: end_gate
+    label: "Registration"
+    name: start_registration
+
+  - id: age
+    type: integer
+    name: age
+    label: "Age in months"
+    required: true
+
+  - id: goto_fever
+    type: goto
+    name: goto_fever
+    label: "Fever"
+    link: fever_module
+    instance: 1
+
+  - id: goto_prevention
+    type: goto
+    name: goto_prevention
+    label: "Prevention"
+    link: prevention_module
+    instance: 1
+
+  - id: r_end
+    type: end
+    label: "End registration"
+    name: end_registration
+
+edges:
+  - source: r_start
+    target: age
+  - source: age
+    target: goto_fever
+  - source: goto_fever
+    target: goto_prevention
+  - source: goto_prevention
+    target: r_end
+
+---
+id: fever_module
+title: "Fever"
+process: registration
+
+nodes:
+  - id: f_start
+    type: activity_start
+    label: "Fever"
+    name: fever_module
+
+  - id: fever
+    type: select_yesno
+    name: fever
+    label: "Fever?"
+    required: true
+    options:
+      - id: opt_fever_yes
+        name: "yes"
+        label: "Yes"
+      - id: opt_fever_no
+        name: "no"
+        label: "No"
+
+  - id: has_fever
+    type: rhombus
+    label: "Fever?"
+    reference: '"fever" = true'
+
+  - id: end_fever
+    type: end
+    label: "Jump to tests"
+    name: end_fever
+    process: diagnostic-testing
+
+  - id: f_end
+    type: activity_end
+    label: "Fever end"
+    name: fever_end
+
+edges:
+  - source: f_start
+    target: fever
+  - source: fever
+    target: has_fever
+    value: follow
+  - source: has_fever
+    target: end_fever
+    value: "yes"
+  - source: has_fever
+    target: f_end
+    value: "no"
+
+---
+id: prevention_module
+title: "Prevention"
+process: registration
+
+nodes:
+  - id: p_start
+    type: activity_start
+    label: "Prevention"
+    name: prevention_module
+
+  - id: vitamin_a
+    type: select_yesno
+    name: vitamin_a
+    label: "Vitamin A given in the last 6 months?"
+    required: true
+    options:
+      - id: opt_vita_yes
+        name: "yes"
+        label: "Yes"
+      - id: opt_vita_no
+        name: "no"
+        label: "No"
+
+  - id: p_end
+    type: activity_end
+    label: "Prevention end"
+    name: prevention_end
+
+edges:
+  - source: p_start
+    target: vitamin_a
+  - source: vitamin_a
+    target: p_end
+    value: follow

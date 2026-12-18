@@ -3,7 +3,7 @@
 | Field | Value |
 |-------|-------|
 | **Status** | Implemented |
-| **Related** | `docs/tricc-elements.md` (`not_available`) |
+| **Related** | `docs/tricc-elements.md` (`not_available`), `docs/nodes/not_available.md`; the "no invented option" rule for boxes without rows is replaced by `fix/20261118-not-available-without-options.md` |
 | **Strategy** | Authoring + ODK/CHT export (`XLSFormStrategy` / `XLSFormCHTStrategy`). Other strategies unchanged. |
 | **Approval** | Approved 2026-09-02 |
 

@@ -1,0 +1,86 @@
+# A value asked in one Questionnaire (registration) gates a question of another
+# (history-and-physical). The later response does not hold the registration items,
+# so the export imports a hidden copy pre-filled by CQL. See
+# fix/20261118-fhir-cross-questionnaire-reference.md.
+
+id: registration_page
+title: "Registration"
+process: registration
+
+nodes:
+  - id: r_start
+    type: start
+    form_id: cross_reference
+    label: "Registration"
+    name: start_registration
+
+  - id: age_months
+    type: integer
+    name: age_months
+    label: "Age in months"
+    required: true
+
+  - id: r_end
+    type: end
+    label: "End registration"
+    name: end_registration
+
+edges:
+  - source: r_start
+    target: age_months
+  - source: age_months
+    target: r_end
+
+---
+id: assess_page
+title: "Assessment"
+process: history-and-physical
+
+nodes:
+  - id: a_start
+    type: start
+    label: "Assessment"
+    name: start_assess
+
+  - id: cough
+    type: select_yesno
+    name: cough
+    label: "Cough?"
+    required: true
+    options:
+      - id: opt_cough_yes
+        name: "yes"
+        label: "Yes"
+      - id: opt_cough_no
+        name: "no"
+        label: "No"
+
+  - id: young
+    type: rhombus
+    label: "Young infant?"
+    reference: '"age_months" < 2'
+
+  - id: breathing
+    type: integer
+    name: breathing
+    label: "Breaths per minute"
+
+  - id: a_end
+    type: end
+    label: "End assessment"
+    name: end_assess
+
+edges:
+  - source: a_start
+    target: cough
+  - source: cough
+    target: young
+    value: follow
+  - source: young
+    target: breathing
+    value: "yes"
+  - source: breathing
+    target: a_end
+  - source: young
+    target: a_end
+    value: "no"

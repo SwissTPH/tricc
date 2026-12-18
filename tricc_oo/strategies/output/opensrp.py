@@ -334,7 +334,8 @@ class OpenSRPStrategy(FHIRStrategy):
             for item in items or []:
                 if not isinstance(item, dict):
                     continue
-                if item.get("type") not in STRUCTURAL_ITEM_TYPES:
+                # A hidden import of another form's item is not content of this form.
+                if item.get("type") not in STRUCTURAL_ITEM_TYPES and not FHIRStrategy._is_import_item(item):
                     return True
                 if has_answerable(item.get("item")):
                     return True

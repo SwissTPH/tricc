@@ -73,6 +73,8 @@ from tricc_oo.parsers.xml import (
 )
 from tricc_oo.visitors.tricc import (
     get_select_yes_no_options,
+    get_select_not_available_options,
+    split_not_available_label,
     set_prev_next_node,  inject_node_before,
     merge_node, remove_prev_next, get_activity_wait, get_count_terms_details,
 )
@@ -970,14 +972,18 @@ def add_tricc_base_node(
             for o in node.options:
                 nodes[node.options[o].id] = node.options[o]
         elif type == TriccNodeSelectNotAvailable:
-            # Only authored select_option children. Do not invent a synthetic option named "1".
+            # Authored select_option children are the reasons.
             child_options = get_mxcell_parent_list(diagram, node.external_id, TriccNodeType.select_option)
             if child_options:
                 node.options = get_select_options(diagram, node, nodes)
                 for o in node.options:
                     nodes[node.options[o].id] = node.options[o]
             else:
-                node.options = {}
+                # A box without option rows is one tick box: its text labels the
+                # option, a leading [title] the question (fix/20261118-not-available-without-options.md).
+                node.label, option_label = split_not_available_label(node.label)
+                node.options = get_select_not_available_options(node, group, option_label)
+                nodes[node.options[0].id] = node.options[0]
         elif type == TriccNodeSelectYesNo:
             node.list_name = "yes_no"
             node.options = get_select_yes_no_options(node, group)

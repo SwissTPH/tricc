@@ -135,7 +135,11 @@ class TestFhirRequiredEmission(unittest.TestCase):
 
     def _item(self, node):
         self.assertTrue(self.strategy.generate_base(node))
-        return self.strategy.questionnaires["main"]["item"][0]
+        items = self.strategy.questionnaires["main"]["item"]
+        if not items:
+            # a group header is placed with its first item (fix/20261118-fhir-group-aware-sections.md)
+            return self.strategy._section_headers[id(node.activity)]
+        return items[0]
 
     def test_default_and_true_tokens_emit_required_true(self):
         for required in (None, "1", "yes", True, TriccStatic(True)):

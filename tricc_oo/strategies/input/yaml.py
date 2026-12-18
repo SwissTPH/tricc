@@ -54,7 +54,12 @@ from tricc_oo.converters.xml_to_tricc import (
     propagate_activity_repeat,
     shield_required,
 )
-from tricc_oo.visitors.tricc import get_select_yes_no_options, set_prev_next_node
+from tricc_oo.visitors.tricc import (
+    get_select_not_available_options,
+    get_select_yes_no_options,
+    set_prev_next_node,
+    split_not_available_label,
+)
 from tricc_oo.visitors.utils import PROCESSES
 from tricc_oo.strategies.registry import register_input_strategy
 
@@ -896,6 +901,10 @@ class YamlStrategy(BaseInputStrategy):
         if ynode.type == "select_yesno" and not ynode.options:
             # as draw.io: the built-in yes / no options
             node.options = get_select_yes_no_options(node, None)
+        elif ynode.type == "not_available" and not ynode.options:
+            # as draw.io: one tick box, [title] lead as the question label
+            node.label, option_label = split_not_available_label(node.label)
+            node.options = get_select_not_available_options(node, None, option_label)
         elif type_info.get("has_options"):
             node.options = {}
             # Integer keys (0, 1, …) match draw.io and Dict[int, TriccNodeSelectOption].
