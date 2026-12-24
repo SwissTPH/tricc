@@ -491,6 +491,13 @@ def bind_table_call(
     table = resolve_table(table_id, tables)
     if table is None:
         raise DecisionTableError("E_DMN_TABLE_UNKNOWN", unknown_table_message(name, table_id, tables))
+    if table.is_dispatch:
+        from tricc_oo.converters.lang_data import render_message
+
+        raise DecisionTableError(
+            "E_DISPATCH_TABLE_IN_EXPRESSION",
+            render_message("E_DISPATCH_TABLE_IN_EXPRESSION", "export", call=name, table=table_id),
+        )
     if used is not None:
         used.add(table_id)
     out_at = table.output_index(output or None)
