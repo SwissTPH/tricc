@@ -2,7 +2,7 @@
 
 | Field             | Value |
 | ----------------- | ----- |
-| **Status**        | Approved (2026-12-24, RFC #207) |
+| **Status**        | Approved (2026-12-24, RFC #207); phases 1–2 implemented on `feature/dmn-dispatch` |
 | **Branch target** | `feature/dmn-dispatch` → `develop` |
 | **Scope**         | `tricc_oo/models` (`project_config`: interventions, decision tables), `strategies/input/yaml.py`, `strategies/input/drawio.py`, `converters/decision_table.py`, `converters/cql_to_operation.py` (static functions), the static evaluator (lib phase 6), the walkthrough, `strategies/output/base_output_strategy.py`, `capabilities/*` (`runtime_segment_dispatch` feature), `tricc_oo/lang/errors.json` |
 | **Related**       | `../tricc-frontend/feature/20260826-deduced-process-wrapper.md` (taken up in §2.1); `20261111-block-params-and-start-node.md` §7 (static evaluation and pruning, phase 6), §18 (closed blocks); `20261123-decision-tables.md` (tables, hit policies, IFS expansion); `20261123-dmn-named-overrides.md` (binding inputs by name); `20261217-output-options.md` (RFC #197, output options); `../RFC-block-kinds-draft.md` (abstract blocks, `kind`); `../tricc-frontend/feature/20261028-snippets-tab-and-params.md` §7 (Configuration choice, preview) |

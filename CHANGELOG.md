@@ -67,6 +67,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for a static `required` without relevance, otherwise a `SETMANDATORYFIELD` rule requires it
 
 ### Added
+- Intervention segments and dispatch, phases 1 and 2 (#207, `feature/20261224-dmn-dispatch.md`):
+  `tricc.yaml` interventions may list `segments:` (process, activity or dispatch + inputs, args) and
+  tricc_oo builds the segment pages, numbered from `PROCESS_ORDER`, with stable ids; activities get
+  `labels` (an old `process` is read as a label). Decision tables with an `activity` output are
+  dispatch tables (`null` target, no inputs, `on_no_match`, `runtime_abstract` parsed), resolved per
+  output at load; patient data leaves a run-time choice that FHIR / OpenSRP write
+  (`runtime_segment_dispatch`, `@tricc/capabilities-fhir` 1.2.0) and other outputs resolve to the
+  first row (`W_DISPATCH_FIRST`). Static functions `Output()`, `HasCapability()`, `OutputOption()`
+  are folded per output in any expression. `@tricc/lang` 1.4.0 carries the functions, the feature
+  and the messages. A `dispatch` node in a page is refused (`E_DISPATCH_NODE_UNSUPPORTED`) until
+  phases 4 and 5.
 - OpenSRP package: `push-to-fhir.sh` compiles the CQL Libraries to ELM (`compile-cql.sh`,
   cql-to-elm 3.8.0 with the app engine's options) and uploads it next to the CQL, so the app no
   longer compiles them on the phone; a CQL translation error stops the upload (#172)

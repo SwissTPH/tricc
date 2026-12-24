@@ -213,6 +213,55 @@ functions, the `DrugDosage` binding and the texts of `E_DMN_TABLE_UNKNOWN`, `W_D
 and `E_DMN_LMS_COLUMNS` come from the lang package (`functions.json`, `errors.json` `messages`),
 shared with the editor.
 
+## Intervention segments and dispatch
+
+An intervention may list its **segments** in `tricc.yaml`: which activity runs in which CPG
+process, in order. tricc_oo then builds the segment pages itself (a main start with the process, a
+Go to the activity, an activity end), with stable ids `<intervention>__<number>_<process>`; the
+segment pages are written to `{ -o }/.tricc-segments/<strategy>/<intervention>.segments.yaml` and
+read first. Spec: `feature/20261224-dmn-dispatch.md` (RFC #207).
+
+```yaml
+interventions:
+  - id: child
+    title: Child
+    segments:
+      - process: registration
+        dispatch: registration_variant          # a dispatch table, chosen per output
+        inputs: { output: "Output()" }
+      - { activity: danger-signs }              # process from the activity's process label
+      - { process: history-and-physical, activity: weight-measurement }
+```
+
+- An entry has `process`, then `activity` or `dispatch` + `inputs`, and optionally `args`; nothing
+  else (`E_SEGMENT_ENTRY`). No `process`: the activity's one **process label** (a label that is a
+  CPG process name; `E_SEGMENT_PROCESS` otherwise). An activity's old `process` is read as a label.
+- **Numbers:** `PROCESS_ORDER` (triage 10, emergency-care 20, registration 30, …); a second entry of
+  the same process gets + 1, a third + 2; more than nine is `E_SEGMENT_PROCESS_FULL`.
+- **Activities read:** the segments' activities and those they reach (found by id in the
+  interventions' `activity:` lists and the `activities/` folder), plus the intervention's own
+  `activity:` list. In an intervention with `segments:` a `start` root is read as
+  `activity_start`; listing an uncalled `start` page is `E_SEGMENT_MIXED`.
+- Without `segments:` an intervention works as before.
+
+**Dispatch tables.** A decision table with an output of type `activity` chooses the activity: hit
+policy `unique` or `first` (`E_DISPATCH_HIT_POLICY`), a row target `null` calls nothing, a table may
+have no inputs, `on_no_match: error | skip`, `runtime_abstract` (parsed; abstract blocks are not
+supported yet, `E_DISPATCH_KIND`), per-row arguments in `args.<param>` columns. `DMN()` on it is
+`E_DISPATCH_TABLE_IN_EXPRESSION`. Its inputs are bound by name (`E_CALL_ARG_UNKNOWN`); an unbound
+input reads its column concept. Per output, the inputs that fold (export settings, literals) decide
+at export (`I_DISPATCH_RESOLVED`; no row: `E_DISPATCH_NO_MATCH` or skip); the others leave rows
+under a condition: an output with the feature `runtime_segment_dispatch` (FHIR, OpenSRP) gets one
+segment per remaining target, started by its row condition (`W_DISPATCH_PROVIDES` lists the
+concepts some targets do not ask); any other output takes the first row left (`W_DISPATCH_FIRST`).
+A `dispatch` node in a page is not supported yet (`E_DISPATCH_NODE_UNSUPPORTED`).
+
+**Static functions** read export settings, one value per output, in any expression; they are
+folded at load: `Output()` (the output key: `cht`, `cht_hf`, `fhir`, `opensrp`, …),
+`HasCapability(name)` (a feature, retrieval or prefill context of the output's capability statement),
+`OutputOption(path)` (`outputs.<key>.<path>` after the statement's defaults). A non-literal argument,
+or `HasCapability` with no statement loaded, is `E_STATIC_UNRESOLVED`.
+
 ## Calculate functions
 
 A calculation needed in several places is written once as a **function** with named

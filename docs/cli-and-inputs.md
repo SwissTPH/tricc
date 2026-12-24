@@ -205,6 +205,9 @@ interventions:
   `.yml`). All groups load into one project and are linked once, so a goto in a YAML
   activity can target a draw.io page id and the other way round. Activity / page ids
   must be unique across both formats.
+- **Segments:** an intervention may list `segments:` instead of drawing segment pages; tricc_oo
+  builds them per output (`{ -o }/.tricc-segments/`), and `activity:` becomes optional. See
+  `docs/tricc-elements.md` (Intervention segments and dispatch).
 - **Output path is still `-o`**, not a YAML key. With interventions:
 
   `{ -o }/{strategy}/{intervention_id}/`
