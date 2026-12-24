@@ -615,6 +615,9 @@ class TriccIntervention(BaseModel):
     # tricc.yaml ``outputs``: settings per output, e.g. ``{"opensrp": {"app_id": ["bkm"]}}``
     # (feature/20261216-opensrp-app-id.md)
     outputs: Dict[str, Any] = {}
+    # tricc.yaml ``processes``: the number of each custom process (feature/20261224-dmn-dispatch.md §2.1);
+    # the process chain and the FHIR process orders place them among the CPG processes
+    process_numbers: Dict[str, int] = {}
     # Functions the tricc.yaml ``libraries`` declare, by name: FunctionSignature (return
     # type, arguments, CQL documentation tags such as @retrieve); see
     # tricc_oo.converters.cql_library.function_signature

@@ -40,8 +40,20 @@ class BaseInputStrategy:
 
         return default_accepts(paths, kind, cls.file_extensions)
 
+    def chain_processes(self, project) -> list:
+        """The processes of the chain in run order: this strategy's, with the custom processes of tricc.yaml
+        ``processes:`` placed by their number (feature/20261224-dmn-dispatch.md §2.1)."""
+        custom = dict(getattr(project, "process_numbers", None) or {})
+        if not custom:
+            return list(self.processes)
+        from tricc_oo.visitors.utils import ordered_processes
+
+        known = [p for p in self.processes if p != "main"]
+        return [p for p in ordered_processes(custom) if p in known or p in custom]
+
     def execute_linked_process(self, project):
         # create an overall activity only if not specified
+        processes = self.chain_processes(project)
         if "main" not in project.start_pages:
             page_processes = [
                 (
@@ -77,7 +89,7 @@ class BaseInputStrategy:
                     x.label,
                 ),
             )
-            for process in self.processes:
+            for process in processes:
                 if process in [p[0] for p in page_processes]:
                     sorted_pages[process] = [p[1] for p in page_processes if p[0] == process]
                 # only when the form proposes a classification: its manual classifications list
@@ -113,7 +125,7 @@ class BaseInputStrategy:
             # nodes in (fix/20261214-segment-end-gating.md).
             prev_bridge = root
             prev_page = None
-            for process in self.processes:
+            for process in processes:
                 for page in sorted_pages.get(process, []):
                     if prev_page is not None:
                         prev_bridge = get_activity_wait(prev_bridge, [prev_page], [page], activity=app)
@@ -162,6 +174,7 @@ class BaseInputStrategy:
             project.simplify_expressions = project_config.simplify_expressions
             project.parameters = dict(project_config.parameters or {})
             project.outputs = {key: dict(block) for key, block in project_config.outputs.items()}
+            project.process_numbers = project_config.process_numbers()
         project.config = intervention
         return project
 

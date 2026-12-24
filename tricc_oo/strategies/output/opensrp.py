@@ -615,7 +615,7 @@ class OpenSRPStrategy(FHIRStrategy):
         }
 
     def _process_order(self, process: str, assigned: Optional[Dict[str, int]] = None) -> int:
-        """Return the canonical order value for *process* (10, 20, 30… by PROCESSES rank).
+        """Return the canonical order value for *process* (100, 200, 300… by PROCESSES rank).
 
         Process names not in the canonical ``PROCESSES`` list get the next free slot
         after the highest known order, assigned in discovery order. The cache is the

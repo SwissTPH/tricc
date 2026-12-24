@@ -185,6 +185,23 @@ class TriccSegmentEntry(BaseModel):
         return f"activity {self.activity}" if self.activity else f"dispatch {self.dispatch}"
 
 
+class TriccCustomProcess(BaseModel):
+    """A custom process of tricc.yaml ``processes:`` (feature/20261224-dmn-dispatch.md §2.1): ``after`` a CPG
+    process it is numbered after it (+ 10 each), without ``after`` from 0 (0, 10, 20 …)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    after: Optional[str] = None
+
+    @field_validator("id", "after")
+    @classmethod
+    def _strip(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return str(value).strip() or None
+
+
 class TriccInterventionConfig(BaseModel):
     """One named algorithm inside a project (e.g. pediatrics vs young infants)."""
 
@@ -411,6 +428,27 @@ class TriccProjectConfig(BaseModel):
     # Settings per output, keyed by output (e.g. ``opensrp: {app_id: bkm}``); each output
     # strategy reads and checks its own block (feature/20261216-opensrp-app-id.md).
     outputs: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    # Custom processes a segment entry may name, numbered among the CPG ones
+    # (feature/20261224-dmn-dispatch.md §2.1): ``[{id, after?}]``.
+    processes: List[TriccCustomProcess] = Field(default_factory=list)
+
+    @field_validator("processes", mode="before")
+    @classmethod
+    def _none_processes(cls, value: Any) -> Any:
+        return [] if value is None else value
+
+    @model_validator(mode="after")
+    def _number_processes(self) -> "TriccProjectConfig":
+        from tricc_oo.visitors.utils import custom_process_numbers
+
+        custom_process_numbers(self.processes)  # E_SEGMENT_PROCESS
+        return self
+
+    def process_numbers(self) -> Dict[str, int]:
+        """The number of each custom process of ``processes:`` (CPG processes not included)."""
+        from tricc_oo.visitors.utils import custom_process_numbers
+
+        return custom_process_numbers(self.processes)
 
     @field_validator("outputs", mode="before")
     @classmethod

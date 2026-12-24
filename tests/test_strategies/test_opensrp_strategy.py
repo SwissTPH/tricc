@@ -448,6 +448,8 @@ class TestOpenSRPStrategyInit(unittest.TestCase):
         self.assertTrue(any(u.endswith("tricc-process-order") for u in extensions))
         order_ext = next(e for u, e in extensions.items() if u.endswith("tricc-process-order"))
         self.assertEqual(order_ext["valueInteger"], PROCESS_ORDER["registration"])
+        # in hundreds since feature/20261224-dmn-dispatch.md (C2)
+        self.assertEqual(order_ext["valueInteger"], 300)
         process_ext = next(e for u, e in extensions.items() if u.endswith("tricc-process"))
         self.assertEqual(process_ext["valueString"], "registration")
         # openSRP Start care: definitionCanonical → Questionnaire (direct launch)
@@ -694,6 +696,7 @@ class TestOpenSRPStrategyInit(unittest.TestCase):
         self.assertEqual(orders["registration"], PROCESS_ORDER["registration"])
         # unrecognized process name gets the next free slot after the highest known order
         self.assertEqual(orders["custom-process"], max(PROCESS_ORDER.values()) + 10)
+        self.assertEqual(orders["custom-process"], 1510)
 
     def test_prune_empty_questionnaires(self):
         from tricc_oo.strategies.output.opensrp import OpenSRPStrategy

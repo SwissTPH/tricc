@@ -1689,10 +1689,14 @@ class FHIRStrategy(BaseOutPutStrategy):
         )
 
     def _process_rank(self, process) -> int:
-        """Order of a process in the intervention (``PROCESS_ORDER``); a process not in
-        ``PROCESSES`` gets the next free slot after the known ones, the same everywhere in
+        """Order of a process in the intervention (``PROCESS_ORDER``, or its tricc.yaml ``processes:``
+        number); a process neither in ``PROCESSES`` nor declared gets the next free slot after the known ones, the same everywhere in
         this export (``process_order``), in the order the Questionnaires were created (the
         process chain of the PlanDefinition)."""
+        declared = getattr(getattr(self, "project", None), "process_numbers", None) or {}
+        for name, number in declared.items():
+            # tricc.yaml processes: numbered among the CPG processes (feature/20261224-dmn-dispatch.md §2.1)
+            self._custom_process_orders.setdefault(name, number)
         if process not in PROCESS_ORDER and process not in self._custom_process_orders:
             for segment in self.questionnaires or {}:
                 process_order(segment, self._custom_process_orders)
