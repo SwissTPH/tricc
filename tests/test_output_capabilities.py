@@ -229,6 +229,9 @@ def test_features_match_the_class(statement_id):
     statement = resolved(statement_id)
     cls = _strategy_class(statement.strategy)
     assert ("decision_table_calls" in statement.features) == bool(getattr(cls, "decision_table_calls", False))
+    assert ("runtime_segment_dispatch" in statement.features) == bool(
+        getattr(cls, "runtime_segment_dispatch", False)
+    )  # feature/20261224-dmn-dispatch.md §2.2
     assert "function_bodies" not in statement.features  # #101 adds them
     assert statement.data_types <= set(TriccNodeType.__members__)
 

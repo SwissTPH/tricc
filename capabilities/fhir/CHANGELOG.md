@@ -1,5 +1,9 @@
 # @tricc/capabilities-fhir changelog
 
+## 1.2.0 (2026-12-24)
+
+- `features` lists `runtime_segment_dispatch` (feature/20261224-dmn-dispatch.md, SwissTPH/tricc#207): a dispatch between segments that patient data leaves open is written by FHIRStrategy, one segment per remaining target started by its row condition (`enableWhen` on its group). `@tricc/capabilities-opensrp` inherits it through `extends`. The feature is listed in the statement schema of `@tricc/lang` 1.4.0.
+
 ## 1.1.0 (2026-12-17)
 
 - `options` (feature/20261217-output-options.md, SwissTPH/tricc#197): key `fhir`, the tricc.yaml `outputs.fhir` block FHIRStrategy reads; no option of its own. The common `interventions` option comes from `@tricc/lang` `$defs.output_options`.

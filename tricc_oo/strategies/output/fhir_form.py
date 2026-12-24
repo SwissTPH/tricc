@@ -406,6 +406,9 @@ class FHIRStrategy(BaseOutPutStrategy):
     # large table from a Parameters contained in the Questionnaire
     # (fix/20261209-fhir-decision-table-contained-lookup.md)
     decision_table_calls = True
+    # a dispatch between segments whose rows are left by patient data is written here: one segment per
+    # remaining target, started by its row condition (feature/20261224-dmn-dispatch.md §2.2)
+    runtime_segment_dispatch = True
     project = None
     output_path = None
 
