@@ -1,0 +1,1527 @@
+{
+  "description": "Dispatch resolution vectors (feature/20261224-dmn-dispatch.md §2.2, contract C1, C8). Written by tricc; tricc-frontend copies this file unchanged into its tests and must pass every case. A case: `table` (a tables/<id>.yaml document), `entry_inputs` (the segment entry's inputs: CQL text by input name; a quoted reference is patient data), `output` (the output key, the value of Output()), `statement_features` (its statement's features: HasCapability() reads them; runtime_segment_dispatch makes a choice between 2+ targets a switch). `expected`: static (one target or null, known at export), onoff (one target, or nothing, chosen by patient data: its row condition starts the segment, every output), switch (2+ targets, the output has runtime_segment_dispatch), first (the same without it: the first row left, W_DISPATCH_FIRST), error (code). `numbering`: tricc.yaml processes (custom processes), the entries (process each) and the number of each entry, or the error.",
+  "cases": [
+    {
+      "name": "registration by output: cht",
+      "table": {
+        "id": "registration_variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "'cht', 'cht_hf'",
+            "registration"
+          ],
+          [
+            "-",
+            "registration-fhir"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "output": "Output()"
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": "registration"
+      }
+    },
+    {
+      "name": "registration by output: fhir",
+      "table": {
+        "id": "registration_variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "'cht', 'cht_hf'",
+            "registration"
+          ],
+          [
+            "-",
+            "registration-fhir"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "output": "Output()"
+      },
+      "output": "fhir",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": "registration-fhir"
+      }
+    },
+    {
+      "name": "first stops at the first unconditional row",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "'cht'",
+            "a"
+          ],
+          [
+            "-",
+            "b"
+          ],
+          [
+            "-",
+            "c"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "output": "Output()"
+      },
+      "output": "fhir",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": "b"
+      }
+    },
+    {
+      "name": "a first row with a null target: nothing is built",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "-",
+            null
+          ],
+          [
+            "-",
+            "a"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "output": "Output()"
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": null
+      }
+    },
+    {
+      "name": "one conditional row and skip: on / off (cht)",
+      "table": {
+        "id": "when_danger",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "symptoms-child"
+          ]
+        ],
+        "on_no_match": "skip"
+      },
+      "entry_inputs": {
+        "danger": "\"danger_sign\""
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "onoff",
+        "target": "symptoms-child"
+      }
+    },
+    {
+      "name": "one conditional row and skip: on / off (fhir)",
+      "table": {
+        "id": "when_danger",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "symptoms-child"
+          ]
+        ],
+        "on_no_match": "skip"
+      },
+      "entry_inputs": {
+        "danger": "\"danger_sign\""
+      },
+      "output": "fhir",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "onoff",
+        "target": "symptoms-child"
+      }
+    },
+    {
+      "name": "a conditional null row, then a target: on / off",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            null
+          ],
+          [
+            "-",
+            "a"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "danger": "\"danger_sign\""
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "onoff",
+        "target": "a"
+      }
+    },
+    {
+      "name": "unique, a target and a null row: on / off",
+      "table": {
+        "id": "variant",
+        "hit_policy": "unique",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "a"
+          ],
+          [
+            false,
+            "null"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "danger": "\"danger_sign\""
+      },
+      "output": "xlsform",
+      "statement_features": [],
+      "expected": {
+        "kind": "onoff",
+        "target": "a"
+      }
+    },
+    {
+      "name": "the same target in two conditional rows: on / off",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "a"
+          ],
+          [
+            false,
+            "a"
+          ]
+        ],
+        "on_no_match": "skip"
+      },
+      "entry_inputs": {
+        "danger": "\"danger_sign\""
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "onoff",
+        "target": "a"
+      }
+    },
+    {
+      "name": "two conditional targets on fhir: switch",
+      "table": {
+        "id": "variant",
+        "hit_policy": "unique",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "a"
+          ],
+          [
+            false,
+            "b"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "danger": "\"danger_sign\""
+      },
+      "output": "fhir",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "switch",
+        "targets": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "name": "two conditional targets on cht: first row",
+      "table": {
+        "id": "variant",
+        "hit_policy": "unique",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "a"
+          ],
+          [
+            false,
+            "b"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "danger": "\"danger_sign\""
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "first",
+        "target": "a",
+        "warning": "W_DISPATCH_FIRST"
+      }
+    },
+    {
+      "name": "three targets on opensrp: switch",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "a"
+          ],
+          [
+            false,
+            "b"
+          ],
+          [
+            "-",
+            "c"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "danger": "\"danger_sign\""
+      },
+      "output": "opensrp",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "switch",
+        "targets": [
+          "a",
+          "b",
+          "c"
+        ]
+      }
+    },
+    {
+      "name": "a first conditional null row, then two targets, without the feature: the first row (null)",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            null
+          ],
+          [
+            false,
+            "a"
+          ],
+          [
+            "-",
+            "b"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "danger": "\"danger_sign\""
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "first",
+        "target": null,
+        "warning": "W_DISPATCH_FIRST"
+      }
+    },
+    {
+      "name": "static and patient inputs: rows left by output (cht)",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          },
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "'cht'",
+            true,
+            "a"
+          ],
+          [
+            "'cht'",
+            "-",
+            "b"
+          ],
+          [
+            "-",
+            "-",
+            "c"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "output": "Output()",
+        "danger": "\"danger_sign\""
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "first",
+        "target": "a",
+        "warning": "W_DISPATCH_FIRST"
+      }
+    },
+    {
+      "name": "static and patient inputs: rows left by output (fhir)",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          },
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "'cht'",
+            true,
+            "a"
+          ],
+          [
+            "'cht'",
+            "-",
+            "b"
+          ],
+          [
+            "-",
+            "-",
+            "c"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "output": "Output()",
+        "danger": "\"danger_sign\""
+      },
+      "output": "fhir",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": "c"
+      }
+    },
+    {
+      "name": "no inputs: the first row",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "a"
+          ],
+          [
+            "b"
+          ]
+        ]
+      },
+      "entry_inputs": {},
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": "a"
+      }
+    },
+    {
+      "name": "no inputs, one null row",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            null
+          ]
+        ]
+      },
+      "entry_inputs": {},
+      "output": "fhir",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": null
+      }
+    },
+    {
+      "name": "HasCapability by statement features (fhir)",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "registry",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "a"
+          ],
+          [
+            false,
+            "b"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "registry": "HasCapability('patient')"
+      },
+      "output": "fhir",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": "a"
+      }
+    },
+    {
+      "name": "HasCapability by statement features (xlsform)",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "registry",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "a"
+          ],
+          [
+            false,
+            "b"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "registry": "HasCapability('patient')"
+      },
+      "output": "xlsform",
+      "statement_features": [],
+      "expected": {
+        "kind": "static",
+        "target": "b"
+      }
+    },
+    {
+      "name": "an unbound input reads its concept",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean",
+            "concept": "danger_sign"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "a"
+          ]
+        ],
+        "on_no_match": "skip"
+      },
+      "entry_inputs": {},
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "onoff",
+        "target": "a"
+      }
+    },
+    {
+      "name": "an unbound input without concept: error",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "a"
+          ]
+        ]
+      },
+      "entry_inputs": {},
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "error",
+        "code": "E_DISPATCH_INPUT_UNBOUND"
+      }
+    },
+    {
+      "name": "an explicit null binding is a bound null",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "a"
+          ],
+          [
+            "-",
+            "b"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "danger": null
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": "b"
+      }
+    },
+    {
+      "name": "a binding name that is no input: error",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "a"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "nope": "true"
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "error",
+        "code": "E_CALL_ARG_UNKNOWN"
+      }
+    },
+    {
+      "name": "binding names are case-sensitive: error",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "a"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "Danger": "true"
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "error",
+        "code": "E_CALL_ARG_UNKNOWN"
+      }
+    },
+    {
+      "name": "no row for the output, on_no_match error: error",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "'cht'",
+            "a"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "output": "Output()"
+      },
+      "output": "fhir",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "error",
+        "code": "E_DISPATCH_NO_MATCH"
+      }
+    },
+    {
+      "name": "no row for the output, on_no_match skip: nothing",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "'cht'",
+            "a"
+          ]
+        ],
+        "on_no_match": "skip"
+      },
+      "entry_inputs": {
+        "output": "Output()"
+      },
+      "output": "fhir",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": null
+      }
+    },
+    {
+      "name": "an empty target cell is null",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "-",
+            ""
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "output": "Output()"
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": null
+      }
+    },
+    {
+      "name": "a - target cell is null",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "-",
+            "-"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "output": "Output()"
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": null
+      }
+    },
+    {
+      "name": "a null target cell is null",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "-",
+            null
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "output": "Output()"
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": null
+      }
+    },
+    {
+      "name": "a one-row conditional table, on_no_match error: on / off",
+      "table": {
+        "id": "variant",
+        "hit_policy": "first",
+        "inputs": [
+          {
+            "name": "danger",
+            "type": "boolean"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            true,
+            "a"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "danger": "\"danger_sign\""
+      },
+      "output": "fhir",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "onoff",
+        "target": "a"
+      }
+    },
+    {
+      "name": "hit_policy collect: error",
+      "table": {
+        "id": "variant",
+        "hit_policy": "collect",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "-",
+            "a"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "output": "Output()"
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "error",
+        "code": "E_DISPATCH_HIT_POLICY"
+      }
+    },
+    {
+      "name": "hit_policy rule_order: error",
+      "table": {
+        "id": "variant",
+        "hit_policy": "rule_order",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "activity",
+            "name": "target"
+          }
+        ],
+        "rules": [
+          [
+            "-",
+            "a"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "output": "Output()"
+      },
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "error",
+        "code": "E_DISPATCH_HIT_POLICY"
+      }
+    }
+  ],
+  "numbering": [
+    {
+      "name": "CPG processes in hundreds, repeats + 1",
+      "processes": [],
+      "entries": [
+        {
+          "process": "registration",
+          "activity": "a0"
+        },
+        {
+          "process": "registration",
+          "activity": "a1"
+        },
+        {
+          "process": "history-and-physical",
+          "activity": "a2"
+        },
+        {
+          "process": "triage",
+          "activity": "a3"
+        }
+      ],
+      "expected_numbers": [
+        300,
+        301,
+        400,
+        100
+      ]
+    },
+    {
+      "name": "a custom process after a CPG process",
+      "processes": [
+        {
+          "id": "follow-up-visit",
+          "after": "registration"
+        }
+      ],
+      "entries": [
+        {
+          "process": "registration",
+          "activity": "a0"
+        },
+        {
+          "process": "follow-up-visit",
+          "activity": "a1"
+        },
+        {
+          "process": "follow-up-visit",
+          "activity": "a2"
+        },
+        {
+          "process": "history-and-physical",
+          "activity": "a3"
+        }
+      ],
+      "expected_numbers": [
+        300,
+        310,
+        311,
+        400
+      ]
+    },
+    {
+      "name": "two customs after the same process, one without after",
+      "processes": [
+        {
+          "id": "pre-check"
+        },
+        {
+          "id": "a",
+          "after": "registration"
+        },
+        {
+          "id": "b",
+          "after": "registration"
+        },
+        {
+          "id": "pre-check-2"
+        }
+      ],
+      "entries": [
+        {
+          "process": "pre-check",
+          "activity": "a0"
+        },
+        {
+          "process": "pre-check-2",
+          "activity": "a1"
+        },
+        {
+          "process": "a",
+          "activity": "a2"
+        },
+        {
+          "process": "b",
+          "activity": "a3"
+        },
+        {
+          "process": "registration",
+          "activity": "a4"
+        }
+      ],
+      "expected_numbers": [
+        0,
+        10,
+        310,
+        320,
+        300
+      ]
+    },
+    {
+      "name": "main is reserved",
+      "processes": [],
+      "entries": [
+        {
+          "process": "main",
+          "activity": "a0"
+        }
+      ],
+      "expected_error": "E_SEGMENT_PROCESS"
+    },
+    {
+      "name": "an unknown process",
+      "processes": [],
+      "entries": [
+        {
+          "process": "follow-up-visit",
+          "activity": "a0"
+        }
+      ],
+      "expected_error": "E_SEGMENT_PROCESS"
+    },
+    {
+      "name": "after must name a CPG process",
+      "processes": [
+        {
+          "id": "x",
+          "after": "follow-up"
+        }
+      ],
+      "entries": [
+        {
+          "process": "registration",
+          "activity": "a0"
+        }
+      ],
+      "expected_error": "E_SEGMENT_PROCESS"
+    },
+    {
+      "name": "a custom process may not reuse a CPG name",
+      "processes": [
+        {
+          "id": "registration"
+        }
+      ],
+      "entries": [
+        {
+          "process": "registration",
+          "activity": "a0"
+        }
+      ],
+      "expected_error": "E_SEGMENT_PROCESS"
+    },
+    {
+      "name": "more than nine entries of one process",
+      "processes": [],
+      "entries": [
+        {
+          "process": "triage",
+          "activity": "a0"
+        },
+        {
+          "process": "triage",
+          "activity": "a1"
+        },
+        {
+          "process": "triage",
+          "activity": "a2"
+        },
+        {
+          "process": "triage",
+          "activity": "a3"
+        },
+        {
+          "process": "triage",
+          "activity": "a4"
+        },
+        {
+          "process": "triage",
+          "activity": "a5"
+        },
+        {
+          "process": "triage",
+          "activity": "a6"
+        },
+        {
+          "process": "triage",
+          "activity": "a7"
+        },
+        {
+          "process": "triage",
+          "activity": "a8"
+        },
+        {
+          "process": "triage",
+          "activity": "a9"
+        }
+      ],
+      "expected_error": "E_SEGMENT_PROCESS_FULL"
+    },
+    {
+      "name": "nine entries of one process",
+      "processes": [],
+      "entries": [
+        {
+          "process": "triage",
+          "activity": "a0"
+        },
+        {
+          "process": "triage",
+          "activity": "a1"
+        },
+        {
+          "process": "triage",
+          "activity": "a2"
+        },
+        {
+          "process": "triage",
+          "activity": "a3"
+        },
+        {
+          "process": "triage",
+          "activity": "a4"
+        },
+        {
+          "process": "triage",
+          "activity": "a5"
+        },
+        {
+          "process": "triage",
+          "activity": "a6"
+        },
+        {
+          "process": "triage",
+          "activity": "a7"
+        },
+        {
+          "process": "triage",
+          "activity": "a8"
+        }
+      ],
+      "expected_numbers": [
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108
+      ]
+    }
+  ]
+}

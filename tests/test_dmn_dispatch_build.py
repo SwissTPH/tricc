@@ -84,20 +84,21 @@ def test_segment_pages_written_and_stable(built, tmp_path):
     assert open(first).read() == open(again).read()
     pages = list(yaml.safe_load_all(open(first)))
     assert [p["id"] for p in pages] == [
-        "child__30_registration", "child__31_registration", "child__40_history-and-physical",
-        "child__41_history-and-physical",
+        "child__300_registration", "child__301_registration", "child__400_history-and-physical",
+        "child__401_history-and-physical",
     ]
     assert [p["nodes"][1]["link"] for p in pages] == [
         "registration", "danger-signs", "weight-measurement", "symptoms-child",
     ]
 
 
-def test_runtime_dispatch_without_the_feature_uses_the_first_row(built):
-    cht = survey(built, "XLSFormCHTStrategy", "child").set_index("name")
-    assert "danger_sign" not in cht.loc["cough_days", "relevance"]
-    pages = list(yaml.safe_load_all(open(os.path.join(str(built), ".tricc-segments", "XLSFormCHTStrategy",
-                                                      "child.segments.yaml"))))
-    assert "relevance" not in pages[-1]["nodes"][0]
+def test_on_off_dispatch_starts_the_segment_in_every_output(built):
+    # C1: one target or nothing (when_danger: one conditional row, skip) is the segment's start condition,
+    # whether the output has runtime_segment_dispatch or not; no W_DISPATCH_FIRST
+    for strategy in ("XLSFormStrategy", "XLSFormCHTStrategy", "FHIRStrategy", "OpenSRPStrategy"):
+        pages = list(yaml.safe_load_all(open(os.path.join(str(built), ".tricc-segments", strategy,
+                                                          "child.segments.yaml"))))
+        assert pages[-1]["nodes"][0]["relevance"] == '(("danger_sign") = true)', strategy
 
 
 def test_runtime_dispatch_in_fhir_is_started_by_its_row_condition(built):
@@ -219,3 +220,285 @@ def test_entries_build_the_same_form_as_drawn_segment_pages(tmp_path):
 
     # same questions, same order, same relevance: an end in a segment still stops the later ones
     assert rows(tmp_path / "out") == rows(tmp_path / "drawn")
+
+
+# ---------------------------------------------------------------- review fixes (contract C1, C2, C4, C9; items 1, 12)
+
+ADVICE = {
+    "id": "advice", "name": "advice", "title": "Advice", "labels": ["provide-counseling"],
+    "nodes": [{"id": "ad_start", "type": "activity_start", "name": "advice", "label": "Advice"},
+              {"id": "ad_q", "type": "text", "name": "advice_given", "label": "Advice given"},
+              {"id": "ad_end", "type": "activity_end"}],
+    "edges": [{"id": "advice_e1", "source": "ad_start", "target": "ad_q"},
+              {"id": "advice_e2", "source": "ad_q", "target": "ad_end"}],
+}
+WHEN = {"process": "history-and-physical", "dispatch": "when_danger", "inputs": {"danger": '"danger_sign"'}}
+
+
+def _write(project, name, doc):
+    (project / "activities" / name).write_text(yaml.safe_dump(doc, sort_keys=False))
+
+
+def _all_survey(out, strategy, intervention):
+    (form,) = glob.glob(os.path.join(str(out), strategy, intervention, "*.xlsx"))
+    return pd.read_excel(form, sheet_name="survey", dtype=str).fillna("")
+
+
+def _questionnaires(out, strategy="FHIRStrategy"):
+    found = {}
+    for path in glob.glob(os.path.join(str(out), strategy, "**", "Questionnaire-questionnaire-*.json"), recursive=True):
+        found[os.path.basename(path)[len("Questionnaire-questionnaire-"):-len(".json")]] = json.load(open(path))
+    return found
+
+
+def _items(questionnaire):
+    out = {}
+
+    def walk(items):
+        for item in items:
+            out[item["linkId"]] = item
+            walk(item.get("item", []))
+
+    walk(questionnaire.get("item", []))
+    return out
+
+
+@pytest.fixture(scope="module")
+def on_off(tmp_path_factory):
+    """danger-signs, then symptoms only with a danger sign (on / off), then advice in a later process."""
+    tmp = tmp_path_factory.mktemp("on_off")
+    project = _segments_project(tmp, [{"activity": "danger-signs"}, WHEN, {"activity": "advice"}])
+    _write(project, "advice.activity.yaml", ADVICE)
+    out = tmp / "out"
+    for strategy in ("XLSFormCHTStrategy", "FHIRStrategy"):
+        assert build(str(project), out, strategy) == 0, strategy
+    return out
+
+
+def test_on_off_segment_skipped_in_cht_and_the_chain_goes_on(on_off):
+    df = _all_survey(on_off, "XLSFormCHTStrategy", "visit").set_index("name")
+    groups = df[df["type"] == "begin group"]
+    # the segment runs only with a danger sign: its group is gated by a calculate of its row condition
+    gate = groups.loc[[n for n in groups.index if n.startswith("symptoms_child")][0], "relevance"]
+    assert gate.startswith("${gcalc_symptoms_child}")
+    assert "danger_sign" in df.loc["gcalc_symptoms_child", "calculation"]
+    # the later segment does not wait for it: advice is shown whether symptoms ran or not
+    advice = groups.loc[[n for n in groups.index if n.startswith("advice")][0], "relevance"]
+    assert advice in ("1", "true()", "")
+    assert "symptoms" not in advice and "cough_days" not in advice
+    assert not any("symptoms" in r for r in df.loc["advice_given":, "relevance"])
+
+
+def test_on_off_segment_skipped_in_fhir_and_the_chain_goes_on(on_off):
+    questionnaires = _questionnaires(on_off)
+    history = _items(questionnaires["history-and-physical"])
+    gate = json.dumps(history["symptoms_child"])
+    assert "danger_sign" in gate and "calculatedExpression" in gate
+    assert "symptoms_child" in json.dumps(history["symptoms_child_Ss_1"])
+    # the later process's form is not gated by the skipped segment
+    counseling = json.dumps(questionnaires["provide-counseling"])
+    assert "advice_given" in counseling and "symptoms" not in counseling and "danger_sign" not in counseling
+
+
+def _statement_chain(project, folder):
+    """The repository statement ``folder`` and its parents, copied into ``project``; only ``folder`` active."""
+    from tricc_oo.converters.capabilities import sha256_of
+
+    root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "capabilities")
+    by_id = {}
+    for path in glob.glob(os.path.join(root, "*", "statement.json")):
+        by_id[json.load(open(path))["id"]] = path
+    (project / "capabilities").mkdir(exist_ok=True)
+    entries, current = [], os.path.join(root, folder, "statement.json")
+    while current:
+        data = json.load(open(current))
+        name = os.path.basename(os.path.dirname(current)) + ".json"
+        shutil.copy(current, project / "capabilities" / name)
+        entries.append({"package": data["id"], "version": data["version"], "source": "file",
+                        "file": f"capabilities/{name}", "sha256": sha256_of(str(project / "capabilities" / name)),
+                        "active": not entries})
+        current = by_id[data["extends"]["package"]] if data.get("extends") else None
+    return entries
+
+
+def test_outputs_interventions_plans_only_the_interventions_built(tmp_path):
+    # item 1: child's dispatch has no row for cht; the output builds infant only, so child is not planned
+    project = tmp_path / "project"
+    shutil.copytree(PROJECT, project)
+    config = yaml.safe_load((project / "tricc.yaml").read_text())
+    config["capabilities"] = _statement_chain(project, "xlsform-cht")
+    config["outputs"] = {"cht": {"interventions": ["infant"]}}
+    config["interventions"][0]["segments"][0]["inputs"] = {"output": "'none'"}
+    (project / "tricc.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+    (project / "tables" / "registration_variant.yaml").write_text(
+        (project / "tables" / "registration_variant.yaml").read_text().replace(
+            '["-",               registration-fhir]', '["\'fhir\'", registration-fhir]'))
+    out = tmp_path / "out"
+    assert build(str(project), out, "XLSFormCHTStrategy") == 0
+    segments = os.path.join(str(out), ".tricc-segments", "XLSFormCHTStrategy")
+    assert os.listdir(segments) == ["infant.segments.yaml"]
+    assert not glob.glob(os.path.join(str(out), "XLSFormCHTStrategy", "child", "*.xlsx"))
+    # built, the same child stops the build (E_DISPATCH_NO_MATCH)
+    config["outputs"] = {}
+    (project / "tricc.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+    assert build(str(project), tmp_path / "out2", "XLSFormCHTStrategy") == 1
+
+
+def test_first_table_with_several_conditional_rows_on_fhir(tmp_path):
+    project = _segments_project(tmp_path, [
+        {"activity": "danger-signs"}, {"process": "history-and-physical", "activity": "weight-measurement"},
+        {"process": "history-and-physical", "dispatch": "triage_rows",
+         "inputs": {"danger": '"danger_sign"', "heavy": '"weight_kg" > 20'}},
+    ])
+    (project / "tables" / "triage_rows.yaml").write_text(yaml.safe_dump({
+        "id": "triage_rows", "hit_policy": "first", "on_no_match": "skip",
+        "inputs": [{"name": "danger", "type": "boolean"}, {"name": "heavy", "type": "boolean"}],
+        "outputs": [{"name": "target", "type": "activity"}],
+        "rules": [[True, "-", "symptoms-child"], ["-", True, "advice"], ["-", "-", None]],
+    }, sort_keys=False))
+    _write(project, "advice.activity.yaml", dict(ADVICE, labels=["history-and-physical"]))
+    out = tmp_path / "out"
+    assert build(str(project), out, "FHIRStrategy") == 0
+    pages = list(yaml.safe_load_all(open(os.path.join(str(out), ".tricc-segments", "FHIRStrategy",
+                                                      "visit.segments.yaml"))))
+    assert [p["id"] for p in pages][-2:] == ["visit__401_history-and-physical__symptoms-child",
+                                             "visit__401_history-and-physical__advice"]
+    assert pages[-1]["nodes"][0]["relevance"] == (
+        '(("weight_kg" > 20) = true) and not Coalesce((("danger_sign") = true), false)')
+    history = _items(_questionnaires(out)["history-and-physical"])
+    assert "danger_sign" in json.dumps(history["symptoms_child"])
+    advice_gate = json.dumps(history["advice"])
+    assert "weight_kg" in advice_gate and "danger_sign" in advice_gate  # exclusive: not the earlier row
+    # without the feature: the first row, with W_DISPATCH_FIRST
+    assert build(str(project), tmp_path / "cht", "XLSFormCHTStrategy") == 0
+    cht = list(yaml.safe_load_all(open(os.path.join(str(tmp_path / "cht"), ".tricc-segments", "XLSFormCHTStrategy",
+                                                    "visit.segments.yaml"))))
+    assert [p["nodes"][1]["link"] for p in cht][-1] == "symptoms-child" and "relevance" not in cht[-1]["nodes"][0]
+
+
+DRAWIO_ACTIVITY = """<mxfile host="tricc-tests">
+  <diagram name="MUAC" id="muacPage000000000001">
+    <mxGraphModel><root>
+      <mxCell id="0" /><mxCell id="1" parent="0" />
+      <object odk_type="activity_start" label="MUAC" name="muac" id="mu-start-000000001">
+        <mxCell parent="1" vertex="1"><mxGeometry height="40" width="120" as="geometry" /></mxCell>
+      </object>
+      <object odk_type="decimal" label="MUAC (cm)" name="muac_cm" id="mu-q-00000000000001">
+        <mxCell parent="1" vertex="1"><mxGeometry height="40" width="120" as="geometry" /></mxCell>
+      </object>
+      <object odk_type="activity_end" label="End" name="muac_end" id="mu-end-0000000001">
+        <mxCell parent="1" vertex="1"><mxGeometry height="40" width="120" as="geometry" /></mxCell>
+      </object>
+      <mxCell id="mu-e1-000000000001" edge="1" parent="1" source="mu-start-000000001" target="mu-q-00000000000001">
+        <mxGeometry relative="1" as="geometry" /></mxCell>
+      <mxCell id="mu-e2-000000000001" edge="1" parent="1" source="mu-q-00000000000001" target="mu-end-0000000001">
+        <mxGeometry relative="1" as="geometry" /></mxCell>
+    </root></mxGraphModel>
+  </diagram>
+</mxfile>
+"""
+
+
+def test_drawio_activity_built_through_segments(tmp_path):
+    project = _segments_project(tmp_path, [
+        {"process": "registration", "activity": "registration-2"},
+        {"process": "history-and-physical", "activity": "muacPage000000000001"},
+    ])
+    (project / "activities" / "muac.drawio").write_text(DRAWIO_ACTIVITY)
+    out = tmp_path / "out"
+    for strategy in ("XLSFormStrategy", "FHIRStrategy"):
+        assert build(str(project), out, strategy) == 0, strategy
+    names = list(survey(out, "XLSFormStrategy", "visit")["name"])
+    assert names == ["age_days", "muac_cm"]
+    assert "muac_cm" in json.dumps(_questionnaires(out)["history-and-physical"])
+
+
+def test_project_mixing_interventions_with_and_without_segments(tmp_path):
+    project = tmp_path / "project"
+    shutil.copytree(PROJECT, project)
+    config = yaml.safe_load((project / "tricc.yaml").read_text())
+    config["interventions"].append({"id": "legacy", "name": "legacy", "title": "Legacy",
+                                    "activity": ["activities/danger-signs.activity.yaml"]})
+    (project / "tricc.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+    out = tmp_path / "out"
+    assert build(str(project), out, "XLSFormCHTStrategy") == 0
+    assert list(survey(out, "XLSFormCHTStrategy", "legacy")["name"]) == ["danger_sign"]
+    assert list(survey(out, "XLSFormCHTStrategy", "infant")["name"]) == ["age_days", "weight_kg", "cht_scale_note"]
+    assert "contact_name" in set(survey(out, "XLSFormCHTStrategy", "child")["name"])
+    assert sorted(os.listdir(os.path.join(str(out), ".tricc-segments", "XLSFormCHTStrategy"))) == [
+        "child.segments.yaml", "infant.segments.yaml"]
+
+
+def test_listed_start_page_that_an_entry_runs(tmp_path):
+    # C4: listed in activity: and run by an entry, a start page is read as activity_start
+    project = _segments_project(tmp_path, [{"activity": "danger-signs"}, {"activity": "weight-measurement"}],
+                                ["activities/danger-signs.activity.yaml"])
+    out = tmp_path / "out"
+    assert build(str(project), out, "XLSFormStrategy") == 0
+    assert list(survey(out, "XLSFormStrategy", "visit")["name"]) == ["danger_sign", "weight_kg", "cht_scale_note"]
+
+
+@pytest.mark.parametrize("cell", ["", "-", "null", None])
+def test_table_with_an_empty_target_calls_nothing(tmp_path, cell):
+    # C9: an empty cell, null or - is null: CHT builds no registration, FHIR still builds its own
+    project = _segments_project(tmp_path, [
+        {"process": "registration", "dispatch": "registration_variant", "inputs": {"output": "Output()"}},
+        {"activity": "weight-measurement"},
+    ])
+    (project / "tables" / "registration_variant.yaml").write_text(yaml.safe_dump({
+        "id": "registration_variant", "hit_policy": "first",
+        "inputs": [{"name": "output", "type": "string"}], "outputs": [{"name": "target", "type": "activity"}],
+        "rules": [["'cht'", cell], ["-", "registration-fhir"]],
+    }, sort_keys=False))
+    out = tmp_path / "out"
+    assert build(str(project), out, "XLSFormCHTStrategy") == 0
+    assert list(survey(out, "XLSFormCHTStrategy", "visit")["name"]) == ["weight_kg", "cht_scale_note"]
+    assert build(str(project), out, "XLSFormStrategy") == 0
+    assert list(survey(out, "XLSFormStrategy", "visit")["name"])[0] == "patient_identifier"
+
+
+def test_custom_process_after_a_cpg_process(tmp_path):
+    # C2: follow-up-visit after registration runs between registration and history-and-physical
+    project = _segments_project(tmp_path, [
+        {"process": "history-and-physical", "activity": "weight-measurement"},
+        {"process": "follow-up-visit", "activity": "advice"},
+        {"process": "registration", "activity": "registration-2"},
+    ])
+    _write(project, "advice.activity.yaml", dict(ADVICE, labels=[]))
+    config = yaml.safe_load((project / "tricc.yaml").read_text())
+    config["processes"] = [{"id": "follow-up-visit", "after": "registration"}]
+    (project / "tricc.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+    out = tmp_path / "out"
+    for strategy in ("XLSFormStrategy", "OpenSRPStrategy"):
+        assert build(str(project), out, strategy) == 0, strategy
+    assert list(survey(out, "XLSFormStrategy", "visit")["name"]) == [
+        "age_days", "advice_given", "weight_kg", "cht_scale_note"]
+    pages = list(yaml.safe_load_all(open(os.path.join(str(out), ".tricc-segments", "XLSFormStrategy",
+                                                      "visit.segments.yaml"))))
+    assert [p["id"] for p in pages] == ["visit__400_history-and-physical", "visit__310_follow-up-visit",
+                                        "visit__300_registration"]
+    assert "follow-up-visit" in _questionnaires(out, "OpenSRPStrategy")
+    # the PlanDefinition orders the custom process by its tricc.yaml number
+    (pd_path,) = [p for p in glob.glob(os.path.join(str(out), "OpenSRPStrategy", "**", "PlanDefinition-*.json"),
+                                       recursive=True) if "intervention" in json.load(open(p)).get("name", "").lower()]
+    orders = {}
+    for action in json.load(open(pd_path))["action"][0]["action"]:
+        ext = {e["url"].rsplit("/", 1)[-1]: e for e in action.get("extension", [])}
+        if "tricc-process" in ext and "tricc-process-order" in ext:
+            orders[ext["tricc-process"]["valueString"]] = ext["tricc-process-order"]["valueInteger"]
+    assert orders.get("follow-up-visit") == 310 and orders.get("registration") == 300
+
+
+def test_duplicate_activity_id_is_reported(tmp_path, caplog):
+    # item 3: two files with one id across interventions: the first is read, both are named
+    project = _segments_project(tmp_path, [{"activity": "weight-measurement"}])
+    (project / "old").mkdir()
+    shutil.copy(project / "activities" / "weight-measurement.activity.yaml", project / "old" / "copy.yaml")
+    config = yaml.safe_load((project / "tricc.yaml").read_text())
+    config["interventions"].append({"id": "other", "name": "other", "title": "Other",
+                                    "activity": ["old/copy.yaml", "activities/danger-signs.activity.yaml"]})
+    (project / "tricc.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+    caplog.set_level(logging.WARNING, logger="default")
+    assert run_project_build(str(project), str(tmp_path / "out"), cli_output_strategy="XLSFormStrategy") == 0
+    warned = [r.getMessage() for r in caplog.records if "W_ACTIVITY_ID_DUPLICATE" in r.getMessage()]
+    assert warned and "copy.yaml" in warned[0] and "weight-measurement.activity.yaml" in warned[0]

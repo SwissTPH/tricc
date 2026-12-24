@@ -160,11 +160,41 @@ class TestDispatchTable:
         with pytest.raises(TriccSegmentError, match="E_DISPATCH_KIND"):
             plan_segments(intervention([entry]), activities(), {t.id: t}, ctx(), False)
 
-    def test_activity_column_cell_needs_an_id(self):
-        with pytest.raises(DecisionTableError, match="E_DMN_TYPE"):
-            read_table(yaml.safe_dump({
-                "id": "v", "inputs": [], "outputs": [{"name": "target", "type": "activity"}], "rules": [["-"]],
-            }), "v.yaml")
+    @pytest.mark.parametrize("cell", ["", "-", "null", None])
+    def test_empty_dash_or_null_target_calls_nothing(self, cell):
+        # C9: an empty cell, null or - in an activity column is null (nothing called)
+        t = read_table(yaml.safe_dump({
+            "id": "v", "on_no_match": "skip", "inputs": [], "outputs": [{"name": "target", "type": "activity"}],
+            "rules": [[cell]],
+        }), "v.yaml")
+        rows = resolve_dispatch(t, [], ctx(), "here")
+        assert [r.target for r in rows] == [None]
+
+    @pytest.mark.parametrize("cell", ["", "-", "null", None])
+    def test_a_null_target_builds_no_segment(self, cell):
+        t = table([["-", cell]])
+        plan = plan_segments(intervention([{"process": "registration", "dispatch": "variant",
+                                            "inputs": {"output": "Output()"}}]), activities(), {t.id: t}, ctx(), False)
+        assert plan.pages == []
+
+    def test_a_target_names_an_activity_by_id_only(self, tmp_path):
+        # C9: a block's name is no target id
+        block = tmp_path / "block.yaml"
+        block.write_text(yaml.safe_dump({
+            "id": "blk-id", "nodes": [{"id": "b", "type": "block_start", "name": "blk_name"}], "edges": [],
+        }))
+        acts = {**activities(), **scan_activity_files([("YamlStrategy", [str(block)])])}
+        entry = {"process": "registration", "dispatch": "variant", "inputs": {"output": "Output()"}}
+        with pytest.raises(TriccSegmentError, match="E_DISPATCH_TARGET_UNKNOWN"):
+            plan_segments(intervention([entry]), acts, {"variant": table([["-", "blk_name"]])}, ctx(), False)
+        plan = plan_segments(intervention([entry]), acts, {"variant": table([["-", "blk-id"]])}, ctx(), False)
+        assert [p.activity for p in plan.pages] == ["blk-id"]
+
+    def test_hit_policy_collect(self):
+        # C13
+        for policy in ("collect", "rule_order"):
+            with pytest.raises(DecisionTableError, match="E_DISPATCH_HIT_POLICY"):
+                table([["'cht'", "registration"]], hit_policy=policy)
 
     def test_encode_keeps_the_dispatch_fields(self):
         t = table([["'cht'", "registration"]], on_no_match="skip")
@@ -195,15 +225,23 @@ class TestBindings:
     def test_by_name(self):
         assert bind_dispatch_inputs(self.T, {"output": "Output()", "registry": "true"}, "here") == ["true", "Output()"]
 
-    def test_name_case_insensitive(self):
-        assert bind_dispatch_inputs(self.T, {"OUTPUT": "Output()"}, "here")[1] == "Output()"
+    def test_names_are_case_sensitive(self):
+        # C11
+        with pytest.raises(TriccSegmentError, match="E_CALL_ARG_UNKNOWN"):
+            bind_dispatch_inputs(self.T, {"OUTPUT": "Output()"}, "here")
 
     def test_unbound_input_reads_its_concept(self):
         assert bind_dispatch_inputs(self.T, {"output": "Output()"}, "here")[0] == '"has_registry"'
 
-    def test_unbound_input_without_concept_has_no_value(self, caplog):
-        assert bind_dispatch_inputs(self.T, {"registry": "true"}, "here")[1] == "null"
-        assert "W_PARAM_NO_VALUE" in caplog.text
+    def test_unbound_input_without_concept_is_an_error(self):
+        # C7
+        with pytest.raises(TriccSegmentError, match="E_DISPATCH_INPUT_UNBOUND") as raised:
+            bind_dispatch_inputs(self.T, {"registry": "true"}, "here")
+        assert "'output'" in str(raised.value) and "'variant'" in str(raised.value)
+
+    def test_explicit_null_is_a_bound_null(self):
+        # C7: inputs: {output: null}
+        assert bind_dispatch_inputs(self.T, {"output": None}, "here")[1] == "null"
 
     def test_unknown_name(self):
         with pytest.raises(TriccSegmentError, match="E_CALL_ARG_UNKNOWN"):
@@ -241,9 +279,26 @@ class TestStaticFunctions:
         hf_ctx = ctx("XLSFormCHTHFStrategy", "xlsform-cht-hf")
         assert fold_text("HasCapability('runtime_segment_dispatch')", hf_ctx).value is False
 
-    def test_has_capability_without_statement(self):
+    def test_has_capability_without_project_statement_reads_the_builtin_one(self):
+        # C14: never unresolved for a known output
+        assert fold_text("HasCapability('patient')", ctx("FHIRStrategy", None)).value is True
+        assert fold_text("HasCapability('runtime_segment_dispatch')", ctx("OpenSRPStrategy", None)).value is True
+        assert fold_text("HasCapability('runtime_segment_dispatch')", ctx("XLSFormCHTStrategy", None)).value is False
+        assert fold_text("OutputOption('app_id')", ctx("OpenSRPStrategy", None)).value == "cdss"
+
+    def test_has_capability_for_an_unknown_output(self):
         with pytest.raises(TriccStaticError, match="E_STATIC_UNRESOLVED"):
-            fold_text("HasCapability('patient')", ctx("FHIRStrategy", None))
+            fold_text("HasCapability('patient')", ctx("MyPluginStrategy", None))
+
+    def test_builtin_statements_are_the_capabilities_packages(self):
+        import json
+
+        from tricc_oo.converters.capabilities import BUILTIN_STATEMENTS_DIR
+
+        for path in glob.glob(os.path.join(CAPABILITIES, "*", "statement.json")):
+            name = os.path.basename(os.path.dirname(path))
+            with open(path, encoding="utf-8") as a, open(os.path.join(BUILTIN_STATEMENTS_DIR, f"{name}.json")) as b:
+                assert json.load(a) == json.load(b), name
 
     def test_output_option_default_and_value(self):
         assert fold_text("OutputOption('app_id')", ctx("OpenSRPStrategy", "opensrp")).value == "cdss"
@@ -315,8 +370,8 @@ class TestSegmentPlan:
             {"process": "history-and-physical", "activity": "weight-measurement"},
         ])
         assert [(p.id, p.number) for p in plan.pages] == [
-            ("child__30_registration", 30), ("child__31_registration", 31),
-            ("child__40_history-and-physical", 40),
+            ("child__300_registration", 300), ("child__301_registration", 301),
+            ("child__400_history-and-physical", 400),
         ]
 
     def test_ids_stable_across_builds(self):
@@ -328,7 +383,7 @@ class TestSegmentPlan:
         assert plan.pages[0].process == "history-and-physical"
 
     def test_old_process_read_as_a_label(self):
-        assert activities()["danger-signs"].process_labels == ["registration"]
+        assert activities()["danger-signs"].process_labels() == ["registration"]
         assert self.plan([{"activity": "danger-signs"}]).pages[0].process == "registration"
 
     def test_no_process_label(self):
@@ -343,7 +398,7 @@ class TestSegmentPlan:
 
     def test_a_label_that_differs_from_the_entry_process_is_fine(self):
         plan = self.plan([{"process": "triage", "activity": "weight-measurement"}])
-        assert plan.pages[0].id == "child__10_triage"
+        assert plan.pages[0].id == "child__100_triage"
 
     def test_unknown_process(self):
         with pytest.raises(TriccSegmentError, match="E_SEGMENT_PROCESS"):
@@ -377,7 +432,7 @@ class TestSegmentPlan:
     def test_dispatch_one_row_per_output(self):
         assert self.plan([self.REG]).pages[0].activity == "registration"
         fhir = self.plan([self.REG], "FHIRStrategy", "fhir", runtime=True)
-        assert fhir.pages[0].activity == "registration-fhir" and fhir.pages[0].id == "child__30_registration"
+        assert fhir.pages[0].activity == "registration-fhir" and fhir.pages[0].id == "child__300_registration"
         assert fhir.pages[0].relevance is None
         assert "registration" not in fhir.activities  # left out: not read for that output
         assert any(code == "I_DISPATCH_RESOLVED" and "left out: registration" in msg for code, msg in fhir.messages)
@@ -418,10 +473,13 @@ class TestSegmentPlan:
 
     WHEN = {"process": "history-and-physical", "dispatch": "when_danger", "inputs": {"danger": '"danger_sign"'}}
 
-    def test_runtime_rows_without_the_feature(self):
+    def test_on_off_without_the_feature(self):
+        # C1: one target or nothing is an on / off: its row condition starts the segment in every output
         plan = self.plan([self.WHEN])
-        assert [(p.activity, p.relevance) for p in plan.pages] == [("symptoms-child", None)]
-        assert any(code == "W_DISPATCH_FIRST" for code, _ in plan.messages)
+        assert [(p.activity, p.relevance) for p in plan.pages] == [("symptoms-child", '(("danger_sign") = true)')]
+        assert not any(code == "W_DISPATCH_FIRST" for code, _ in plan.messages)
+        page = yaml.safe_load(segment_pages_yaml(plan.pages))
+        assert page["nodes"][0]["relevance"] == '(("danger_sign") = true)'
 
     def test_runtime_rows_with_the_feature(self):
         plan = self.plan([self.WHEN], "FHIRStrategy", "fhir", runtime=True)
@@ -437,7 +495,7 @@ class TestSegmentPlan:
         plan = plan_segments(intervention([entry]), activities(), {"v": t}, ctx("FHIRStrategy", "fhir"), True,
                              output="FHIRStrategy")
         assert [p.id for p in plan.pages] == [
-            "child__40_history-and-physical__symptoms-child", "child__40_history-and-physical__weight-measurement",
+            "child__400_history-and-physical__symptoms-child", "child__400_history-and-physical__weight-measurement",
         ]
         assert plan.pages[0].relevance == '(("danger_sign") = true)'
         assert plan.pages[1].relevance == 'not Coalesce((("danger_sign") = true), false)'
@@ -445,7 +503,149 @@ class TestSegmentPlan:
         assert provides and "weight-measurement: cough_days, temperature" in provides[0]
         # without the feature: the first row only
         first = plan_segments(intervention([entry]), activities(), {"v": t}, ctx(), False)
-        assert [p.activity for p in first.pages] == ["symptoms-child"]
+        assert [(p.activity, p.relevance) for p in first.pages] == [("symptoms-child", None)]
+        assert any(code == "W_DISPATCH_FIRST" for code, _ in first.messages)
+
+    def test_first_table_with_several_conditional_rows(self):
+        t = table(
+            [["true", "-", "symptoms-child"], ["-", "true", "weight-measurement"], ["-", "-", "null"]],
+            inputs=[{"name": "danger", "type": "boolean"}, {"name": "heavy", "type": "boolean"}], id="v",
+        )
+        entry = {"process": "history-and-physical", "dispatch": "v",
+                 "inputs": {"danger": '"danger_sign"', "heavy": '"weight_kg" > 20'}}
+        plan = plan_segments(intervention([entry]), activities(), {"v": t}, ctx("FHIRStrategy", "fhir"), True)
+        assert [(p.activity, p.relevance) for p in plan.pages] == [
+            ("symptoms-child", '(("danger_sign") = true)'),
+            ("weight-measurement", '(("weight_kg" > 20) = true) and not Coalesce((("danger_sign") = true), false)'),
+        ]
+
+    def test_dispatch_target_whose_applicability_is_false_calls_nothing(self, tmp_path):
+        # item 6: as for an activity entry, a target whose applicability folds to false is dropped
+        path = tmp_path / "only-cht.activity.yaml"
+        path.write_text(yaml.safe_dump({
+            "id": "only-cht", "labels": ["registration"], "applicability": "Output() = 'cht'",
+            "nodes": [{"id": "s", "type": "activity_start"}, {"id": "e", "type": "activity_end"}],
+            "edges": [{"source": "s", "target": "e"}],
+        }))
+        acts = {**activities(), **scan_activity_files([("YamlStrategy", [str(path)])])}
+        t = decode_table({
+            "id": "v", "inputs": [], "outputs": [{"name": "target", "type": "activity"}], "rules": [["only-cht"]],
+        }, "v.yaml")
+        entry = {"process": "registration", "dispatch": "v"}
+        cht = plan_segments(intervention([entry]), acts, {"v": t}, ctx(), False)
+        fhir = plan_segments(intervention([entry]), acts, {"v": t}, ctx("FHIRStrategy", "fhir"), True)
+        assert [p.activity for p in cht.pages] == ["only-cht"]
+        assert fhir.pages == [] and "only-cht" not in fhir.activities
+        assert any("only-cht" in msg for code, msg in fhir.messages if code == "I_DISPATCH_RESOLVED")
+
+    def test_args_columns_must_name_a_declared_parameter(self, tmp_path):
+        # C12
+        path = tmp_path / "site.activity.yaml"
+        path.write_text(yaml.safe_dump({
+            "id": "site-reg", "labels": ["registration"], "params": [{"name": "site", "type": "string"}],
+            "nodes": [{"id": "s", "type": "activity_start"}, {"id": "e", "type": "activity_end"}],
+            "edges": [{"source": "s", "target": "e"}],
+        }))
+        acts = {**activities(), **scan_activity_files([("YamlStrategy", [str(path)])])}
+        outputs = [{"name": "target", "type": "activity"}, {"name": "args.site", "type": "string"}]
+        entry = {"process": "registration", "dispatch": "v", "inputs": {"output": "Output()"}}
+        good = table([["'cht'", "site-reg", "north"], ["-", "registration-fhir", "-"]], id="v", outputs=outputs)
+        plan = plan_segments(intervention([entry]), acts, {"v": good}, ctx(), False)
+        assert plan.pages[0].args == {"site": "north"}
+        bad = table([["'cht'", "site-reg", "north"], ["-", "registration-fhir", "south"]], id="v", outputs=outputs)
+        with pytest.raises(TriccSegmentError, match="E_DISPATCH_ARGS.*registration-fhir"):
+            plan_segments(intervention([entry]), acts, {"v": bad}, ctx(), False)
+
+    def test_dispatch_without_process_takes_the_label_its_targets_share(self):
+        # C6
+        t = table([["'cht'", "registration"], ["-", "registration-fhir"]], id="v")
+        entry = {"dispatch": "v", "inputs": {"output": "Output()"}}
+        assert plan_segments(intervention([entry]), activities(), {"v": t}, ctx(), False).pages[0].process == \
+            "registration"
+        mixed = table([["'cht'", "registration"], ["-", "weight-measurement"]], id="v")
+        with pytest.raises(TriccSegmentError, match="E_SEGMENT_PROCESS"):
+            plan_segments(intervention([entry]), activities(), {"v": mixed}, ctx(), False)
+        none = table([["'cht'", "fever-check"], ["-", "null"]], id="v")
+        with pytest.raises(TriccSegmentError, match="E_SEGMENT_PROCESS"):
+            plan_segments(intervention([entry]), activities(), {"v": none}, ctx(), False)
+
+    def test_runtime_abstract_is_e_dispatch_kind(self):
+        # C10
+        t = table([["-", "registration"]], id="v", runtime_abstract="registration-kind")
+        entry = {"process": "registration", "dispatch": "v", "inputs": {"output": "Output()"}}
+        with pytest.raises(TriccSegmentError, match="E_DISPATCH_KIND"):
+            plan_segments(intervention([entry]), activities(), {"v": t}, ctx("FHIRStrategy", "fhir"), True)
+
+    # -------------------------------------------------- custom processes (C2)
+
+    def test_custom_processes_number_entries(self):
+        from tricc_oo.visitors.utils import custom_process_numbers
+
+        custom = custom_process_numbers([{"id": "follow-up-visit", "after": "registration"}, {"id": "pre-check"}])
+        plan = plan_segments(intervention([
+            {"process": "follow-up-visit", "activity": "weight-measurement"},
+            {"process": "pre-check", "activity": "fever-check"},
+            {"process": "registration", "activity": "registration-2"},
+            {"process": "follow-up-visit", "activity": "symptoms-child"},
+        ]), activities(), tables(), ctx(), False, custom=custom)
+        assert [p.id for p in plan.pages] == [
+            "child__310_follow-up-visit", "child__0_pre-check", "child__300_registration",
+            "child__311_follow-up-visit",
+        ]
+
+    def test_a_custom_process_label(self):
+        acts = activities()
+        acts["fever-check"].labels = ["follow-up-visit"]
+        with pytest.raises(TriccSegmentError, match="E_SEGMENT_PROCESS"):
+            plan_segments(intervention([{"activity": "fever-check"}]), acts, tables(), ctx(), False)
+        plan = plan_segments(intervention([{"activity": "fever-check"}]), acts, tables(), ctx(), False,
+                             custom={"follow-up-visit": 310})
+        assert plan.pages[0].id == "child__310_follow-up-visit"
+
+    def test_main_is_never_a_segment_process(self):
+        with pytest.raises(TriccSegmentError, match="E_SEGMENT_PROCESS.*main"):
+            self.plan([{"process": "main", "activity": "weight-measurement"}])
+
+    def test_project_config_processes(self):
+        config = TriccProjectConfig(processes=[{"id": "follow-up-visit", "after": "registration"}, {"id": "pre"}])
+        assert config.process_numbers() == {"follow-up-visit": 310, "pre": 0}
+        for bad in ([{"id": "x", "after": "lunch"}], [{"id": "registration"}], [{"id": "main"}],
+                    [{"id": "x"}, {"id": "x"}], [{"id": f"p{i}", "after": "triage"} for i in range(10)]):
+            with pytest.raises(ValueError, match="E_SEGMENT_PROCESS"):
+                TriccProjectConfig(processes=bad)
+
+    # -------------------------------------------------- drawn pages (C3, C4) and duplicates (item 3)
+
+    def test_a_start_page_process_is_the_page_process(self, tmp_path):
+        # C3: the process: of a page rooted by start is read as its process, whatever its labels
+        path = tmp_path / "drawn.yaml"
+        path.write_text(yaml.safe_dump({
+            "id": "drawn", "labels": ["triage", "registration"],
+            "nodes": [{"id": "s", "type": "start", "process": "registration"}, {"id": "e", "type": "activity_end"}],
+            "edges": [{"source": "s", "target": "e"}],
+        }))
+        acts = {**activities(), **scan_activity_files([("YamlStrategy", [str(path)])])}
+        plan = plan_segments(intervention([{"activity": "drawn"}], activity=["drawn"]), acts, {}, ctx(), False,
+                             explicit=["drawn"])
+        assert plan.pages[0].process == "registration"
+
+    def test_duplicate_activity_ids_are_reported(self, tmp_path):
+        from tricc_oo.converters.segments import merge_activities
+
+        a, b = tmp_path / "a", tmp_path / "b"
+        for folder in (a, b):
+            folder.mkdir()
+            (folder / "x.yaml").write_text(yaml.safe_dump({"id": "x", "nodes": [], "edges": []}))
+        duplicates = []
+        found = scan_activity_files([("YamlStrategy", [str(a / "x.yaml"), str(b / "x.yaml"), str(a / "x.yaml")])],
+                                    duplicates)
+        assert found["x"].path == str(a / "x.yaml")
+        assert [(d.id, d.kept, d.ignored) for d in duplicates] == [("x", str(a / "x.yaml"), str(b / "x.yaml"))]
+        assert str(a / "x.yaml") in duplicates[0].message() and str(b / "x.yaml") in duplicates[0].message()
+        duplicates = []
+        own = scan_activity_files([("YamlStrategy", [str(b / "x.yaml")])], duplicates)
+        merged = merge_activities(own, scan_activity_files([("YamlStrategy", [str(a / "x.yaml")])]), duplicates)
+        assert merged["x"].path == str(b / "x.yaml") and len(duplicates) == 1
 
     def test_reached_only_from_a_left_out_target_is_not_built(self):
         t = table([["'cht'", "weight-measurement"], ["-", "symptoms-child"]], id="v")
@@ -473,7 +673,7 @@ CODES = (
     "E_SEGMENT_ENTRY", "E_SEGMENT_PROCESS", "E_SEGMENT_MIXED", "E_SEGMENT_PROCESS_FULL", "E_DISPATCH_TABLE_UNKNOWN",
     "E_DISPATCH_TARGET_UNKNOWN", "E_DISPATCH_TABLE_IN_EXPRESSION", "E_DISPATCH_HIT_POLICY", "E_DISPATCH_NO_MATCH",
     "E_DISPATCH_KIND", "E_DISPATCH_ARGS", "E_STATIC_UNRESOLVED", "E_DISPATCH_NODE_UNSUPPORTED", "W_DISPATCH_FIRST",
-    "W_DISPATCH_PROVIDES", "I_DISPATCH_RESOLVED",
+    "W_DISPATCH_PROVIDES", "I_DISPATCH_RESOLVED", "E_DISPATCH_INPUT_UNBOUND", "W_ACTIVITY_ID_DUPLICATE",
 )
 
 
@@ -538,3 +738,26 @@ class TestLabels:
         page = self.page(process="registration", **{SEGMENT_MARK: True})
         _read_labels(page, segments=True)
         assert page["nodes"][0]["type"] == "start" and page["process"] == "registration"
+
+    @pytest.mark.parametrize("process", ["registration", "main", "follow-up-visit"])
+    def test_without_segments_a_start_page_keeps_its_process(self, process):
+        # C3: as written, whatever its value and its labels; no label is required
+        from tricc_oo.strategies.input.yaml import _read_labels
+
+        page = self.page(labels=["triage", "registration"])
+        page["nodes"][0]["process"] = process
+        _read_labels(page, segments=False)
+        assert page["nodes"][0]["process"] == process and "labels" in page and "process" not in page
+        bare = self.page()
+        bare["nodes"][0]["process"] = process
+        _read_labels(bare, segments=False)
+        assert bare["nodes"][0]["process"] == process
+
+    def test_a_custom_process_label_on_a_start_page(self):
+        from tricc_oo.strategies.input.yaml import _read_labels
+
+        page = self.page(labels=["follow-up-visit"])
+        _read_labels(page, segments=False)
+        assert "process" not in page
+        _read_labels(page, segments=False, custom={"follow-up-visit": 310})
+        assert page["process"] == "follow-up-visit"
