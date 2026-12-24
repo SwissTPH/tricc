@@ -246,6 +246,17 @@ def decode_table(doc: Any, path: str = "<table>") -> DecisionTable:
     if not table_id:
         raise DecisionTableError("E_DMN_SHAPE", f"{path} has no id. Add \"id: <name>\" — the name DMN uses.")
     policy = doc.get("hit_policy") or "first"
+    outputs_raw = doc.get("outputs") if isinstance(doc.get("outputs"), list) else []
+    if policy not in DISPATCH_HIT_POLICIES and any(
+        isinstance(c, dict) and c.get("type") == DISPATCH_COLUMN_TYPE for c in outputs_raw
+    ):
+        # a dispatch table chooses one target: collect (or any other policy) is refused as such (C13)
+        from tricc_oo.converters.lang_data import render_message
+
+        raise DecisionTableError(
+            "E_DISPATCH_HIT_POLICY",
+            f"{path}: " + render_message("E_DISPATCH_HIT_POLICY", "export", table=table_id, policy=policy),
+        )
     if policy not in HIT_POLICIES:
         raise DecisionTableError(
             "E_DMN_SHAPE", f"{path}: hit_policy {policy!r} is not one of {', '.join(HIT_POLICIES)}."
@@ -552,10 +563,9 @@ def parse_output(text: str, column_type: str) -> CellValue:
         return text
     cell = text.strip()
     if column_type == DISPATCH_COLUMN_TYPE:
-        # an activity, block or segment id; null: nothing is called (feature/20261224-dmn-dispatch.md §1.1)
-        if not cell or cell == "-":
-            raise DecisionTableError("E_DMN_TYPE", "This output names the activity to call; write its id, or null.")
-        return None if cell == "null" else cell
+        # an activity, block or segment id; an empty cell, null or -: nothing is called
+        # (feature/20261224-dmn-dispatch.md §1.1, C9)
+        return None if cell in ("", "null", "-") else cell
     if _is_numeric(column_type):
         if not _NUMBER.match(cell):
             raise DecisionTableError("E_DMN_TYPE", f'This output is {column_type}; "{text}" is not a number.')

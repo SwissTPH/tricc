@@ -53,7 +53,9 @@ from tricc_oo.strategies.registry import (
 from tricc_oo.visitors.expression_checks import check_unknown_functions
 from tricc_oo.converters.segments import (
     RUNTIME_SEGMENT_DISPATCH,
+    DuplicateActivity,
     TriccSegmentError,
+    merge_activities,
     plan_segments,
     scan_activity_files,
 )
@@ -647,8 +649,11 @@ def run_project_build(
         covered = output_interventions(project_config, strategy_name, statements)
         skipped: Set[str] = set()
         static_context = StaticContext.for_output(strategy_name, statements, project_config.outputs)
+        # the segments are planned only for the interventions this output builds, and those they require
+        # (read for their concepts): outputs.<key>.interventions leaves the others out
+        planned = interventions_read(project_config, covered)
         try:
-            if pool is None and any(i is not None and i.has_segments() for i, _ in jobs):
+            if pool is None and any(i is not None and i.has_segments() and i.id in planned for i, _ in jobs):
                 pool = project_activity_pool(
                     in_filepath, project_config, input_strategy, dest_dir=os.path.join(out_path, ".tricc-drive-cache")
                 )
@@ -659,8 +664,9 @@ def run_project_build(
                         intervention, job_groups, pool or [], decision_tables, static_context,
                         runtime_segment_dispatch(strategy_name, static_context),
                         os.path.join(out_path, ".tricc-segments", strategy_name), strategy_name,
+                        custom=project_config.process_numbers(),
                     )
-                    if intervention is not None and intervention.has_segments()
+                    if intervention is not None and intervention.has_segments() and intervention.id in planned
                     else job_groups,
                 )
                 for intervention, job_groups in jobs
@@ -729,6 +735,21 @@ def run_project_build(
     return 0
 
 
+def interventions_read(project_config: TriccProjectConfig, covered: Optional[Set[str]]) -> Set[str]:
+    """The ids of the interventions an output reads: those it builds (``covered``; None: all of them) and,
+    transitively, the interventions they require (read for their concepts)."""
+    by_id = {i.id: i for i in project_config.interventions}
+    todo = list(by_id) if covered is None else [i for i in covered if i in by_id]
+    seen: Set[str] = set()
+    while todo:
+        current = todo.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        todo.extend(r for r in by_id[current].requires or [] if r in by_id)
+    return seen
+
+
 def runtime_segment_dispatch(strategy_name: str, static_context: StaticContext) -> bool:
     """Whether the output chooses between segments at run time: the feature ``runtime_segment_dispatch``
     of its active statement, else of its strategy class (feature/20261224-dmn-dispatch.md §2.2)."""
@@ -795,6 +816,7 @@ def segment_job_groups(
     runtime_dispatch: bool,
     segments_dir: str,
     output: str = "",
+    custom: Optional[Dict[str, int]] = None,
 ) -> List[InputGroup]:
     """The files one output reads for an intervention with ``segments:`` (feature/20261224-dmn-dispatch.md §2.1).
 
@@ -812,13 +834,15 @@ def segment_job_groups(
     for path, text in decision_tables:
         table = read_table(text, path)
         tables[table.id] = table
-    explicit = scan_activity_files(job_groups)
-    activities = dict(explicit)
-    for key, value in scan_activity_files(pool).items():
-        activities.setdefault(key, value)
+    duplicates: List[DuplicateActivity] = []
+    explicit = scan_activity_files(job_groups, duplicates)
+    activities = merge_activities(explicit, scan_activity_files(pool, duplicates), duplicates)
+    for duplicate in duplicates:
+        logger.warning("W_ACTIVITY_ID_DUPLICATE: %s", duplicate.message())
     explicit_ids = [a.id for a in explicit.values() if a.root_type != "block_start"]
     plan = plan_segments(
-        intervention, activities, tables, static_context, runtime_dispatch, explicit=explicit_ids, output=output
+        intervention, activities, tables, static_context, runtime_dispatch, explicit=explicit_ids, output=output,
+        custom=custom,
     )
     groups: List[InputGroup] = [(name, list(files)) for name, files in job_groups]
     present = {os.path.abspath(f) for _, files in groups for f in files}

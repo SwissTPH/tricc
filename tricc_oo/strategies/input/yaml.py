@@ -547,16 +547,18 @@ def _normalize_types(act_dict: Dict[str, Any]) -> None:
             ))
 
 
-def _read_labels(act_dict: Dict[str, Any], segments: bool) -> None:
+def _read_labels(act_dict: Dict[str, Any], segments: bool, custom: Optional[Dict[str, int]] = None) -> None:
     """Labels and process of an activity (feature/20261224-dmn-dispatch.md §2.1).
 
     An old ``process`` is read as a label. In an intervention with ``segments:`` no activity is a
     segment by itself: its process goes to its labels and a ``start`` root is read as
-    ``activity_start`` (the segment pages, built by tricc_oo, keep theirs). Without ``segments:`` a
-    page rooted by ``start`` with no ``process`` takes its one process label.
+    ``activity_start`` (the segment pages, built by tricc_oo, keep theirs; a listed ``start`` page that no
+    entry runs is ``E_SEGMENT_MIXED`` before this). Without ``segments:`` a page rooted by ``start`` keeps
+    its ``process:`` as written, whatever its value and its labels (C3); one with no ``process`` takes its
+    one process label (``custom``: the processes of tricc.yaml ``processes:`` count as process labels).
 
     Raises:
-        ValueError: ``E_SEGMENT_PROCESS``, a ``start`` page with several process labels.
+        ValueError: ``E_SEGMENT_PROCESS``, a ``start`` page with no ``process`` and several process labels.
     """
     from tricc_oo.converters.segments import SEGMENT_MARK, activity_labels, process_labels
 
@@ -572,7 +574,7 @@ def _read_labels(act_dict: Dict[str, Any], segments: bool) -> None:
                 for key in ("process", "form_id", "formId"):
                     node.pop(key, None)
         return
-    labels = process_labels(act_dict.get("labels") or [])
+    labels = process_labels(act_dict.get("labels") or [], custom)
     has_start = any(n.get("type") == "start" for n in nodes)
     declared = act_dict.get("process") or next((n.get("process") for n in nodes if n.get("type") == "start"), None)
     if declared or not labels or not has_start:
@@ -831,7 +833,7 @@ class YamlStrategy(BaseInputStrategy):
                     if not act_dict:
                         continue
                     _normalize_types(act_dict)
-                    _read_labels(act_dict, segments)
+                    _read_labels(act_dict, segments, getattr(project, "process_numbers", None))
                     try:
                         yaml_activity = YamlActivity(**act_dict)
                     except ValidationError as exc:
