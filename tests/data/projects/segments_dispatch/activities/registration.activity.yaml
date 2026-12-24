@@ -7,5 +7,5 @@ nodes:
   - {id: rc_q, type: text, name: contact_name, label: Contact name}
   - {id: rc_end, type: activity_end}
 edges:
-  - {source: rc_start, target: rc_q}
-  - {source: rc_q, target: rc_end}
+  - {id: registration_e1, source: rc_start, target: rc_q}
+  - {id: registration_e2, source: rc_q, target: rc_end}

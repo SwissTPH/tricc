@@ -9,6 +9,6 @@ nodes:
   - {id: wm_note, type: note, name: cht_scale_note, label: Use the CHT scale, relevance: "Output() = 'cht'"}
   - {id: wm_end, type: activity_end}
 edges:
-  - {source: wm_start, target: wm_q}
-  - {source: wm_q, target: wm_note}
-  - {source: wm_note, target: wm_end}
+  - {id: weight_measurement_e1, source: wm_start, target: wm_q}
+  - {id: weight_measurement_e2, source: wm_q, target: wm_note}
+  - {id: weight_measurement_e3, source: wm_note, target: wm_end}

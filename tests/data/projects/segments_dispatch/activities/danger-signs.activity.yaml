@@ -15,5 +15,5 @@ nodes:
       - {id: ds_no, name: "no", label: "No"}
   - {id: ds_end, type: activity_end}
 edges:
-  - {source: ds_start, target: ds_q}
-  - {source: ds_q, target: ds_end, value: follow}
+  - {id: danger_signs_e1, source: ds_start, target: ds_q}
+  - {id: danger_signs_e2, source: ds_q, target: ds_end, value: follow}

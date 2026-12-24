@@ -8,6 +8,6 @@ nodes:
   - {id: sc_goto, type: goto, link: fever-check}
   - {id: sc_end, type: activity_end}
 edges:
-  - {source: sc_start, target: sc_q}
-  - {source: sc_q, target: sc_goto}
-  - {source: sc_goto, target: sc_end}
+  - {id: symptoms_child_e1, source: sc_start, target: sc_q}
+  - {id: symptoms_child_e2, source: sc_q, target: sc_goto}
+  - {id: symptoms_child_e3, source: sc_goto, target: sc_end}

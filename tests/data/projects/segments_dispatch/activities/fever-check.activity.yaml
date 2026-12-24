@@ -7,5 +7,5 @@ nodes:
   - {id: fc_q, type: decimal, name: temperature, label: Temperature}
   - {id: fc_end, type: activity_end}
 edges:
-  - {source: fc_start, target: fc_q}
-  - {source: fc_q, target: fc_end}
+  - {id: fever_check_e1, source: fc_start, target: fc_q}
+  - {id: fever_check_e2, source: fc_q, target: fc_end}

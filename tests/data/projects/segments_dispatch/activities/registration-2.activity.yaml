@@ -7,5 +7,5 @@ nodes:
   - {id: r2_q, type: integer, name: age_days, label: Age in days}
   - {id: r2_end, type: activity_end}
 edges:
-  - {source: r2_start, target: r2_q}
-  - {source: r2_q, target: r2_end}
+  - {id: registration_2_e1, source: r2_start, target: r2_q}
+  - {id: registration_2_e2, source: r2_q, target: r2_end}
