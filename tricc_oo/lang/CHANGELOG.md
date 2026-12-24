@@ -14,12 +14,15 @@ SwissTPH/tricc-frontend#180). Additive.
   one value per output, folded at load wherever they appear.
 - `statement.schema.json`: `$defs.features` adds `runtime_segment_dispatch` (the output writes a choice at
   run time between segments).
-- `errors.json`: `messages` `E_SEGMENT_ENTRY`, `E_SEGMENT_PROCESS`, `E_SEGMENT_MIXED`,
-  `E_SEGMENT_PROCESS_FULL`, `E_DISPATCH_TABLE_UNKNOWN`, `E_DISPATCH_TARGET_UNKNOWN`,
-  `E_DISPATCH_TABLE_IN_EXPRESSION`, `E_DISPATCH_HIT_POLICY`, `E_DISPATCH_NO_MATCH`, `E_DISPATCH_KIND`,
-  `E_DISPATCH_ARGS`, `E_STATIC_UNRESOLVED`, `E_DISPATCH_NODE_UNSUPPORTED`, `W_DISPATCH_FIRST`,
-  `W_DISPATCH_PROVIDES`, `I_DISPATCH_RESOLVED`, with `fix.export` / `fix.editor` and `message_cases` for
-  both surfaces.
+- `errors.json`: `messages` `E_SEGMENT_ENTRY`, `E_SEGMENT_PROCESS` (custom processes of
+  `tricc.yaml` `processes:` included), `E_SEGMENT_MIXED`, `E_SEGMENT_PROCESS_FULL`,
+  `E_DISPATCH_TABLE_UNKNOWN`, `E_DISPATCH_TARGET_UNKNOWN`, `E_DISPATCH_TABLE_IN_EXPRESSION`,
+  `E_DISPATCH_HIT_POLICY`, `E_DISPATCH_NO_MATCH`, `E_DISPATCH_INPUT_UNBOUND` (an unbound dispatch input
+  whose column has no concept), `E_DISPATCH_KIND`, `E_DISPATCH_ARGS` (also an `args.<param>` value for a
+  parameter the target does not declare), `E_STATIC_UNRESOLVED`, `E_DISPATCH_NODE_UNSUPPORTED`,
+  `W_DISPATCH_FIRST`, `W_DISPATCH_PROVIDES`, `I_DISPATCH_RESOLVED`, `W_ACTIVITY_ID_DUPLICATE` (two files
+  define one activity id), with `fix.export` / `fix.editor` and `message_cases` for both surfaces.
+  DrawTRICC's pending messages are copied from these, unchanged.
 - Grammars, `tables.json` and `meaning.json` unchanged; the generated parsers only carry the new version
   in their header.
 
