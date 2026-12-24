@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "The TRICC function catalogue (feature/20261125-expression-languages.md §1.3): replaces FUNCTION_MAP (converters/cql_to_operation.py) and converters/cql/stored_data_functions.json. params: name, CQL type, optional / variadic. returns: CQL type. operator: the TriccOperator a call parses to (null: passed through as written, a native call). reads: none | patient | encounter | history | context (feature/20261111-block-params-and-start-node.md §18.5); a function that reads stored data may not be called in a block. foldable: constant_eval may run it at build (feature/20261119-python-constant-eval.md). Functions declared external in a project library are added per project with the same fields.",
+  "description": "The TRICC function catalogue (feature/20261125-expression-languages.md §1.3): replaces FUNCTION_MAP (converters/cql_to_operation.py) and converters/cql/stored_data_functions.json. params: name, CQL type, optional / variadic. returns: CQL type. operator: the TriccOperator a call parses to (null: passed through as written, a native call). reads: none | patient | encounter | history | context (feature/20261111-block-params-and-start-node.md §18.5); a function that reads stored data may not be called in a block. foldable: constant_eval may run it at build (feature/20261119-python-constant-eval.md). static: an export setting, one value per output (Output, HasCapability, OutputOption; feature/20261224-dmn-dispatch.md §1.3), folded at load wherever it appears. Functions declared external in a project library are added per project with the same fields.",
   "functions": [
     {"name": "AgeInYears", "params": [], "returns": "Integer", "operator": "AGE_YEAR", "reads": "patient", "foldable": false},
     {"name": "AgeInMonths", "params": [], "returns": "Integer", "operator": "AGE_MONTH", "reads": "patient", "foldable": false},
@@ -55,6 +55,9 @@
     {"name": "Retrieve", "params": [{"name": "code", "type": "String"}, {"name": "window", "type": "String", "optional": true}, {"name": "field", "type": "String", "optional": true}], "returns": "Any", "operator": null, "reads": "history", "foldable": false},
     {"name": "GetPractitionerValue", "params": [{"name": "code", "type": "String"}], "returns": "Any", "operator": null, "reads": "context", "foldable": false},
     {"name": "GetLocationValue", "params": [{"name": "code", "type": "String"}], "returns": "Any", "operator": null, "reads": "context", "foldable": false},
-    {"name": "GetFacilityValue", "params": [{"name": "code", "type": "String"}], "returns": "Any", "operator": null, "reads": "context", "foldable": false}
+    {"name": "GetFacilityValue", "params": [{"name": "code", "type": "String"}], "returns": "Any", "operator": null, "reads": "context", "foldable": false},
+    {"name": "Output", "params": [], "returns": "String", "operator": null, "reads": "none", "foldable": false, "static": true},
+    {"name": "HasCapability", "params": [{"name": "name", "type": "String", "description": "a feature, retrieval context or prefill context of the output's capability statement"}], "returns": "Boolean", "operator": null, "reads": "none", "foldable": false, "static": true},
+    {"name": "OutputOption", "params": [{"name": "path", "type": "String", "description": "a path in the tricc.yaml outputs.<key> block, e.g. app_id"}], "returns": "Any", "operator": null, "reads": "none", "foldable": false, "static": true}
   ]
 }

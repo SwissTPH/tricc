@@ -54,7 +54,7 @@
     "features": {
       "type": "array",
       "uniqueItems": true,
-      "items": { "enum": ["decision_table_calls", "function_bodies", "repeat"] }
+      "items": { "enum": ["decision_table_calls", "function_bodies", "repeat", "runtime_segment_dispatch"] }
     },
     "operators": {
       "type": "object",

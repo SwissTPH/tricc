@@ -84,7 +84,7 @@ class TestCatalogue:
     @pytest.mark.parametrize("entry", CATALOGUE, ids=lambda e: e["name"])
     def test_entry_shape(self, entry):
         required = {"name", "params", "returns", "operator", "reads", "foldable"}
-        assert required <= set(entry) <= required | {"lms", "alias_of", "binds"}
+        assert required <= set(entry) <= required | {"lms", "alias_of", "binds", "static"}
         assert entry["reads"] in ("none", "patient", "encounter", "history", "context")
         assert entry["operator"] is None or entry["operator"] in TriccOperator.__members__
         for param in entry["params"]:

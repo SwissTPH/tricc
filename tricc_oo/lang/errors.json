@@ -49,7 +49,7 @@
       "message": "Member access (x.member, x.f()) is not supported in a form; reference a question as \"name\" and call a function with the value as its first argument."
     }
   ],
-  "messages_description": "Named, rendered messages shared by tricc_oo and tricc-frontend (fix/20261216-builtin-tables-lang.md; the output messages: feature/20261217-output-options.md). `severity`: error, warning or info. Render: `text`, then `fix.<surface>` (`export`: tricc_oo, files and tricc.yaml; `editor`: DrawTRICC), then one hint: the first of the caller's hint keys (function name, then the table kind of its table param) found in `hints`, else `hints.default`; a hint is a text, or an object by surface (no entry: no hint). The parts are joined with one space, then each {placeholder} is replaced by its value. `message_cases`: inputs and the rendered text, run by both sides.",
+  "messages_description": "Named, rendered messages shared by tricc_oo and tricc-frontend (fix/20261216-builtin-tables-lang.md; the output messages: feature/20261217-output-options.md; segments and dispatch: feature/20261224-dmn-dispatch.md). `severity`: error, warning or info. Render: `text`, then `fix.<surface>` (`export`: tricc_oo, files and tricc.yaml; `editor`: DrawTRICC), then one hint: the first of the caller's hint keys (function name, then the table kind of its table param) found in `hints`, else `hints.default`; a hint is a text, or an object by surface (no entry: no hint). The parts are joined with one space, then each {placeholder} is replaced by its value. `message_cases`: inputs and the rendered text, run by both sides.",
   "messages": {
     "E_DMN_TABLE_UNKNOWN": {
       "severity": "error",
@@ -106,6 +106,135 @@
         "editor": "Tick at least one output under Export to in the Outputs tab."
       }
     }
+,
+    "E_SEGMENT_ENTRY": {
+      "severity": "error",
+      "text": "{where}: {reason}.",
+      "fix": {
+        "export": "A segments: entry in tricc.yaml has process, then activity or dispatch with inputs, and optionally args; a segment that runs only under a condition is a dispatch (a null target, or on_no_match: skip).",
+        "editor": "Pick an activity or a dispatch table in the segment row; a row has nothing else to set."
+      }
+    },
+    "E_SEGMENT_PROCESS": {
+      "severity": "error",
+      "text": "{where}: {reason}.",
+      "fix": {
+        "export": "Write the entry's process in tricc.yaml, or give the activity exactly one process label (a CPG process name in its labels).",
+        "editor": "Choose the row's process, or keep one process chip on the activity."
+      }
+    },
+    "E_SEGMENT_MIXED": {
+      "severity": "error",
+      "text": "Intervention '{intervention}' lists its segments and also '{activity}', a page rooted by start.",
+      "fix": {
+        "export": "List that page as a segment entry (segments:) in tricc.yaml, or make its root activity_start.",
+        "editor": "Add a segment row for it, or clear its process labels to make it an ordinary activity."
+      }
+    },
+    "E_SEGMENT_PROCESS_FULL": {
+      "severity": "error",
+      "text": "Intervention '{intervention}' has more than nine segments of {process}: the numbers {first} to {last} are used up.",
+      "fix": {
+        "export": "Merge segments of that process in tricc.yaml: one activity may call several others with Go to.",
+        "editor": "Merge segment rows of that process: one activity may call several others with Go to."
+      }
+    },
+    "E_DISPATCH_TABLE_UNKNOWN": {
+      "severity": "error",
+      "text": "{where}: dispatch '{table}' names no dispatch table of the project (dispatch tables: {known}).",
+      "fix": {
+        "export": "Add tables/{table}.yaml with an output of type activity and list it in tricc.yaml decision_tables.",
+        "editor": "Pick a table for the dispatch, or create one with an output of type activity in the Tables view."
+      }
+    },
+    "E_DISPATCH_TARGET_UNKNOWN": {
+      "severity": "error",
+      "text": "{where}: row {row} of table '{table}' calls '{target}', which is no activity, block or segment of the project.",
+      "fix": {
+        "export": "Correct the id in tables/{table}.yaml, write null to call nothing, or add the activity to the project.",
+        "editor": "Pick the row's target in the list of activities, or choose nothing."
+      }
+    },
+    "E_DISPATCH_TABLE_IN_EXPRESSION": {
+      "severity": "error",
+      "text": "{call}: table '{table}' is a dispatch table (an output of type activity); only a dispatch can use it.",
+      "fix": {
+        "export": "Use it in an intervention's segments: (dispatch: {table}) in tricc.yaml, or call another table with DMN().",
+        "editor": "Use it in a dispatch row of an intervention's Segments, or call another table with DMN()."
+      }
+    },
+    "E_DISPATCH_HIT_POLICY": {
+      "severity": "error",
+      "text": "Table '{table}' is a dispatch table: it chooses one target, so its hit policy is unique or first, not {policy}.",
+      "fix": {
+        "export": "Set hit_policy: unique (rows that cannot overlap) or first in tables/{table}.yaml.",
+        "editor": "Choose unique or first as the table's hit policy."
+      }
+    },
+    "E_DISPATCH_NO_MATCH": {
+      "severity": "error",
+      "text": "{where}: no row of table '{table}' is left for the output {output}.",
+      "fix": {
+        "export": "Add a row for that output (a last row with - in every input), or set on_no_match: skip in tables/{table}.yaml to drop the segment.",
+        "editor": "Add a row for that output (a last row with - in every input), or set the table to skip when no row matches."
+      }
+    },
+    "E_DISPATCH_KIND": {
+      "severity": "error",
+      "text": "{where}: table '{table}' has runtime_abstract '{abstract}', which is not an abstract block of the project.",
+      "fix": {
+        "export": "Abstract blocks are not supported yet: set runtime_abstract: null in tables/{table}.yaml.",
+        "editor": "Abstract blocks are not supported yet: choose no abstract block for the table."
+      }
+    },
+    "E_DISPATCH_ARGS": {
+      "severity": "error",
+      "text": "Table '{table}': {reason}.",
+      "fix": {
+        "export": "With runtime_abstract, put the arguments on the dispatch (args:), matching the abstract block's parameters, and remove the args.* columns from tables/{table}.yaml.",
+        "editor": "With an abstract block, set the arguments on the dispatch, matching the abstract block's parameters, and remove the per-row argument columns."
+      }
+    },
+    "E_STATIC_UNRESOLVED": {
+      "severity": "error",
+      "text": "{where}: {reason}.",
+      "fix": {
+        "export": "Output(), HasCapability() and OutputOption() take text literals; HasCapability() needs the output's capability statement in tricc.yaml capabilities.",
+        "editor": "Output(), HasCapability() and OutputOption() take text literals; HasCapability() needs the output's capability statement, loaded in the Outputs tab."
+      }
+    },
+    "E_DISPATCH_NODE_UNSUPPORTED": {
+      "severity": "error",
+      "text": "{where}: a dispatch in a page is not supported yet.",
+      "fix": {
+        "export": "Choose between activities in an intervention's segments: (dispatch: <table>) in tricc.yaml, or call one activity with a goto.",
+        "editor": "Choose between activities with a dispatch row in the intervention's Segments, or call one activity with a Go to."
+      }
+    },
+    "W_DISPATCH_FIRST": {
+      "severity": "warning",
+      "text": "{output}: {where}: rows {rows} of table '{table}' are left under conditions on patient data, and this output does not choose between segments at run time; row {row} ({target}) is used.",
+      "fix": {
+        "export": "Bind only export settings (Output(), HasCapability(), OutputOption()) to the table's inputs for this output, or build it with an output that has runtime_segment_dispatch (FHIR, OpenSRP).",
+        "editor": "Bind only export settings to the table's inputs for this output, or export it with an output that chooses at run time (FHIR, OpenSRP)."
+      }
+    },
+    "W_DISPATCH_PROVIDES": {
+      "severity": "warning",
+      "text": "{output}: {where}: the targets of table '{table}' do not ask the same concepts; missing from the encounter when the target runs: {missing}.",
+      "fix": {
+        "export": "Check that no later activity needs a concept only some targets ask, or ask it in every target.",
+        "editor": "Check that no later activity needs a concept only some targets ask, or ask it in every target."
+      }
+    },
+    "I_DISPATCH_RESOLVED": {
+      "severity": "info",
+      "text": "{output}: {where}: {chosen}; left out: {left}.",
+      "fix": {
+        "export": "Nothing to change: the pages left out are not read for this output.",
+        "editor": "Nothing to change: the preview of this output dims the pages left out."
+      }
+    }
   },
   "message_cases": [
     {"code": "E_DMN_TABLE_UNKNOWN", "surface": "export", "hints": ["Zscore", "growth"], "values": {"call": "Zscore", "table": "nope", "known": "none", "builtin": "acfa, bfa, bmi, hcfa, hfa, lfa, lhfa, ssfa, tsfa, wfa, wfh, wfl"}, "rendered": "Zscore: no decision table 'nope' (tables: none). Add tables/nope.yaml to the project and list it in tricc.yaml (decision_tables: [tables/*.yaml]); tricc.yaml is read from the first -i folder (the tricc command and tests/build.py have no option for tables). The WHO growth tables built into TRICC are: acfa, bfa, bmi, hcfa, hfa, lfa, lhfa, ssfa, tsfa, wfa, wfh, wfl."},
@@ -121,6 +250,38 @@
     {"code": "I_OUTPUT_OPTIONS_UNUSED", "surface": "export", "hints": [], "values": {"key": "opensrp", "built": "XLSFormCHTStrategy"}, "rendered": "outputs.opensrp is not read: no output being built has the key 'opensrp' (outputs: XLSFormCHTStrategy). Remove the block from tricc.yaml, or add its output to output_strategies."},
     {"code": "I_OUTPUT_OPTIONS_UNUSED", "surface": "editor", "hints": [], "values": {"key": "opensrp", "built": "XLSFormCHTStrategy, FHIRStrategy"}, "rendered": "outputs.opensrp is not read: no output being built has the key 'opensrp' (outputs: XLSFormCHTStrategy, FHIRStrategy). Tick its output under Export to; until then the block is kept in tricc.yaml as it is."},
     {"code": "E_OUTPUT_NONE", "surface": "export", "hints": [], "values": {}, "rendered": "No output chosen: tricc.yaml has output_strategies: []. Tick an output in DrawTRICC (Outputs tab, Export to), list one in output_strategies, or pass -O."},
-    {"code": "E_OUTPUT_NONE", "surface": "editor", "hints": [], "values": {}, "rendered": "No output chosen: tricc.yaml has output_strategies: []. Tick at least one output under Export to in the Outputs tab."}
+    {"code": "E_OUTPUT_NONE", "surface": "editor", "hints": [], "values": {}, "rendered": "No output chosen: tricc.yaml has output_strategies: []. Tick at least one output under Export to in the Outputs tab."},
+    {"code": "E_SEGMENT_ENTRY", "surface": "export", "hints": [], "values": {"where": "intervention 'child' segment 1", "reason": "segment entry field(s) applicability are not read"}, "rendered": "intervention 'child' segment 1: segment entry field(s) applicability are not read. A segments: entry in tricc.yaml has process, then activity or dispatch with inputs, and optionally args; a segment that runs only under a condition is a dispatch (a null target, or on_no_match: skip)."},
+    {"code": "E_SEGMENT_ENTRY", "surface": "editor", "hints": [], "values": {"where": "intervention 'child' segment 1", "reason": "segment entry field(s) applicability are not read"}, "rendered": "intervention 'child' segment 1: segment entry field(s) applicability are not read. Pick an activity or a dispatch table in the segment row; a row has nothing else to set."},
+    {"code": "E_SEGMENT_PROCESS", "surface": "export", "hints": [], "values": {"where": "intervention 'child' segment 1", "reason": "the entry gives no process, and its activity has no process label"}, "rendered": "intervention 'child' segment 1: the entry gives no process, and its activity has no process label. Write the entry's process in tricc.yaml, or give the activity exactly one process label (a CPG process name in its labels)."},
+    {"code": "E_SEGMENT_PROCESS", "surface": "editor", "hints": [], "values": {"where": "intervention 'child' segment 1", "reason": "the entry gives no process, and its activity has no process label"}, "rendered": "intervention 'child' segment 1: the entry gives no process, and its activity has no process label. Choose the row's process, or keep one process chip on the activity."},
+    {"code": "E_SEGMENT_MIXED", "surface": "export", "hints": [], "values": {"intervention": "child", "activity": "seg-age"}, "rendered": "Intervention 'child' lists its segments and also 'seg-age', a page rooted by start. List that page as a segment entry (segments:) in tricc.yaml, or make its root activity_start."},
+    {"code": "E_SEGMENT_MIXED", "surface": "editor", "hints": [], "values": {"intervention": "child", "activity": "seg-age"}, "rendered": "Intervention 'child' lists its segments and also 'seg-age', a page rooted by start. Add a segment row for it, or clear its process labels to make it an ordinary activity."},
+    {"code": "E_SEGMENT_PROCESS_FULL", "surface": "export", "hints": [], "values": {"intervention": "child", "process": "registration", "first": 30, "last": 38}, "rendered": "Intervention 'child' has more than nine segments of registration: the numbers 30 to 38 are used up. Merge segments of that process in tricc.yaml: one activity may call several others with Go to."},
+    {"code": "E_SEGMENT_PROCESS_FULL", "surface": "editor", "hints": [], "values": {"intervention": "child", "process": "registration", "first": 30, "last": 38}, "rendered": "Intervention 'child' has more than nine segments of registration: the numbers 30 to 38 are used up. Merge segment rows of that process: one activity may call several others with Go to."},
+    {"code": "E_DISPATCH_TABLE_UNKNOWN", "surface": "export", "hints": [], "values": {"where": "intervention 'child' segment 1", "table": "registration_variant", "known": "none"}, "rendered": "intervention 'child' segment 1: dispatch 'registration_variant' names no dispatch table of the project (dispatch tables: none). Add tables/registration_variant.yaml with an output of type activity and list it in tricc.yaml decision_tables."},
+    {"code": "E_DISPATCH_TABLE_UNKNOWN", "surface": "editor", "hints": [], "values": {"where": "intervention 'child' segment 1", "table": "registration_variant", "known": "none"}, "rendered": "intervention 'child' segment 1: dispatch 'registration_variant' names no dispatch table of the project (dispatch tables: none). Pick a table for the dispatch, or create one with an output of type activity in the Tables view."},
+    {"code": "E_DISPATCH_TARGET_UNKNOWN", "surface": "export", "hints": [], "values": {"where": "intervention 'child' segment 1", "row": 2, "table": "registration_variant", "target": "registration-fhr"}, "rendered": "intervention 'child' segment 1: row 2 of table 'registration_variant' calls 'registration-fhr', which is no activity, block or segment of the project. Correct the id in tables/registration_variant.yaml, write null to call nothing, or add the activity to the project."},
+    {"code": "E_DISPATCH_TARGET_UNKNOWN", "surface": "editor", "hints": [], "values": {"where": "intervention 'child' segment 1", "row": 2, "table": "registration_variant", "target": "registration-fhr"}, "rendered": "intervention 'child' segment 1: row 2 of table 'registration_variant' calls 'registration-fhr', which is no activity, block or segment of the project. Pick the row's target in the list of activities, or choose nothing."},
+    {"code": "E_DISPATCH_TABLE_IN_EXPRESSION", "surface": "export", "hints": [], "values": {"call": "DMN", "table": "registration_variant"}, "rendered": "DMN: table 'registration_variant' is a dispatch table (an output of type activity); only a dispatch can use it. Use it in an intervention's segments: (dispatch: registration_variant) in tricc.yaml, or call another table with DMN()."},
+    {"code": "E_DISPATCH_TABLE_IN_EXPRESSION", "surface": "editor", "hints": [], "values": {"call": "DMN", "table": "registration_variant"}, "rendered": "DMN: table 'registration_variant' is a dispatch table (an output of type activity); only a dispatch can use it. Use it in a dispatch row of an intervention's Segments, or call another table with DMN()."},
+    {"code": "E_DISPATCH_HIT_POLICY", "surface": "export", "hints": [], "values": {"table": "registration_variant", "policy": "rule_order"}, "rendered": "Table 'registration_variant' is a dispatch table: it chooses one target, so its hit policy is unique or first, not rule_order. Set hit_policy: unique (rows that cannot overlap) or first in tables/registration_variant.yaml."},
+    {"code": "E_DISPATCH_HIT_POLICY", "surface": "editor", "hints": [], "values": {"table": "registration_variant", "policy": "rule_order"}, "rendered": "Table 'registration_variant' is a dispatch table: it chooses one target, so its hit policy is unique or first, not rule_order. Choose unique or first as the table's hit policy."},
+    {"code": "E_DISPATCH_NO_MATCH", "surface": "export", "hints": [], "values": {"where": "intervention 'child' segment 1", "table": "registration_variant", "output": "cht"}, "rendered": "intervention 'child' segment 1: no row of table 'registration_variant' is left for the output cht. Add a row for that output (a last row with - in every input), or set on_no_match: skip in tables/registration_variant.yaml to drop the segment."},
+    {"code": "E_DISPATCH_NO_MATCH", "surface": "editor", "hints": [], "values": {"where": "intervention 'child' segment 1", "table": "registration_variant", "output": "cht"}, "rendered": "intervention 'child' segment 1: no row of table 'registration_variant' is left for the output cht. Add a row for that output (a last row with - in every input), or set the table to skip when no row matches."},
+    {"code": "E_DISPATCH_KIND", "surface": "export", "hints": [], "values": {"where": "intervention 'child' segment 1", "table": "registration_variant", "abstract": "registration"}, "rendered": "intervention 'child' segment 1: table 'registration_variant' has runtime_abstract 'registration', which is not an abstract block of the project. Abstract blocks are not supported yet: set runtime_abstract: null in tables/registration_variant.yaml."},
+    {"code": "E_DISPATCH_KIND", "surface": "editor", "hints": [], "values": {"where": "intervention 'child' segment 1", "table": "registration_variant", "abstract": "registration"}, "rendered": "intervention 'child' segment 1: table 'registration_variant' has runtime_abstract 'registration', which is not an abstract block of the project. Abstract blocks are not supported yet: choose no abstract block for the table."},
+    {"code": "E_DISPATCH_ARGS", "surface": "export", "hints": [], "values": {"table": "registration_variant", "reason": "per-row arguments (args.site) are not read with runtime_abstract 'registration'"}, "rendered": "Table 'registration_variant': per-row arguments (args.site) are not read with runtime_abstract 'registration'. With runtime_abstract, put the arguments on the dispatch (args:), matching the abstract block's parameters, and remove the args.* columns from tables/registration_variant.yaml."},
+    {"code": "E_DISPATCH_ARGS", "surface": "editor", "hints": [], "values": {"table": "registration_variant", "reason": "per-row arguments (args.site) are not read with runtime_abstract 'registration'"}, "rendered": "Table 'registration_variant': per-row arguments (args.site) are not read with runtime_abstract 'registration'. With an abstract block, set the arguments on the dispatch, matching the abstract block's parameters, and remove the per-row argument columns."},
+    {"code": "E_STATIC_UNRESOLVED", "surface": "export", "hints": [], "values": {"where": "intervention 'child' segment 1 input 'registry'", "reason": "HasCapability('patient'): the project loads no capability statement for FHIRStrategy"}, "rendered": "intervention 'child' segment 1 input 'registry': HasCapability('patient'): the project loads no capability statement for FHIRStrategy. Output(), HasCapability() and OutputOption() take text literals; HasCapability() needs the output's capability statement in tricc.yaml capabilities."},
+    {"code": "E_STATIC_UNRESOLVED", "surface": "editor", "hints": [], "values": {"where": "intervention 'child' segment 1 input 'registry'", "reason": "HasCapability('patient'): the project loads no capability statement for FHIRStrategy"}, "rendered": "intervention 'child' segment 1 input 'registry': HasCapability('patient'): the project loads no capability statement for FHIRStrategy. Output(), HasCapability() and OutputOption() take text literals; HasCapability() needs the output's capability statement, loaded in the Outputs tab."},
+    {"code": "E_DISPATCH_NODE_UNSUPPORTED", "surface": "export", "hints": [], "values": {"where": "activity 'visit', node 'n_registration'"}, "rendered": "activity 'visit', node 'n_registration': a dispatch in a page is not supported yet. Choose between activities in an intervention's segments: (dispatch: <table>) in tricc.yaml, or call one activity with a goto."},
+    {"code": "E_DISPATCH_NODE_UNSUPPORTED", "surface": "editor", "hints": [], "values": {"where": "activity 'visit', node 'n_registration'"}, "rendered": "activity 'visit', node 'n_registration': a dispatch in a page is not supported yet. Choose between activities with a dispatch row in the intervention's Segments, or call one activity with a Go to."},
+    {"code": "W_DISPATCH_FIRST", "surface": "export", "hints": [], "values": {"output": "XLSFormCHTStrategy", "where": "intervention 'child' segment 4", "rows": "1", "table": "when_danger", "row": 1, "target": "symptoms-child"}, "rendered": "XLSFormCHTStrategy: intervention 'child' segment 4: rows 1 of table 'when_danger' are left under conditions on patient data, and this output does not choose between segments at run time; row 1 (symptoms-child) is used. Bind only export settings (Output(), HasCapability(), OutputOption()) to the table's inputs for this output, or build it with an output that has runtime_segment_dispatch (FHIR, OpenSRP)."},
+    {"code": "W_DISPATCH_FIRST", "surface": "editor", "hints": [], "values": {"output": "XLSFormCHTStrategy", "where": "intervention 'child' segment 4", "rows": "1", "table": "when_danger", "row": 1, "target": "symptoms-child"}, "rendered": "XLSFormCHTStrategy: intervention 'child' segment 4: rows 1 of table 'when_danger' are left under conditions on patient data, and this output does not choose between segments at run time; row 1 (symptoms-child) is used. Bind only export settings to the table's inputs for this output, or export it with an output that chooses at run time (FHIR, OpenSRP)."},
+    {"code": "W_DISPATCH_PROVIDES", "surface": "export", "hints": [], "values": {"output": "FHIRStrategy", "where": "intervention 'child' segment 1", "table": "registration_variant", "missing": "registration: patient_identifier; registration-fhir: contact_name"}, "rendered": "FHIRStrategy: intervention 'child' segment 1: the targets of table 'registration_variant' do not ask the same concepts; missing from the encounter when the target runs: registration: patient_identifier; registration-fhir: contact_name. Check that no later activity needs a concept only some targets ask, or ask it in every target."},
+    {"code": "W_DISPATCH_PROVIDES", "surface": "editor", "hints": [], "values": {"output": "FHIRStrategy", "where": "intervention 'child' segment 1", "table": "registration_variant", "missing": "registration: patient_identifier; registration-fhir: contact_name"}, "rendered": "FHIRStrategy: intervention 'child' segment 1: the targets of table 'registration_variant' do not ask the same concepts; missing from the encounter when the target runs: registration: patient_identifier; registration-fhir: contact_name. Check that no later activity needs a concept only some targets ask, or ask it in every target."},
+    {"code": "I_DISPATCH_RESOLVED", "surface": "export", "hints": [], "values": {"output": "FHIRStrategy", "where": "intervention 'child' segment 1", "chosen": "table 'registration_variant' row 2 (registration-fhir)", "left": "registration"}, "rendered": "FHIRStrategy: intervention 'child' segment 1: table 'registration_variant' row 2 (registration-fhir); left out: registration. Nothing to change: the pages left out are not read for this output."},
+    {"code": "I_DISPATCH_RESOLVED", "surface": "editor", "hints": [], "values": {"output": "FHIRStrategy", "where": "intervention 'child' segment 1", "chosen": "table 'registration_variant' row 2 (registration-fhir)", "left": "registration"}, "rendered": "FHIRStrategy: intervention 'child' segment 1: table 'registration_variant' row 2 (registration-fhir); left out: registration. Nothing to change: the preview of this output dims the pages left out."}
   ]
 }

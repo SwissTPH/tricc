@@ -4,6 +4,25 @@ The version in `VERSION` covers the whole folder; it is bumped on any change to 
 an upstream grammar update included. `package.json` carries the same version
 (`tests/test_npm_packages.py` checks it); the package is published to npm as `@tricc/lang`.
 
+## 1.4.0 (2026-12-24)
+
+Intervention segments and dispatch (feature/20261224-dmn-dispatch.md, SwissTPH/tricc#207,
+SwissTPH/tricc-frontend#180). Additive.
+
+- `functions.json`: the static functions `Output()`, `HasCapability(name)` and `OutputOption(path)`
+  (`operator: null`, `reads: none`), marked with the new optional key `static: true`: export settings,
+  one value per output, folded at load wherever they appear.
+- `statement.schema.json`: `$defs.features` adds `runtime_segment_dispatch` (the output writes a choice at
+  run time between segments).
+- `errors.json`: `messages` `E_SEGMENT_ENTRY`, `E_SEGMENT_PROCESS`, `E_SEGMENT_MIXED`,
+  `E_SEGMENT_PROCESS_FULL`, `E_DISPATCH_TABLE_UNKNOWN`, `E_DISPATCH_TARGET_UNKNOWN`,
+  `E_DISPATCH_TABLE_IN_EXPRESSION`, `E_DISPATCH_HIT_POLICY`, `E_DISPATCH_NO_MATCH`, `E_DISPATCH_KIND`,
+  `E_DISPATCH_ARGS`, `E_STATIC_UNRESOLVED`, `E_DISPATCH_NODE_UNSUPPORTED`, `W_DISPATCH_FIRST`,
+  `W_DISPATCH_PROVIDES`, `I_DISPATCH_RESOLVED`, with `fix.export` / `fix.editor` and `message_cases` for
+  both surfaces.
+- Grammars, `tables.json` and `meaning.json` unchanged; the generated parsers only carry the new version
+  in their header.
+
 ## 1.3.0 (2026-12-17)
 
 Output options (feature/20261217-output-options.md, SwissTPH/tricc#197, SwissTPH/tricc-frontend#159).
