@@ -119,6 +119,72 @@ class TriccInterventionStart(BaseModel):
         return self.window or TriccStartWindow()
 
 
+#: the fields of a ``segments:`` entry (feature/20261224-dmn-dispatch.md §2.1); anything else is E_SEGMENT_ENTRY
+SEGMENT_ENTRY_FIELDS = ("process", "activity", "dispatch", "inputs", "args")
+
+
+class TriccSegmentEntry(BaseModel):
+    """One ``segments:`` entry of an intervention: which activity runs in which process
+    (feature/20261224-dmn-dispatch.md §2.1, §2.2).
+
+    ``activity`` (an activity id) or ``dispatch`` (a dispatch table id) with ``inputs`` (the
+    bindings of its inputs by name, CQL text); ``process`` (a CPG process) defaults to the
+    activity's process label; ``args`` are the call's arguments. Nothing else, ``applicability``
+    included: a segment that runs only under a condition is a dispatch.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    process: Optional[str] = None
+    activity: Optional[str] = None
+    dispatch: Optional[str] = None
+    inputs: Dict[str, Any] = Field(default_factory=dict)
+    args: Dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _entry_shape(cls, data):
+        def error(reason: str) -> ValueError:
+            from tricc_oo.converters.lang_data import render_message
+
+            where = "segment entry"
+            if isinstance(data, dict) and (data.get("activity") or data.get("dispatch")):
+                where += f" {data.get('activity') or data.get('dispatch')!r}"
+            message = render_message("E_SEGMENT_ENTRY", "export", where=where, reason=reason)
+            return ValueError("E_SEGMENT_ENTRY: " + message)
+
+        if not isinstance(data, dict):
+            raise error(f"an entry is a mapping of {', '.join(SEGMENT_ENTRY_FIELDS)}")
+        extra = [str(k) for k in data if k not in SEGMENT_ENTRY_FIELDS]
+        if extra:
+            raise error(f"field(s) {', '.join(extra)} are not read")
+        has_activity = bool(str(data.get("activity") or "").strip())
+        has_dispatch = bool(str(data.get("dispatch") or "").strip())
+        if has_activity == has_dispatch:
+            raise error(
+                "an entry has either activity or dispatch, " + ("not both" if has_activity else "and has neither")
+            )
+        if data.get("inputs") and not has_dispatch:
+            raise error("inputs bind a dispatch table's inputs, and this entry has no dispatch")
+        data = dict(data)
+        for key in ("inputs", "args"):
+            if data.get(key) is None:
+                data.pop(key, None)
+        return data
+
+    @field_validator("process", "activity", "dispatch")
+    @classmethod
+    def _strip(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        stripped = str(value).strip()
+        return stripped or None
+
+    def target(self) -> str:
+        """``activity <id>`` or ``dispatch <table>``, for messages."""
+        return f"activity {self.activity}" if self.activity else f"dispatch {self.dispatch}"
+
+
 class TriccInterventionConfig(BaseModel):
     """One named algorithm inside a project (e.g. pediatrics vs young infants)."""
 
@@ -133,7 +199,13 @@ class TriccInterventionConfig(BaseModel):
     # Either a list of globs, read with the project's ``input_strategy``, or a mapping
     # ``{InputStrategyName: [globs]}`` so one intervention can mix drawio and yaml
     # activities. See ``activity_groups``.
-    activity: Union[List[str], Dict[str, List[str]]] = Field(min_length=1)
+    # Required without ``segments:``; with them, only for activities reached otherwise (a task,
+    # a block): the segments' activities and those they reach are found in the project.
+    activity: Union[List[str], Dict[str, List[str]]] = Field(default_factory=list)
+    # Which activity runs in which process, in order; tricc_oo builds the segment pages
+    # (feature/20261224-dmn-dispatch.md §2.1). None: every listed page rooted by ``start`` is a
+    # segment, as before.
+    segments: Optional[List[TriccSegmentEntry]] = None
     start: List[TriccInterventionStart] = Field(
         default_factory=lambda: [TriccInterventionStart(on="demand")]
     )
@@ -200,7 +272,7 @@ class TriccInterventionConfig(BaseModel):
         def clean(globs: List[str], where: str) -> List[str]:
             cleaned = [(g or "").strip() for g in globs or []]
             cleaned = [g for g in cleaned if g]
-            if not cleaned:
+            if not cleaned and where != "activity":
                 raise ValueError(f"{where} must list at least one path glob")
             return cleaned
 
@@ -223,6 +295,18 @@ class TriccInterventionConfig(BaseModel):
             return None
         stripped = value.strip()
         return stripped or None
+
+    @model_validator(mode="after")
+    def _activity_or_segments(self) -> "TriccInterventionConfig":
+        if self.segments is None and not self.activity:
+            raise ValueError("activity must list at least one path glob (or give the intervention segments:)")
+        if self.segments is not None and not self.segments:
+            raise ValueError("E_SEGMENT_ENTRY: segments: lists no entry")
+        return self
+
+    def has_segments(self) -> bool:
+        """Whether the intervention lists its ``segments:`` (tricc_oo builds the segment pages)."""
+        return self.segments is not None
 
     def activity_groups(self, default_strategy: str) -> List[Tuple[str, List[str]]]:
         """``[(input strategy name, globs)]``, in authoring order.

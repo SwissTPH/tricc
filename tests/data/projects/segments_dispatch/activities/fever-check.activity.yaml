@@ -1,0 +1,11 @@
+# reached only from symptoms-child
+id: fever-check
+name: fever_check
+title: Fever
+nodes:
+  - {id: fc_start, type: activity_start, name: fever_check, label: Fever}
+  - {id: fc_q, type: decimal, name: temperature, label: Temperature}
+  - {id: fc_end, type: activity_end}
+edges:
+  - {source: fc_start, target: fc_q}
+  - {source: fc_q, target: fc_end}

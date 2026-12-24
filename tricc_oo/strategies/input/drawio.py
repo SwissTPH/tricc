@@ -112,10 +112,17 @@ class DrawioStrategy(BaseInputStrategy):
     def load(self, file_content, media_path, project):
         # read all project.pages
         logger.info("# Create the activities from diagram project.pages")
+        from tricc_oo.converters.drawio_params import read_start_as_activity_start, reject_dispatch_shapes
+
+        config = getattr(project, "config", None)
+        segments = bool(config is not None and getattr(config, "segments", None) is not None)
         diagrams = []
         for f in file_content:
             for diagram in read_drawio(f):
                 normalize_types(diagram)
+                reject_dispatch_shapes(diagram)
+                if segments:
+                    read_start_as_activity_start(diagram)
                 diagrams.append(diagram)
         # every page is a template: one without parameters gets a single copy identical
         # to the original (same ids); a block is built only where it is used

@@ -1,0 +1,11 @@
+id: registration-fhir
+name: registration_fhir
+title: Registration (FHIR)
+labels: [registration]
+nodes:
+  - {id: rf_start, type: activity_start, name: registration_fhir, label: Registration (FHIR)}
+  - {id: rf_q, type: text, name: patient_identifier, label: Patient identifier}
+  - {id: rf_end, type: activity_end}
+edges:
+  - {source: rf_start, target: rf_q}
+  - {source: rf_q, target: rf_end}

@@ -1,0 +1,11 @@
+id: registration
+name: registration
+title: Registration (CHT contact)
+labels: [registration]
+nodes:
+  - {id: rc_start, type: activity_start, name: registration, label: Registration (CHT contact)}
+  - {id: rc_q, type: text, name: contact_name, label: Contact name}
+  - {id: rc_end, type: activity_end}
+edges:
+  - {source: rc_start, target: rc_q}
+  - {source: rc_q, target: rc_end}

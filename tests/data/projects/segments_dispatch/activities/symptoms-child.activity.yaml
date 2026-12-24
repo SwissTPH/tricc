@@ -1,0 +1,13 @@
+id: symptoms-child
+name: symptoms_child
+title: Symptoms
+labels: [history-and-physical, child]
+nodes:
+  - {id: sc_start, type: activity_start, name: symptoms_child, label: Symptoms}
+  - {id: sc_q, type: integer, name: cough_days, label: Days of cough}
+  - {id: sc_goto, type: goto, link: fever-check}
+  - {id: sc_end, type: activity_end}
+edges:
+  - {source: sc_start, target: sc_q}
+  - {source: sc_q, target: sc_goto}
+  - {source: sc_goto, target: sc_end}

@@ -1,0 +1,29 @@
+# Intervention segments and dispatch (feature/20261224-dmn-dispatch.md, SwissTPH/tricc#207).
+# Two interventions list their segments; tricc_oo builds the segment pages. The registration of
+# "child" is chosen by output (a dispatch on Output()); its last segment is chosen from patient data
+# (a run-time dispatch: FHIR writes it, the XLSForm outputs take the first row left).
+title: Segments and dispatch
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+decision_tables:
+  - tables/*.yaml
+interventions:
+  - id: child
+    name: child
+    title: Child
+    segments:
+      - process: registration
+        dispatch: registration_variant
+        inputs: { output: "Output()" }
+      - { activity: danger-signs }
+      - { process: history-and-physical, activity: weight-measurement }
+      - process: history-and-physical
+        dispatch: when_danger
+        inputs: { danger: '"danger_sign"' }
+  - id: infant
+    name: infant
+    title: Young infant
+    segments:
+      - { process: registration, activity: registration-2 }
+      - { activity: weight-measurement }

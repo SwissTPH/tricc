@@ -1,0 +1,11 @@
+# listed by no intervention and reached by no segment: never built
+id: unused
+name: unused
+title: Unused
+nodes:
+  - {id: un_start, type: activity_start, name: unused, label: Unused}
+  - {id: un_q, type: text, name: never_asked, label: Never asked}
+  - {id: un_end, type: activity_end}
+edges:
+  - {source: un_start, target: un_q}
+  - {source: un_q, target: un_end}

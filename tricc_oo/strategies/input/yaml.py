@@ -272,6 +272,8 @@ class YamlActivity(YamlModel):
     # defaults to the id
     title: Optional[str] = None
     process: str = "main"
+    # free tags; a CPG process name among them is a process label (feature/20261224-dmn-dispatch.md §2.1)
+    labels: List[str] = Field(default_factory=list)
     nodes: List[YamlNode]
     edges: List[YamlEdge] = Field(default_factory=list)
     groups: List[YamlGroup] = Field(default_factory=list)
@@ -528,10 +530,64 @@ RAW_FIELDS = {"id", "type", "process", "instance", "link", "args", "options", "u
 
 
 def _normalize_types(act_dict: Dict[str, Any]) -> None:
-    """``snippet_start`` / ``snippet`` (the first names) read as ``block_start`` / ``block``."""
+    """``snippet_start`` / ``snippet`` (the first names) read as ``block_start`` / ``block``.
+
+    Raises:
+        ValueError: ``E_DISPATCH_NODE_UNSUPPORTED`` for a ``dispatch`` node.
+    """
     for node in act_dict.get("nodes") or []:
         if isinstance(node, dict) and node.get("type") in TYPE_ALIASES:
             node["type"] = TYPE_ALIASES[node["type"]]
+        if isinstance(node, dict) and node.get("type") == "dispatch":
+            from tricc_oo.converters.lang_data import render_message
+
+            raise ValueError("E_DISPATCH_NODE_UNSUPPORTED: " + render_message(
+                "E_DISPATCH_NODE_UNSUPPORTED", "export",
+                where=f"activity {act_dict.get('id')!r}, node {node.get('id')!r}",
+            ))
+
+
+def _read_labels(act_dict: Dict[str, Any], segments: bool) -> None:
+    """Labels and process of an activity (feature/20261224-dmn-dispatch.md §2.1).
+
+    An old ``process`` is read as a label. In an intervention with ``segments:`` no activity is a
+    segment by itself: its process goes to its labels and a ``start`` root is read as
+    ``activity_start`` (the segment pages, built by tricc_oo, keep theirs). Without ``segments:`` a
+    page rooted by ``start`` with no ``process`` takes its one process label.
+
+    Raises:
+        ValueError: ``E_SEGMENT_PROCESS``, a ``start`` page with several process labels.
+    """
+    from tricc_oo.converters.segments import SEGMENT_MARK, activity_labels, process_labels
+
+    if act_dict.get(SEGMENT_MARK):
+        return
+    nodes = [n for n in act_dict.get("nodes") or [] if isinstance(n, dict)]
+    if segments:
+        act_dict["labels"] = activity_labels(act_dict)
+        act_dict.pop("process", None)
+        for node in nodes:
+            if node.get("type") == "start":
+                node["type"] = "activity_start"
+                for key in ("process", "form_id", "formId"):
+                    node.pop(key, None)
+        return
+    labels = process_labels(act_dict.get("labels") or [])
+    has_start = any(n.get("type") == "start" for n in nodes)
+    declared = act_dict.get("process") or next((n.get("process") for n in nodes if n.get("type") == "start"), None)
+    if declared or not labels or not has_start:
+        # a label never makes a page a segment by itself: only a start root does
+        return
+    if len(labels) > 1 and has_start:
+        from tricc_oo.converters.lang_data import render_message
+
+        raise ValueError("E_SEGMENT_PROCESS: " + render_message(
+            "E_SEGMENT_PROCESS", "export", where=f"activity {act_dict.get('id')!r}",
+            reason=f"it is rooted by start and has the process labels {', '.join(labels)}; a segment page runs in "
+            "one process",
+        ))
+    if len(labels) == 1:
+        act_dict["process"] = labels[0]
 
 
 def _walk_strings(value):
@@ -753,6 +809,8 @@ class YamlStrategy(BaseInputStrategy):
     def load(self, file_content: List[str], media_path: str, project: TriccIntervention) -> None:
         loaded: List[tuple] = []  # (raw dict, YamlActivity), in file order
         ids = set()
+        config = getattr(project, "config", None)
+        segments = bool(config is not None and getattr(config, "segments", None) is not None)
         for raw_content in file_content:
             if not raw_content or not raw_content.strip():
                 continue
@@ -773,6 +831,7 @@ class YamlStrategy(BaseInputStrategy):
                     if not act_dict:
                         continue
                     _normalize_types(act_dict)
+                    _read_labels(act_dict, segments)
                     try:
                         yaml_activity = YamlActivity(**act_dict)
                     except ValidationError as exc:

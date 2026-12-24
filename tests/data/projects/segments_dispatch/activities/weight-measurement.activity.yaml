@@ -1,0 +1,11 @@
+id: weight-measurement
+name: weight_measurement
+title: Weight
+labels: [history-and-physical]
+nodes:
+  - {id: wm_start, type: activity_start, name: weight_measurement, label: Weight}
+  - {id: wm_q, type: decimal, name: weight_kg, label: Weight (kg)}
+  - {id: wm_end, type: activity_end}
+edges:
+  - {source: wm_start, target: wm_q}
+  - {source: wm_q, target: wm_end}
