@@ -5,7 +5,10 @@ labels: [history-and-physical]
 nodes:
   - {id: wm_start, type: activity_start, name: weight_measurement, label: Weight}
   - {id: wm_q, type: decimal, name: weight_kg, label: Weight (kg)}
+  # a static function in an ordinary condition: folded per output
+  - {id: wm_note, type: note, name: cht_scale_note, label: Use the CHT scale, relevance: "Output() = 'cht'"}
   - {id: wm_end, type: activity_end}
 edges:
   - {source: wm_start, target: wm_q}
-  - {source: wm_q, target: wm_end}
+  - {source: wm_q, target: wm_note}
+  - {source: wm_note, target: wm_end}
