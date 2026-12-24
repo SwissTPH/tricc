@@ -487,6 +487,9 @@ def test_custom_process_after_a_cpg_process(tmp_path):
         if "tricc-process" in ext and "tricc-process-order" in ext:
             orders[ext["tricc-process"]["valueString"]] = ext["tricc-process-order"]["valueInteger"]
     assert orders.get("follow-up-visit") == 310 and orders.get("registration") == 300
+    # and the actions themselves run in that order: the custom process is not put last
+    assert [p for p in orders if p in ("registration", "follow-up-visit", "history-and-physical")] == [
+        "registration", "follow-up-visit", "history-and-physical"]
 
 
 def test_duplicate_activity_id_is_reported(tmp_path, caplog):

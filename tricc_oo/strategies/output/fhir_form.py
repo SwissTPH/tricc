@@ -1192,12 +1192,11 @@ class FHIRStrategy(BaseOutPutStrategy):
 
     def _sort_questionnaires(self) -> None:
         """Questionnaires in the order of the care processes (``main`` first), as the flow runs
-        them, not in the order the walk reached them (fix/20261208-fhir-flow-order.md)."""
-        from tricc_oo.visitors.utils import PROCESSES
-
-        order = ["main", *PROCESSES]
+        them, not in the order the walk reached them (fix/20261208-fhir-flow-order.md). A process
+        is placed by its number (``_process_rank``), so a tricc.yaml custom process sits where its
+        ``after`` puts it (feature/20261224-dmn-dispatch.md §2.1)."""
         walked = list(self.questionnaires or {})
-        ranked = sorted(walked, key=lambda k: (order.index(k) if k in order else len(order), walked.index(k)))
+        ranked = sorted(walked, key=lambda k: (-1 if k == "main" else self._process_rank(k), walked.index(k)))
         self.questionnaires = {k: self.questionnaires[k] for k in ranked}
 
     def _sort_questionnaire_items(self) -> None:
