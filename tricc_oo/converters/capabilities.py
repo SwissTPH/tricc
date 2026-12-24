@@ -285,6 +285,37 @@ def resolve_statement(statement_id: str, statements: Dict[str, Dict[str, Any]]) 
     return resolved
 
 
+# ---------------------------------------------------------------- the built-in statements
+
+#: copies of ``capabilities/<package>/statement.json`` shipped with tricc_oo (``tests/test_dmn_dispatch.py``
+#: checks they are the same)
+BUILTIN_STATEMENTS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "capabilities")
+
+
+@functools.lru_cache(maxsize=1)
+def _builtin_statements() -> Dict[str, Dict[str, Any]]:
+    out: Dict[str, Dict[str, Any]] = {}
+    if not os.path.isdir(BUILTIN_STATEMENTS_DIR):
+        return out
+    for name in sorted(os.listdir(BUILTIN_STATEMENTS_DIR)):
+        if name.endswith(".json"):
+            with open(os.path.join(BUILTIN_STATEMENTS_DIR, name), encoding="utf-8") as file:
+                data = json.load(file)
+            out[data["id"]] = data
+    return out
+
+
+def builtin_statement(strategy: str) -> Optional[ResolvedStatement]:
+    """The built-in statement of an output strategy, resolved (``extends`` within the built-in ones); None for a
+    strategy TRICC ships no statement for. Read by the static functions when the project loads no statement for
+    the output (feature/20261224-dmn-dispatch.md §1.3, C14)."""
+    statements = _builtin_statements()
+    for package, data in statements.items():
+        if data.get("strategy") == strategy:
+            return resolve_statement(package, statements)
+    return None
+
+
 # ---------------------------------------------------------------- the project's statements
 
 

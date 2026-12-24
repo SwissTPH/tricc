@@ -108,9 +108,15 @@ class StaticContext:
     def for_output(
         cls, strategy: str, statements: Sequence[Any] = (), outputs: Optional[Dict[str, Any]] = None
     ) -> "StaticContext":
-        """The context of ``strategy``: its first active statement (``options.key``), else the built-in
-        key of the strategy (or its name, for a plugin strategy)."""
+        """The context of ``strategy``: its first active statement of the project, else the statement TRICC
+        ships for it (C14: ``HasCapability()`` is never unresolved for a known output); its key is the
+        statement's ``options.key``, else the built-in key of the strategy (or its name, for a plugin
+        strategy)."""
         statement = next((s for s in statements or () if s.strategy == strategy), None)
+        if statement is None:
+            from tricc_oo.converters.capabilities import builtin_statement
+
+            statement = builtin_statement(strategy)
         key = None
         if statement is not None and statement.options:
             key = statement.options.get("key")
@@ -132,14 +138,14 @@ class StaticContext:
         """``HasCapability(name)``.
 
         Raises:
-            TriccStaticError: ``E_STATIC_UNRESOLVED`` when the project loads no capability statement for
-                this output: what it supports is not known.
+            TriccStaticError: ``E_STATIC_UNRESOLVED`` when no capability statement is known for this output
+                (a plugin strategy the project loads no statement for): what it supports is not known.
         """
         if self.statement is None:
             raise TriccStaticError(
                 E_STATIC_UNRESOLVED,
-                f"HasCapability('{name}'): the project loads no capability statement for {self.strategy}, so what "
-                "it supports is not known",
+                f"HasCapability('{name}'): no capability statement is known for {self.strategy} (the project loads "
+                "none and TRICC ships none), so what it supports is not known",
             )
         statement = self.statement
         return name in statement.features or name in statement.retrieval_contexts or name in statement.populate_contexts

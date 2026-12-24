@@ -1,0 +1,21 @@
+{
+  "$schema": "../statement.schema.json",
+  "id": "@tricc/capabilities-xlsform-cht",
+  "version": "1.1.0",
+  "strategy": "XLSFormCHTStrategy",
+  "description": "CHT app forms.",
+  "lang": "^1.0.0",
+  "extends": {
+    "package": "@tricc/capabilities-xlsform-cdss",
+    "version": "^1.0.0"
+  },
+  "add": {
+    "retrieval_contexts": ["patient", "facility", "practitioner", "location", "encounter", "history"],
+    "populate_contexts": ["patient", "facility", "practitioner", "location", "encounter", "history"]
+  },
+  "remove": {},
+  "options": {
+    "key": "cht",
+    "description": "Settings of the XLSFormCHTStrategy output (tricc.yaml outputs.cht)."
+  }
+}
