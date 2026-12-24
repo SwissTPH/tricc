@@ -72,7 +72,7 @@ the Helper library when a CQL define reads an earlier form or the project has En
 
 **B. End value: the order of its target process** (suggested by the user, 2026-12-10). An End item
 holds the order of the process it sends to (`PROCESS_ORDER`; an End without process or `pause`:
-`END_OF_INTERVENTION_ORDER` = 1000, after every process, custom ones included), not a boolean.
+`END_OF_INTERVENTION_ORDER` = 1000, after every process, custom ones included; 10000 since `PROCESS_ORDER` is in hundreds, feature/20261224-dmn-dispatch.md), not a boolean.
 The item is `integer`: FHIRPath `iif(<reached>, <order>)`, a constant when always reached, else
 CQL `if <reached> then <order> else null`. One question answers "skipped?" for any form: its process order is below
 the highest End value of the visit.

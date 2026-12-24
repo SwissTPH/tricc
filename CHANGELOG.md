@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `PROCESS_ORDER` (`tricc_oo/visitors/utils.py`) numbers the CPG processes in hundreds: triage 100,
+  emergency-care 200, registration 300, … (was 10, 20, 30), to leave room for the custom processes of
+  `tricc.yaml` `processes:` (+ 10 each) and the repeated segments of one process (+ 1) (#207). The
+  order of the processes is unchanged, but the values change in the FHIR / OpenSRP outputs: the
+  PlanDefinition `tricc-process-order` extension, the End item values, the `ProcessOrder` /
+  `SkippedProcess` CQL gates; an End without process now holds 10000 (was 1000), and a process neither
+  CPG nor declared gets 1510, 1520 … (was 160, 170 …).
 - A `true` / `false` literal now has the `boolean` data type (#121). A calculate whose later
   version is the literal `false` is OR-ed with its earlier versions, like any boolean calculate,
   instead of replacing them (`coalesce(false, …)`).
@@ -75,9 +82,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   output at load; patient data leaves a run-time choice that FHIR / OpenSRP write
   (`runtime_segment_dispatch`, `@tricc/capabilities-fhir` 1.2.0) and other outputs resolve to the
   first row (`W_DISPATCH_FIRST`). Static functions `Output()`, `HasCapability()`, `OutputOption()`
-  are folded per output in any expression. `@tricc/lang` 1.4.0 carries the functions, the feature
-  and the messages. A `dispatch` node in a page is refused (`E_DISPATCH_NODE_UNSUPPORTED`) until
-  phases 4 and 5.
+  are folded per output in any expression, from the project's statement or the one TRICC ships for
+  the output. A dispatch left with one target or nothing by patient data is an on / off: every output
+  writes the row condition as the segment's relevance; only 2+ targets need
+  `runtime_segment_dispatch`. Custom processes in `tricc.yaml` `processes:` (`after` a CPG process).
+  New messages `E_DISPATCH_INPUT_UNBOUND`, `W_ACTIVITY_ID_DUPLICATE`. The resolution is tested by
+  `tests/data/dispatch_vectors.json`, shared with DrawTRICC. `@tricc/lang` 1.4.0 carries the
+  functions, the feature and the messages. A `dispatch` node in a page is refused
+  (`E_DISPATCH_NODE_UNSUPPORTED`) until phases 4 and 5.
 - OpenSRP package: `push-to-fhir.sh` compiles the CQL Libraries to ELM (`compile-cql.sh`,
   cql-to-elm 3.8.0 with the app engine's options) and uploads it next to the CQL, so the app no
   longer compiles them on the phone; a CQL translation error stops the upload (#172)

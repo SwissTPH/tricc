@@ -2,7 +2,7 @@
 
 | Field             | Value |
 | ----------------- | ----- |
-| **Status**        | Approved (2026-12-24, RFC #207); phases 1–2 implemented on `feature/dmn-dispatch` |
+| **Status**        | Approved (2026-12-24, RFC #207); phases 1–2 implemented on `feature/dmn-dispatch`, review fixes per the shared contract C1–C15 (2026-12-24) |
 | **Branch target** | `feature/dmn-dispatch` → `develop` |
 | **Scope**         | `tricc_oo/models` (`project_config`: interventions, decision tables), `strategies/input/yaml.py`, `strategies/input/drawio.py`, `converters/decision_table.py`, `converters/cql_to_operation.py` (static functions), the static evaluator (lib phase 6), the walkthrough, `strategies/output/base_output_strategy.py`, `capabilities/*` (`runtime_segment_dispatch` feature), `tricc_oo/lang/errors.json` |
 | **Related**       | `../tricc-frontend/feature/20260826-deduced-process-wrapper.md` (taken up in §2.1); `20261111-block-params-and-start-node.md` §7 (static evaluation and pruning, phase 6), §18 (closed blocks); `20261123-decision-tables.md` (tables, hit policies, IFS expansion); `20261123-dmn-named-overrides.md` (binding inputs by name); `20261217-output-options.md` (RFC #197, output options); `../RFC-block-kinds-draft.md` (abstract blocks, `kind`); `../tricc-frontend/feature/20261028-snippets-tab-and-params.md` §7 (Configuration choice, preview) |
@@ -90,8 +90,8 @@ column of a new type, `activity`, and three new optional fields:
 
 ```yaml
 id: registration_variant
-hit_policy: unique                 # unique or first; collect is E_DISPATCH_HIT_POLICY
-runtime_abstract: null             # or the id of an abstract block (§4)
+hit_policy: unique                 # unique or first; collect (or any other) is E_DISPATCH_HIT_POLICY
+runtime_abstract: null             # or the id of an abstract block (§4); any other value is E_DISPATCH_KIND until §4
 on_no_match: error                 # error (default) or skip
 inputs:
   - { name: registry, type: boolean }
@@ -107,7 +107,9 @@ rules:
 
 - Inputs are declared as today: a name, a type, an optional `concept`. A dispatch table may have
   **no inputs**: its first row (or its only row) always matches.
-- A row's target may be **`null`: nothing is called**. "Only when X" is a table with one row
+- A row's target may be **`null`: nothing is called**. An empty cell, `null` or `-` in the
+  `activity` column all mean `null` (the editor writes YAML `null`). A target names an activity or
+  block **by id** only, never by name (C9). "Only when X" is a table with one row
   `[X, the-activity]` and `on_no_match: skip`, or two rows ending in `null`. This replaces
   applicability on segments (§2.1): one model, even if a one-row table is more than strictly
   needed.
@@ -117,8 +119,9 @@ rules:
 **1.2 Binding the inputs.** A dispatch binds the table's inputs by name, with the rules of a
 `DMN(…)` call with a `Tuple{…}` (`20261123-dmn-named-overrides.md`): a bound input takes the
 expression, evaluated where the dispatch is; an unbound input takes its column concept; an
-unbound input with no concept is the existing unbound-input error of RFC #101; an unknown name is
-`E_CALL_ARG_UNKNOWN`.
+unbound input with no concept is an error, `E_DISPATCH_INPUT_UNBOUND` (C7; an explicit
+`inputs: {x: null}` is a bound null); an unknown name is `E_CALL_ARG_UNKNOWN`. Binding names match
+input names exactly, case included (C11).
 
 ```yaml
 inputs:
@@ -135,7 +138,9 @@ inputs:
 | `OutputOption(path)` | the value of `outputs.<key>.<path>` after defaults (RFC #197), or null |
 
 They are static in the sense of lib §7.1, like a parameter (`{{p}}`), and **allowed in any
-expression**. The static evaluator folds them wherever they appear (opportunistic folding, lib
+expression**. When `tricc.yaml` has no `capabilities:` (or none for that output) they read the
+statement TRICC ships for the output (`tricc_oo/data/capabilities/`, copies of `capabilities/*`), so
+`HasCapability()` is never unresolved for a known output (C14). The static evaluator folds them wherever they appear (opportunistic folding, lib
 §7.3); a static decision (Configuration choice) or a static dispatch requires them to fold.
 
 ### 2. Segments in the intervention, and dispatch between them
@@ -158,16 +163,32 @@ interventions:
         inputs: { stabilised: 'not (not "stabilised") and not "danger_sign"' }
 ```
 
-- An entry has `process` (a CPG process), then `activity` (an id) or `dispatch` + `inputs`
+- An entry has `process` (a CPG process or a custom process, below), then `activity` (an id) or `dispatch` + `inputs`
   (§2.2), and optionally `args`. Nothing else: **no applicability** on a segment; a segment that
   runs only under a condition is a dispatch (§1.1, `null` target or `skip`). Logic that needs more
   is drawn in the activity.
-- **Process order.** Each process has a number, in tens, from `PROCESS_ORDER`
-  (`tricc_oo/visitors/utils.py`, CPG order: triage 10, emergency-care 20, registration 30, …).
-  Segments run in that order. **Several entries may have the same process**, as several segment
-  pages can today: they keep their list order and the second gets the number + 1, the third + 2
-  (registration 30, 31, 32). More than nine is `E_SEGMENT_PROCESS_FULL`. The map is hard-coded
-  in tricc_oo for now; it moves to the organisation's preferences when those exist.
+- **Process order.** Each process has a number, in hundreds, from `PROCESS_ORDER`
+  (`tricc_oo/visitors/utils.py`, CPG order: triage 100, emergency-care 200, registration 300, …;
+  the FHIR / OpenSRP process orders use the same values, C2). Segments run in that order.
+  **Several entries may have the same process**, as several segment pages can today: they keep
+  their list order and the second gets the number + 1, the third + 2 (registration 300, 301, 302).
+  More than nine is `E_SEGMENT_PROCESS_FULL`. The CPG map is hard-coded in tricc_oo for now; it
+  moves to the organisation's preferences when those exist.
+- **Custom processes** (C2). A project declares them in `tricc.yaml`:
+
+  ```yaml
+  processes:
+    - { id: follow-up-visit, after: registration }   # numbered after registration: 310
+    - { id: pre-check }                               # no `after`: starts at 0
+  ```
+
+  A custom process after CPG process X gets X's number + 10 × k (k = 1, 2, … in declaration order
+  among the customs after X); without `after`, 0, 10, 20 … in declaration order. `after` must name a
+  CPG process, and an id may not be a CPG process, `main` or declared twice (`E_SEGMENT_PROCESS`;
+  more than nine customs after one process too). A segment entry may name a CPG or a declared custom
+  process; anything else is `E_SEGMENT_PROCESS`. `main` is reserved: never a segment's process. A
+  **process label** is a label equal to a CPG process or a declared custom process. The process chain
+  and the FHIR / OpenSRP process orders place a custom process by its number.
 - **Any activity can be a segment.** Listing it in `segments:` makes it one (elevate); removing the
   entry makes it an ordinary activity again (downgrade). The page does not change: its root is
   `activity_start`, and a `start` root is read as `activity_start` in an intervention that has
@@ -179,8 +200,10 @@ interventions:
   segment by itself: only a `segments:` entry (or a drawn start page, below) does.
   - The editor no longer separates segments from activities. When an entry's process is chosen,
     it offers the activities with that process label first.
-  - An entry without `process` takes the activity's process label; none or several is
-    `E_SEGMENT_PROCESS`. A process label that differs from the entry's process is not an error.
+  - An entry without `process` takes the activity's process: the `process:` of a page rooted by
+    `start` (C3), else its process label; none or several is `E_SEGMENT_PROCESS`. A dispatch entry
+    without `process` takes the one process all its real targets share (C6). A process label that
+    differs from the entry's process is not an error.
   - An old `process: x` on an activity is read as the label `x` and written as `labels`.
   - Labels are for authoring; tricc_oo reads them only for the process (this section and
     "Without `segments:`").
@@ -191,11 +214,22 @@ interventions:
   intervention on its own (`runner.py`), so segments of two interventions never merge.
 - **The activity list is computed**: the segments' activities and the activities they reach. A
   `activity:` list may stay, for activities reached otherwise (by a task, a block); an activity in
-  it that nothing reaches is reported, as today.
+  it that nothing reaches is reported, as today. Activities are looked up by id in every
+  intervention's `activity:` list and the `activities/` folder; two different files with the same id
+  are `W_ACTIVITY_ID_DUPLICATE` (naming both; the intervention's own file, else the first, is read).
+- **Which interventions are planned.** An output plans (and writes `.tricc-segments/…` for) the
+  interventions it builds (`outputs.<key>.interventions`) and the interventions they require (read
+  for their concepts); a dispatch error in an intervention it does not build does not stop it.
 - **Without `segments:`** an intervention works as today: the flat `activity:` list, and every
-  page rooted by `start` is a segment of its process: its one process label (or its old
-  `process`); none or several is `E_SEGMENT_PROCESS`. An intervention cannot use both:
-  `segments:` together with a listed `start` page is `E_SEGMENT_MIXED`.
+  page rooted by `start` is a segment of its process. **A page rooted by `start` keeps its
+  `process:` exactly as written**, on read and on write, whatever its value (CPG, custom, `main`),
+  and no label is required (C3); one with no `process` takes its one process label, several is
+  `E_SEGMENT_PROCESS`. `labels` are for pages rooted by `activity_start`.
+- **Mixing** (C4). An intervention with `segments:` may still list in `activity:` a page rooted by
+  `start` if a segment entry runs it: that page is read as `activity_start`. A listed `start` page
+  that no entry runs is `E_SEGMENT_MIXED`. In the editor, the first action that gives a legacy
+  intervention `segments:` converts all its listed drawn pages into rows at once (C5); `segments: []`
+  is never written, and the exporter rejects it.
 - **draw.io projects** (no `tricc.yaml`) have no interventions: every page with a main start and a
   process is one segment, as today.
 
@@ -208,11 +242,27 @@ interventions:
   listed in no build; `I_DISPATCH_RESOLVED` names them).
 - No row, or a `null` target: `on_no_match: error` is `E_DISPATCH_NO_MATCH` naming the output;
   `skip` and a `null` target drop the entry.
-- **Inputs that read patient data** leave several rows. An output whose statement has the
-  feature `runtime_segment_dispatch` gets the entry as a dispatch (the remaining rows, their
-  conditions and targets) and writes the choice itself. It is not turned into one applicability
-  per target: that would hide the choice from the author and lose the exclusivity check. Any other
-  output uses the first row left, with `W_DISPATCH_FIRST`.
+- **Inputs that read patient data** leave rows under conditions. Each row's run-time condition is
+  its own, and under `first` none of the earlier rows' (`not Coalesce(earlier, false)`).
+  - **On / off** (C1): exactly one real target left, and the alternative is nothing (the other rows
+    left have a `null` target, or no row matches). It is not a switch: **every output** writes the
+    target's row condition as the relevance of the generated segment page, which gates its call and
+    its end, so the rest of the process chain goes on when the segment is skipped. No
+    `W_DISPATCH_FIRST`. A table whose `on_no_match` is `error` but whose only row left holds under a
+    condition is an on / off too: a run-time no match cannot raise `E_DISPATCH_NO_MATCH`.
+  - **Switch**: two real targets or more. An output whose statement has the feature
+    `runtime_segment_dispatch` gets the entry as a dispatch (the remaining rows, their conditions and
+    targets) and writes the choice itself. It is not turned into one applicability per target: that
+    would hide the choice from the author and lose the exclusivity check. Any other output uses the
+    first row left (which may be `null`), with `W_DISPATCH_FIRST`.
+- **One algorithm** (C8). `tricc_oo/converters/segments.py` `resolve_entry` is the reference;
+  `tests/data/dispatch_vectors.json` holds cases `{name, table, entry_inputs, output,
+  statement_features, expected}` (`static`, `onoff`, `switch`, `first`, `error`) and a numbering
+  section (custom processes, entries, numbers). tricc-frontend copies the file unchanged into its
+  tests, and its preview uses the same algorithm.
+- Targets and arguments: every row target must exist (`E_DISPATCH_TARGET_UNKNOWN`), an `args.<p>`
+  value for a parameter its target does not declare is `E_DISPATCH_ARGS` (C12), and a non-null
+  `runtime_abstract` is `E_DISPATCH_KIND` (C10, phase 4 not built).
 - **Who has `runtime_segment_dispatch`: FHIR only, for now** (OpenSRP inherits it, its statement
   `extends` FHIR). FHIR writes one Questionnaire per remaining target, each started by its
   row condition; a concept that only some targets ask is simply missing from the encounter when
@@ -221,7 +271,10 @@ interventions:
   would make their same-name concepts merge across targets (versions, inheritance), which is not
   worth it here.
 - **Applicability at export.** An activity whose applicability folds to `false` for an output is
-  dropped from that output's build, with the activities reached only from it.
+  dropped from that output's build, with the activities reached only from it: a segment entry's
+  activity, and a dispatch target (it counts as `null` for that output). **Not done yet**: an
+  activity reached by a Go to keeps its folded `false` applicability and stays in the build (lib
+  phase 6).
 
 Segments and dispatch entries are resolved at load: they need no graph pruning (lib phase 6) and
 ship first (phase 1).
@@ -303,24 +356,27 @@ and abstract blocks (block-kinds RFC).
 | `E_DISPATCH_TABLE_UNKNOWN` | error | a dispatch names no table of the project |
 | `E_DISPATCH_TARGET_UNKNOWN` | error | a row's target is not an activity, block or segment of the project |
 | `E_DISPATCH_TABLE_IN_EXPRESSION` | error | `DMN(…)` on a dispatch table |
-| `E_DISPATCH_HIT_POLICY` | error | the hit policy is not `unique` or `first` |
+| `E_DISPATCH_HIT_POLICY` | error | the hit policy of a dispatch table is not `unique` or `first` (`collect` included) |
 | `E_DMN_OVERLAP` | error | (existing) two rows of a `unique` table can match together |
-| `E_CALL_ARG_UNKNOWN` | error | (existing) a binding names no input of the table |
+| `E_CALL_ARG_UNKNOWN` | error | (existing) a binding names no input of the table (names match exactly, case included) |
+| `E_DISPATCH_INPUT_UNBOUND` | error | an input the dispatch does not bind and whose column has no `concept` |
 | `E_STATIC_UNRESOLVED` | error | (lib §7.3) a binding of a static page dispatch does not fold |
 | `E_DISPATCH_NO_MATCH` | error | no row is left for an output, and `on_no_match` is `error` |
-| `E_DISPATCH_KIND` | error | `runtime_abstract` is not an abstract block, or a target is not of that kind |
+| `E_DISPATCH_KIND` | error | `runtime_abstract` is not an abstract block, or a target is not of that kind (until §4: any non-null `runtime_abstract` used by a dispatch) |
 | `E_DISPATCH_ARGS` | error | an argument the target does not declare; `args.*` columns with `runtime_abstract` |
-| `E_SEGMENT_PROCESS` | error | a segment entry has no `process` and its activity not exactly one process label; a start page without `segments:` has not exactly one process label |
-| `E_SEGMENT_MIXED` | error | an intervention has `segments:` and also lists a page rooted by `start` |
+| `E_SEGMENT_PROCESS` | error | a segment entry has no `process` and its activity not exactly one process; an entry's process is neither CPG nor declared custom, or is `main`; a start page without `segments:` and without `process` has several process labels; a `processes:` declaration that cannot be numbered |
+| `E_SEGMENT_MIXED` | error | an intervention has `segments:` and also lists a page rooted by `start` that no entry runs |
 | `E_SEGMENT_ENTRY` | error | an entry has both or neither of `activity` and `dispatch`, or a field outside §2.1 (`applicability` included) |
 | `E_SEGMENT_PROCESS_FULL` | error | more than nine entries of one process in an intervention |
-| `W_DISPATCH_FIRST` | warning | intervention dispatch, several rows left, the output lacks `runtime_segment_dispatch` |
+| `W_DISPATCH_FIRST` | warning | intervention dispatch, 2+ real targets left, the output lacks `runtime_segment_dispatch` |
+| `W_ACTIVITY_ID_DUPLICATE` | warning | two different files define the same activity id (both named) |
 | `W_DISPATCH_PROVIDES` | warning | targets of a static dispatch, or the targets left in a runtime segment dispatch, do not produce the same concepts; lists them per target |
 | `W_STATIC_EMPTY_PATH` | warning | (lib §7.5) `on_no_match: skip` left no target in a page |
 | `I_DISPATCH_RESOLVED` | info | per output and dispatch: the row chosen and the targets left out (prune report) |
 
-Messages go to `tricc_oo/lang/errors.json` with `fix.export` / `fix.editor`, shared with
-DrawTRICC.
+Messages go to `tricc_oo/lang/errors.json` with `fix.export` / `fix.editor` and `message_cases`,
+shared with DrawTRICC: its pending messages (`pending-lang.ts`) are copied verbatim (same codes, same
+placeholders), so switching to `@tricc/lang` 1.4.0 changes nothing visible (C15).
 
 ### 6. Tests
 
@@ -330,12 +386,17 @@ DrawTRICC.
 - Static functions: `Output()`, `HasCapability()`, `OutputOption()` per statement, including
   `extends` (CHT HF from CHT) and option defaults; folded in an ordinary condition.
 - Intervention segments: built segment pages (ids stable across builds, calls); two entries
-  with the same process numbered 30, 31 in list order; `process` from the activity's process label; an old `process` read as a label;
+  with the same process numbered 300, 301 in list order; custom processes (after X, without after); `process` from the activity's process label; an old `process` read as a label;
   a `start` root read as `activity_start`; the computed activity list; an intervention without
   `segments:` builds as today; `E_SEGMENT_*`; equivalence: Global with drawn segment pages and
   with entries gives the same forms.
 - Intervention dispatch: one row, no row (error / skip), several rows with and without
-  `runtime_segment_dispatch`; activities reached only from a left-out segment are not built.
+  `runtime_segment_dispatch`; activities reached only from a left-out segment are not built; on / off
+  built on CHT and FHIR (the segment skipped when its condition is false, the chain going on); a
+  `first` table with several conditional rows on FHIR; `outputs.<key>.interventions` with segments;
+  draw.io activities through segments; interventions with and without `segments:` in one project; a
+  listed `start` page an entry runs; empty / `null` / `-` targets; the shared vectors
+  (`tests/data/dispatch_vectors.json`).
 - Static page dispatch: one row, no row, `first` vs `unique`, mixed activity / block targets,
   per-row arguments, a target left out is not built from that call.
 - Runtime page dispatch: kind checks; pruning to one row gives a plain block call; the
@@ -414,4 +475,33 @@ None.
   label that is a CPG process name is a process label. A segment row looks for activities whose
   process labels match its process. An old `process` is read as a label (@delcroip).
 - 2026-12-24: approved (@delcroip).
+- 2026-12-24: C1, on / off segments: one target or nothing left after folding is the segment's
+  start condition in every output (the row condition as the relevance of the segment page, its call
+  and its ends); only 2+ targets need `runtime_segment_dispatch`, else the first row with
+  `W_DISPATCH_FIRST` (@delcroip).
+- 2026-12-24: C2, CPG processes in hundreds in `PROCESS_ORDER` (FHIR / OpenSRP orders follow);
+  custom processes in `tricc.yaml` `processes:` (after X: X + 10 × k; without after: 0, 10, 20 …);
+  `main` reserved; repeats + 1, more than nine `E_SEGMENT_PROCESS_FULL` (@delcroip).
+- 2026-12-24: C3, a page rooted by `start` keeps its `process:` as written; `labels` are for
+  `activity_start` pages (@delcroip).
+- 2026-12-24: C4, a listed `start` page that a segment entry runs is read as `activity_start`; one
+  that no entry runs is `E_SEGMENT_MIXED` (@delcroip).
+- 2026-12-24: C5, the editor converts all listed drawn pages into rows at once when an intervention
+  gets `segments:`; `segments: []` is never written (@delcroip).
+- 2026-12-24: C6, a dispatch entry without `process` takes the one process label its real targets
+  share (@delcroip).
+- 2026-12-24: C7, an unbound dispatch input with no concept is `E_DISPATCH_INPUT_UNBOUND`; an explicit
+  null binding round-trips (@delcroip).
+- 2026-12-24: C8, the exporter's resolution is the reference, tested by `tests/data/dispatch_vectors.json`,
+  which the editor copies unchanged (@delcroip).
+- 2026-12-24: C9, an empty cell, `null` or `-` target is `null`; targets by id only (@delcroip).
+- 2026-12-24: C10, any non-null `runtime_abstract` used by a dispatch is `E_DISPATCH_KIND` until
+  phase 4 (@delcroip).
+- 2026-12-24: C11, binding names match input names exactly (@delcroip).
+- 2026-12-24: C12, an `args.<p>` value for a parameter the target does not declare is
+  `E_DISPATCH_ARGS` (@delcroip).
+- 2026-12-24: C13, `hit_policy: collect` on a dispatch table is `E_DISPATCH_HIT_POLICY` (@delcroip).
+- 2026-12-24: C14, static functions read the bundled statement of the output when `tricc.yaml` has no
+  `capabilities:` (@delcroip).
+- 2026-12-24: C15, the editor's pending messages are copied verbatim from `errors.json` (@delcroip).
 

@@ -206,7 +206,8 @@ interventions:
   activity can target a draw.io page id and the other way round. Activity / page ids
   must be unique across both formats.
 - **Segments:** an intervention may list `segments:` instead of drawing segment pages; tricc_oo
-  builds them per output (`{ -o }/.tricc-segments/`), and `activity:` becomes optional. See
+  builds them per output (`{ -o }/.tricc-segments/`), and `activity:` becomes optional. A project may
+  declare custom processes for them (`processes: [{id: follow-up-visit, after: registration}]`). See
   `docs/tricc-elements.md` (Intervention segments and dispatch).
 - **Output path is still `-o`**, not a YAML key. With interventions:
 
