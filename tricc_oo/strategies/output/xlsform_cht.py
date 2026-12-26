@@ -51,6 +51,7 @@ def _cht_condition_reference_names(node):
 
 @register_output_strategy("XLSFormCHTStrategy")
 class XLSFormCHTStrategy(XLSFormCDSSStrategy):
+    output_key = "cht"
     # decision table calls stay calls: cht:extension-lib('dmn-<project>.js', …), the library
     # written next to the forms (feature/20261123-decision-tables.md)
     decision_table_calls = True

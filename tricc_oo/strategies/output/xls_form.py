@@ -100,6 +100,7 @@ OPERATOR_COALESCE_FALLBACK = {
 
 @register_output_strategy("XLSFormStrategy")
 class XLSFormStrategy(BaseOutPutStrategy):
+    output_key = "xlsform"
     # keep decision table calls (DMN_CALL): large tables are read from an instance
     decision_table_calls = True
     # keep calculate function calls (FUNCTION_CALL), written inline, so a body this output

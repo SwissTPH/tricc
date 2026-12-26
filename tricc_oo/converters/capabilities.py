@@ -563,6 +563,25 @@ def output_key(strategy: str, statements: Sequence[ResolvedStatement]) -> Option
     return next((s.options["key"] for s in statements if s.strategy == strategy and s.options), None)
 
 
+def registered_output_key(strategy: str) -> Optional[str]:
+    """The ``output_key`` the registered output strategy ``strategy`` declares; None when it declares none or
+    is not registered. The class's own attribute only: a subclass that sets none does not take its
+    parent's key."""
+    import tricc_oo.strategies  # noqa: F401 — the built-in strategies register on import
+    from tricc_oo.strategies.registry import OUTPUT_STRATEGIES
+
+    cls = OUTPUT_STRATEGIES.get(strategy)
+    return cls.__dict__.get("output_key") if cls is not None else None
+
+
+def strategy_output_key(strategy: str, statement: Optional[ResolvedStatement] = None) -> str:
+    """The ``outputs`` key the static functions use for ``strategy`` (``Output()``,
+    feature/20261224-dmn-dispatch.md §1.3): the ``options.key`` of ``statement`` (the project's or
+    the built-in one), else the strategy's ``output_key``, else the strategy name."""
+    key = statement.options.get("key") if statement is not None and statement.options else None
+    return key or registered_output_key(strategy) or strategy
+
+
 def _path(parts: Iterable[Any]) -> str:
     return "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in parts)
 

@@ -212,6 +212,7 @@ class OpenSRPStrategy(FHIRStrategy):
         composition: The top-level Composition resource dict (built at export time).
         process_chain: Ordered non-empty process names (graph discovery order).
     """
+    output_key = "opensrp"
 
     processes = ["main"]
 

@@ -37,6 +37,7 @@ def _comma_join_survey_trigger_refs(*chunks: str) -> str:
 
 @register_output_strategy("XLSFormCDSSStrategy")
 class XLSFormCDSSStrategy(XLSFormStrategy):
+    output_key = "cdss"
 
     def process_export(self, start_pages, **kwargs):
         self.activity_export(start_pages[self.processes[0]], **kwargs)

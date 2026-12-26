@@ -60,6 +60,7 @@ CONCEPT_COLUMNS = [
 
 @register_output_strategy("OpenMRSStrategy")
 class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
+    output_key = "openmrs"
     processes = ["main"]
     project = None
     output_path = None

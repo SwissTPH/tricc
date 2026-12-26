@@ -265,6 +265,34 @@ class TestStaticFunctions:
     def test_output_without_statement_uses_the_builtin_key(self):
         assert fold_text("Output()", ctx("XLSFormCHTHFStrategy", None)).value == "cht_hf"
 
+    def test_each_builtin_strategy_declares_the_key_of_its_statement(self):
+        from tricc_oo.converters.capabilities import builtin_statement, registered_output_key
+        from tricc_oo.strategies.registry import OUTPUT_STRATEGIES
+
+        names = {name for name, cls in OUTPUT_STRATEGIES.items() if cls.__module__.startswith("tricc_oo.")}
+        assert names >= {"XLSFormStrategy", "FHIRStrategy", "OpenSRPStrategy", "XLSFormCHTHFStrategy"}
+        for name in names:
+            built_in = builtin_statement(name)
+            assert built_in is not None, f"{name} has no built-in statement"
+            assert registered_output_key(name) == built_in.options["key"], name
+
+    def test_output_of_a_plugin_strategy_without_statement(self, monkeypatch):
+        from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
+        from tricc_oo.strategies.registry import OUTPUT_STRATEGIES
+
+        class MyPluginStrategy(BaseOutPutStrategy):
+            output_key = "mine"
+
+        class MyOtherStrategy(MyPluginStrategy):  # does not take its parent's key
+            pass
+
+        monkeypatch.setitem(OUTPUT_STRATEGIES, "MyPluginStrategy", MyPluginStrategy)
+        monkeypatch.setitem(OUTPUT_STRATEGIES, "MyOtherStrategy", MyOtherStrategy)
+        assert fold_text("Output()", ctx("MyPluginStrategy", None)).value == "mine"
+        assert fold_text("OutputOption('x')", ctx("MyPluginStrategy", None, {"mine": {"x": 1}})).value == 1
+        assert fold_text("Output()", ctx("MyOtherStrategy", None)).value == "MyOtherStrategy"
+        assert fold_text("Output()", ctx("UnregisteredStrategy", None)).value == "UnregisteredStrategy"
+
     def test_has_capability_features_and_contexts(self):
         fhir = ctx("FHIRStrategy", "fhir")
         assert fold_text("HasCapability('runtime_segment_dispatch')", fhir).value is True

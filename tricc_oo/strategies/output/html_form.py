@@ -19,6 +19,7 @@ logger = logging.getLogger("default")
 
 @register_output_strategy("HTMLStrategy")
 class HTMLStrategy(InlineDecisionTables, BaseOutPutStrategy):
+    output_key = "html"
     processes = ["main"]
     project = None
     output_path = None

@@ -45,6 +45,7 @@ YESNO_FALSE_NAMES = {"false", "no", "0", "n"}
 
 @register_output_strategy("DHIS2Strategy")
 class DHIS2Strategy(InlineDecisionTables, BaseOutPutStrategy):
+    output_key = "dhis2"
     processes = ["main"]
     # program rule expressions have no null literal: null is written false
     null_values = False

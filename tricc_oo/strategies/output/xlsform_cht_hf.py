@@ -15,6 +15,7 @@ logger = logging.getLogger("default")
 
 @register_output_strategy("XLSFormCHTHFStrategy")
 class XLSFormCHTHFStrategy(XLSFormCHTStrategy):
+    output_key = "cht_hf"
 
     def inputs_group_contexts(self) -> frozenset:
         """The form is opened on the health facility: its location / facility populates are

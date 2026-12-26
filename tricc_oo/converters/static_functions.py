@@ -27,20 +27,6 @@ logger = logging.getLogger("default")
 STATIC_FUNCTIONS = ("Output", "HasCapability", "OutputOption")
 E_STATIC_UNRESOLVED = "E_STATIC_UNRESOLVED"
 
-#: the ``outputs`` key of each built-in strategy, when the project loads no statement for it
-#: (the ``options.key`` of ``capabilities/<package>/statement.json``)
-BUILTIN_OUTPUT_KEYS: Dict[str, str] = {
-    "XLSFormStrategy": "xlsform",
-    "XLSFormCDSSStrategy": "cdss",
-    "XLSFormCHTStrategy": "cht",
-    "XLSFormCHTHFStrategy": "cht_hf",
-    "FHIRStrategy": "fhir",
-    "OpenSRPStrategy": "opensrp",
-    "HTMLStrategy": "html",
-    "OpenMRSStrategy": "openmrs",
-    "DHIS2Strategy": "dhis2",
-}
-
 
 class TriccStaticError(ValueError):
     """A static function that cannot be folded.
@@ -110,17 +96,14 @@ class StaticContext:
     ) -> "StaticContext":
         """The context of ``strategy``: its first active statement of the project, else the statement TRICC
         ships for it (C14: ``HasCapability()`` is never unresolved for a known output); its key is the
-        statement's ``options.key``, else the built-in key of the strategy (or its name, for a plugin
-        strategy)."""
+        statement's ``options.key``, else the ``output_key`` the strategy declares, else its name
+        (:func:`~tricc_oo.converters.capabilities.strategy_output_key`)."""
+        from tricc_oo.converters.capabilities import builtin_statement, strategy_output_key
+
         statement = next((s for s in statements or () if s.strategy == strategy), None)
         if statement is None:
-            from tricc_oo.converters.capabilities import builtin_statement
-
             statement = builtin_statement(strategy)
-        key = None
-        if statement is not None and statement.options:
-            key = statement.options.get("key")
-        key = key or BUILTIN_OUTPUT_KEYS.get(strategy) or strategy
+        key = strategy_output_key(strategy, statement)
         block = (outputs or {}).get(key) or {}
         defaults: Dict[str, Any] = {}
         if statement is not None and statement.options:

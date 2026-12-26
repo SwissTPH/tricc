@@ -397,6 +397,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         valuesets: Dict mapping list_name → ValueSet resource dict.
         binaries: List of Binary resource dicts (images).
     """
+    output_key = "fhir"
 
     processes = ["main"]
     # calculate functions are kept as FUNCTION_CALL: FHIRPath writes the body inline, CQL calls

@@ -103,6 +103,10 @@ class BaseOutPutStrategy(abc.ABC):
     # false and null is written false, so expressions are simplified again at serialization
     # with that logic (fix/20261202-simplify-operations.md)
     null_values = True
+    # the tricc.yaml ``outputs.<key>`` this strategy reads, when no capability statement gives one
+    # (its ``options.key`` comes first; ``strategy_output_key``). Each strategy sets its own: a
+    # subclass does not share its parent's block.
+    output_key = None
     _serializing = False
     project = None
     output_path = None
