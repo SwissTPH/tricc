@@ -1,0 +1,191 @@
+"""Output implementations registered by decorator and the statement parts generated from them
+(feature/20261226-function-registry.md §2, §3)."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import warnings
+
+import pytest
+
+import tricc_oo.strategies  # noqa: F401  (registers the built-in strategies)
+from tricc_oo.models.base import TriccOperator
+from tricc_oo.strategies.output import statements
+from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
+from tricc_oo.strategies.output.registry import (
+    implementation,
+    implementations,
+    implements,
+    not_implemented,
+    operator_docs,
+    supported_operators,
+)
+from tricc_oo.strategies.registry import OUTPUT_STRATEGIES, register_output_strategy
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class _Parent(BaseOutPutStrategy):
+    @implements(TriccOperator.AGE_MONTH, doc="parent text")
+    def write_age(self, refs, original_references=None):
+        return "parent"
+
+    @implements(TriccOperator.AND)
+    def tricc_operation_and(self, refs, original_references=None):
+        return " and ".join(refs)
+
+
+class _Child(_Parent):
+    @implements(TriccOperator.AGE_MONTH, doc="child text")
+    def write_age_differently(self, refs, original_references=None):
+        return "child"
+
+
+class _Refuses(_Parent):
+    @not_implemented(TriccOperator.AND)
+    def tricc_operation_and(self, refs, original_references=None):
+        raise NotImplementedError("no and here")
+
+
+class _Inherits(_Parent):
+    pass
+
+
+def _bare(cls):
+    """An instance without ``__init__``; the abstract methods stubbed (the writers only format text)."""
+    abstract = getattr(cls, "__abstractmethods__", ())
+    if abstract:
+        cls = type(f"{cls.__name__}Probe", (cls,), {name: (lambda *a, **k: None) for name in abstract})
+    return cls.__new__(cls)
+
+
+# ---------------------------------------------------------------- MRO
+
+
+def test_an_inherited_operator_keeps_its_doc():
+    found = implementation(_Inherits, TriccOperator.AGE_MONTH)
+    assert found.owner is _Parent and found.doc == "parent text"
+    assert _bare(_Inherits).operator_method(TriccOperator.AGE_MONTH)([]) == "parent"
+
+
+def test_a_subclass_registration_replaces_method_and_doc():
+    found = implementation(_Child, TriccOperator.AGE_MONTH)
+    assert found.owner is _Child and found.doc == "child text" and found.method == "write_age_differently"
+    assert _bare(_Child).operator_method(TriccOperator.AGE_MONTH)([]) == "child"
+    assert operator_docs(_Child) == {TriccOperator.AGE_MONTH: "child text"}
+
+
+def test_not_implemented_takes_an_inherited_operator_away():
+    assert TriccOperator.AND not in supported_operators(_Refuses)
+    assert TriccOperator.AND in supported_operators(_Parent)
+    with pytest.raises(NotImplementedError, match="no and here"):
+        _bare(_Refuses).operator_method(TriccOperator.AND)(["a", "b"])
+
+
+def test_unregistered_operator_has_no_writer():
+    assert _bare(_Parent).operator_method(TriccOperator.OR) is None
+
+
+def test_the_naming_convention_still_counts_with_a_warning():
+    class _Old(BaseOutPutStrategy):
+        def tricc_operation_or(self, refs, original_references=None):
+            return " or ".join(refs)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        found = implementation(_Old, TriccOperator.OR)
+    assert found is not None and not found.declared and found.doc is None
+    assert any(issubclass(w.category, DeprecationWarning) and "@implements" in str(w.message) for w in caught)
+
+
+def test_one_operator_registered_twice_in_a_class_fails():
+    class _Twice(BaseOutPutStrategy):
+        @implements(TriccOperator.OR)
+        def a(self, refs, original_references=None):
+            return ""
+
+        @implements(TriccOperator.OR)
+        def b(self, refs, original_references=None):
+            return ""
+
+    with pytest.raises(TypeError, match="OR"):
+        implementations(_Twice)
+
+
+def test_contexts_are_separate():
+    fhir = OUTPUT_STRATEGIES["FHIRStrategy"]
+    assert implementation(fhir, TriccOperator.AGE_MONTH, "library").supported
+    assert not implementation(fhir, TriccOperator.AGE_MONTH, "inline").supported
+    assert supported_operators(fhir)[TriccOperator.AND] == ["inline", "library"]
+
+
+@pytest.mark.parametrize("name", sorted(OUTPUT_STRATEGIES))
+def test_built_in_writers_are_all_declared(name):
+    cls = OUTPUT_STRATEGIES[name]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        assert all(found.declared for found in implementations(cls).values())
+
+
+# ---------------------------------------------------------------- generated statements
+
+
+def test_generated_statements_are_the_committed_files():
+    assert statements.stale() == []
+
+
+@pytest.fixture
+def capabilities_copy(tmp_path):
+    shutil.copytree(statements.CAPABILITIES_DIR, tmp_path / "capabilities")
+    return tmp_path / "capabilities"
+
+
+def test_drift_check_fails_on_a_stale_statement(capabilities_copy):
+    path = capabilities_copy / "xlsform" / "statement.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["functions"].remove("Abs")
+    path.write_text(statements.dump_statement(data), encoding="utf-8")
+    assert statements.stale(str(capabilities_copy), None) == [str(path)]
+    assert statements.write(str(capabilities_copy), None) == [str(path)]
+    assert "Abs" in json.loads(path.read_text(encoding="utf-8"))["functions"]
+
+
+def test_gen_capabilities_script_check_passes_on_the_repository():
+    result = subprocess.run(
+        [sys.executable, os.path.join(ROOT, "scripts", "gen-capabilities.py"), "--check"], capture_output=True,
+        text=True, cwd=ROOT,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+
+
+def test_a_plugin_strategy_generates_its_statement(tmp_path):
+    fhir = OUTPUT_STRATEGIES["FHIRStrategy"]
+
+    @register_output_strategy("TestPluginStrategy")
+    class _Plugin(fhir):
+        @implements(TriccOperator.MATCHES)
+        def tricc_operation_matches(self, refs, original_references=None):
+            return f"Matches({refs[0]}, {refs[1]})"
+
+        @not_implemented(TriccOperator.POWER)
+        def tricc_operation_power(self, refs, original_references=None):
+            raise NotImplementedError("no power")
+
+    try:
+        folder = tmp_path / "plugin"
+        folder.mkdir()
+        skeleton = {
+            "$schema": "../statement.schema.json", "id": "@acme/capabilities-plugin", "version": "0.1.0",
+            "strategy": "TestPluginStrategy", "lang": "^1.0.0",
+            "extends": {"package": "@tricc/capabilities-fhir", "version": "^1.0.0"}, "add": {}, "remove": {},
+        }
+        (folder / "statement.json").write_text(json.dumps(skeleton), encoding="utf-8")
+        assert statements.write(str(tmp_path), None) == [str(folder / "statement.json")]
+        written = json.loads((folder / "statement.json").read_text(encoding="utf-8"))
+        assert written["add"] == {"operators": {"MATCHES": ["library"]}, "functions": ["Matches"]}
+        assert written["remove"] == {"operators": {"POWER": ["library"]}}
+        assert statements.stale(str(tmp_path), None) == []
+    finally:
+        OUTPUT_STRATEGIES.pop("TestPluginStrategy", None)

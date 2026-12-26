@@ -15,7 +15,9 @@ from tricc_oo.converters.tricc_to_xls_form import get_export_name
 import datetime
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, InlineDecisionTables
 from tricc_oo.strategies.registry import register_output_strategy
+from tricc_oo.strategies.output.registry import implements
 from tricc_oo.models.base import (
+    TriccOperator,
     not_clean, TriccOperation,
     TriccNull, TriccStatic, TriccReference
 )
@@ -188,9 +190,9 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
             ref_expressions.append(r_expr)
 
         # build lower level
-        if hasattr(self, f"tricc_operation_{operation.operator}"):
-            callable = getattr(self, f"tricc_operation_{operation.operator}")
-            return callable(ref_expressions, original_references)
+        writer = self.operator_method(operation.operator)  # @implements (feature/20261226-function-registry.md)
+        if writer is not None:
+            return writer(ref_expressions, original_references)
         else:
             raise NotImplementedError(
                 f"This type of operation '{operation.operator}' is not supported in this strategy"
@@ -587,6 +589,7 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
             return self.get_tricc_operation_operand(expression)
 
     # Operation methods similar, but for string expressions
+    @implements(TriccOperator.EQUAL)
     def tricc_operation_equal(self, ref_expressions, original_references=None):
         if ref_expressions[1] == TriccStatic(True) or ref_expressions[1] is True or ref_expressions[1] == 'true':
             return f"{self._boolean(ref_expressions, '===', CIEL_YES, 'true')}"
@@ -598,6 +601,7 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
                 select, original_references[1], ref_expressions[1])
         return f"{ref_expressions[0]} === {ref_expressions[1]}"
 
+    @implements(TriccOperator.NOTEQUAL)
     def tricc_operation_not_equal(self, ref_expressions, original_references=None):
         if ref_expressions[1] == TriccStatic(True) or ref_expressions[1] is True or ref_expressions[1] == 'true':
             return f"!{self._boolean(ref_expressions, '===', CIEL_YES, 'true')}"
@@ -617,6 +621,7 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
     def number_truth(self, value: bool) -> str:
         return ">= 1" if value else "=== 0"
 
+    @implements(TriccOperator.AND)
     def tricc_operation_and(self, ref_expressions, original_references=None):
         if len(ref_expressions) == 1:
             return ref_expressions[0]
@@ -625,6 +630,7 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
         else:
             return "true"
 
+    @implements(TriccOperator.OR)
     def tricc_operation_or(self, ref_expressions, original_references=None):
         if len(ref_expressions) == 1:
             return ref_expressions[0]
@@ -633,30 +639,38 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
         else:
             return "true"
 
+    @implements(TriccOperator.NOT)
     def tricc_operation_not(self, ref_expressions, original_references=None):
         return f"!({ref_expressions[0]})"
 
+    @implements(TriccOperator.PLUS)
     def tricc_operation_plus(self, ref_expressions, original_references=None):
         return "(" + " + ".join(ref_expressions) + ")"
 
+    @implements(TriccOperator.MINUS)
     def tricc_operation_minus(self, ref_expressions, original_references=None):
         if len(ref_expressions) > 1:
             return " - ".join(map(str, ref_expressions))
         elif len(ref_expressions) == 1:
             return f"-{ref_expressions[0]}"
 
+    @implements(TriccOperator.MORE)
     def tricc_operation_more(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} > {ref_expressions[1]}"
 
+    @implements(TriccOperator.LESS)
     def tricc_operation_less(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} < {ref_expressions[1]}"
 
+    @implements(TriccOperator.MORE_OR_EQUAL)
     def tricc_operation_more_or_equal(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} >= {ref_expressions[1]}"
 
+    @implements(TriccOperator.LESS_OR_EQUAL)
     def tricc_operation_less_or_equal(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} <= {ref_expressions[1]}"
 
+    @implements(TriccOperator.SELECTED)
     def tricc_operation_selected(self, ref_expressions, original_references=None):
         """True when the answer (second reference) is chosen in the select (first reference).
 
@@ -673,52 +687,66 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
                 return f"({field} === {value})"
         return f"(({field} ?? []).includes({value}))"
 
+    @implements(TriccOperator.COUNT)
     def tricc_operation_count(self, ref_expressions, original_references=None):
         return f"({ref_expressions[0]} ?? []).length"
 
+    @implements(TriccOperator.MULTIPLIED)
     def tricc_operation_multiplied(self, ref_expressions, original_references=None):
         return "*".join(ref_expressions)
 
+    @implements(TriccOperator.DIVIDED)
     def tricc_operation_divided(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} / {ref_expressions[1]}"
 
+    @implements(TriccOperator.MODULO)
     def tricc_operation_modulo(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} % {ref_expressions[1]}"
 
+    @implements(TriccOperator.COALESCE)
     def tricc_operation_coalesce(self, ref_expressions, original_references=None):
         return f"coalesce({','.join(ref_expressions)})"
 
     def tricc_operation_module(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} % {ref_expressions[1]}"
 
+    @implements(TriccOperator.NATIVE)
     def tricc_operation_native(self, ref_expressions, original_references=None):
         if len(ref_expressions) > 0:
             return f"{ref_expressions[0]}({','.join(ref_expressions[1:])})"
 
+    @implements(TriccOperator.ISTRUE)
     def tricc_operation_istrue(self, ref_expressions, original_references=None):
         # return f"{ref_expressions[0]} === true"
         return f"{self._boolean(ref_expressions, '===', CIEL_YES, 'true')}"
 
+    @implements(TriccOperator.ISFALSE)
     def tricc_operation_isfalse(self, ref_expressions, original_references=None):
         # return f"{ref_expressions[0]} === false"
         return f"{self._boolean(ref_expressions, '===', CIEL_NO, 'false')}"
 
+    @implements(TriccOperator.PARENTHESIS)
     def tricc_operation_parenthesis(self, ref_expressions, original_references=None):
         return f"({ref_expressions[0]})"
 
+    @implements(TriccOperator.BETWEEN)
     def tricc_operation_between(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} >= {ref_expressions[1]} && {ref_expressions[0]} < {ref_expressions[2]}"
 
+    @implements(TriccOperator.ISNULL)
     def tricc_operation_isnull(self, ref_expressions, original_references=None):
         return f"isEmpty({ref_expressions[0]})"
 
+    @implements(TriccOperator.ISNOTNULL)
     def tricc_operation_isnotnull(self, ref_expressions, original_references=None):
         return f"!isEmpty{ref_expressions[0]})"
 
+    @implements(TriccOperator.ISNOTTRUE)
     def tricc_operation_isnottrue(self, ref_expressions, original_references=None):
         # return f"{ref_expressions[0]} !== true"
         return f"!{self._boolean(ref_expressions, '===', CIEL_YES, 'true')}"
 
+    @implements(TriccOperator.ISNOTFALSE)
     def tricc_operation_isnotfalse(self, ref_expressions, original_references=None):
         # return f"{ref_expressions[0]} !== false"
         return f"!{self._boolean(ref_expressions, '===', CIEL_NO, 'false')}"
@@ -729,6 +757,7 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
     def tricc_operation_notexist(self, ref_expressions, original_references=None):
         return f"typeof {ref_expressions[0]} === 'undefined'"
 
+    @implements(TriccOperator.CASE)
     def tricc_operation_case(self, ref_expressions, original_references=None):
         # Simplified, assuming list of conditions
         parts = []
@@ -737,6 +766,7 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
                 parts.append(f"if({ref_expressions[i]}, {ref_expressions[i+1]})")
         return " || ".join(parts)  # Simplified
 
+    @implements(TriccOperator.IFS)
     def tricc_operation_ifs(self, ref_expressions, original_references=None):
         # [[cond, value], …, default?] → (c1) ? v1 : (c2) ? v2 : default (null when none)
         if ref_expressions and isinstance(ref_expressions[0], list):
@@ -750,48 +780,61 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
         # Similar to case
         return self.tricc_operation_case(ref_expressions[1:])
 
+    @implements(TriccOperator.LIST_IF)
     def tricc_operation_list_if(self, ref_expressions, original_references=None):
         """Decision table ``rule_order`` result, space-separated as in XLSForm."""
         items = [f"(({i[0]}) ? {i[1]} : null)" if isinstance(i, list) else str(i) for i in ref_expressions]
         return f"[{', '.join(items)}].filter(v => v !== null).join(' ')"
 
+    @implements(TriccOperator.FLOOR)
     def tricc_operation_floor(self, ref_expressions, original_references=None):
         return f"Math.floor({ref_expressions[0]})"
 
+    @implements(TriccOperator.POWER)
     def tricc_operation_power(self, ref_expressions, original_references=None):
         return f"Math.pow({ref_expressions[0]}, {ref_expressions[1]})"
 
+    @implements(TriccOperator.IF)
     def tricc_operation_if(self, ref_expressions, original_references=None):
         return f"if({ref_expressions[0]}, {ref_expressions[1]}, {ref_expressions[2]})"
 
+    @implements(TriccOperator.CONTAINS)
     def tricc_operation_contains(self, ref_expressions, original_references=None):
         return f"contains({ref_expressions[0]}, {ref_expressions[1]})"
 
+    @implements(TriccOperator.EXISTS)
     def tricc_operation_exists(self, ref_expressions, original_references=None):
         parts = []
         for ref in ref_expressions:
             parts.append(f"!isEmpty{ref})")
         return " && ".join(parts)
 
+    @implements(TriccOperator.CAST_NUMBER)
     def tricc_operation_cast_number(self, ref_expressions, original_references=None):
         return f"Number({ref_expressions[0]})"
 
+    @implements(TriccOperator.CAST_INTEGER)
     def tricc_operation_cast_integer(self, ref_expressions, original_references=None):
         return f"Number({ref_expressions[0]})"
 
+    @implements(TriccOperator.ZSCORE)
     def tricc_operation_zscore(self, ref_expressions, original_references=None):
         # Simplified, assuming params
         return f"zscore({','.join(ref_expressions)})"
 
+    @implements(TriccOperator.DATETIME_TO_DECIMAL)
     def tricc_operation_datetime_to_decimal(self, ref_expressions, original_references=None):
         return f"decimal-date-time({ref_expressions[0]})"
 
+    @implements(TriccOperator.ROUND)
     def tricc_operation_round(self, ref_expressions, original_references=None):
         return f"round({ref_expressions[0]})"
 
+    @implements(TriccOperator.IZSCORE)
     def tricc_operation_izscore(self, ref_expressions, original_references=None):
         return f"izscore({','.join(ref_expressions)})"
 
+    @implements(TriccOperator.CONCATENATE)
     def tricc_operation_concatenate(self, ref_expressions, original_references=None):
         return f"concat({','.join(ref_expressions)})"
 

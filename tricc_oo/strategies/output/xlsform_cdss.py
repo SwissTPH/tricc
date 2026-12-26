@@ -11,6 +11,7 @@ from tricc_oo.models.base import (
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
 from tricc_oo.strategies.output.xls_form import XLSFormStrategy
 from tricc_oo.strategies.registry import register_output_strategy
+from tricc_oo.strategies.output.registry import implements
 from tricc_oo.models.lang import SingletonLangClass
 
 langs = SingletonLangClass()
@@ -133,11 +134,14 @@ class XLSFormCDSSStrategy(XLSFormStrategy):
             dob = self.default_dob_expression()
         return f"(today()-date({dob}))"
 
+    @implements(TriccOperator.AGE_DAY)
     def tricc_operation_age_day(self, ref_expressions, original_references=None):
         return f"int({self._days_since_birth(ref_expressions)})"
 
+    @implements(TriccOperator.AGE_MONTH)
     def tricc_operation_age_month(self, ref_expressions, original_references=None):
         return f"int({self._days_since_birth(ref_expressions)} div 30.25)"
 
+    @implements(TriccOperator.AGE_YEAR)
     def tricc_operation_age_year(self, ref_expressions, original_references=None):
         return f"int({self._days_since_birth(ref_expressions)} div 365.25)"

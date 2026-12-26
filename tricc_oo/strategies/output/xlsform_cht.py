@@ -13,7 +13,7 @@ from pyxform.xls2xform import convert
 from tricc_oo.models.lang import SingletonLangClass
 from tricc_oo.converters.fhir.populate_helper import ENCOUNTER_CONTEXT, populate_uses_inputs_group
 from tricc_oo.models.calculate import TriccNodeEnd, TriccNodePopulate
-from tricc_oo.models.base import TriccOperation, TriccReference
+from tricc_oo.models.base import TriccOperation, TriccOperator, TriccReference
 from tricc_oo.models.tricc import TriccNodeDisplayModel, TriccNodeInputModel
 from tricc_oo.serializers.xls_form import (
     SURVEY_MAP,
@@ -24,6 +24,7 @@ from tricc_oo.serializers.xls_form import (
 from tricc_oo.strategies.output.xlsform_cdss import XLSFormCDSSStrategy
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.strategies.output.xls_form import XLSFormStrategy
+from tricc_oo.strategies.output.registry import implements
 from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
 from tricc_oo.converters.duration import to_days
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
@@ -1251,6 +1252,7 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
             logger.error(f"Failed to download ODK Validate JAR: {str(e)}")
             return None
 
+    @implements(TriccOperator.GET_INHERITED_VALUE)
     def tricc_operation_get_inherited_value(self, ref_expressions, original_references=None):
         """The value inherited from earlier versions.
 
