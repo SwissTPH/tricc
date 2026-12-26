@@ -78,6 +78,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for a static `required` without relevance, otherwise a `SETMANDATORYFIELD` rule requires it
 
 ### Added
+- Capability statements generated from the output strategy classes (#210,
+  feature/20261226-statements-from-code.md): each strategy declares its contexts, data types, features,
+  limits and options model with a `capabilities = Capabilities(...)` class attribute;
+  `scripts/gen-capabilities.py` writes every `capabilities/<dir>/statement.json` flattened (no `add` /
+  `remove`; `extends` informational) with its `package.json`, and the statements carry translation keys
+  (`description_key`; English in `@tricc/lang` 1.6.0 `texts/en.json`). The statement loader reads a
+  flattened statement as it is and still resolves `add` / `remove` for a project's own statements. The
+  runner reads `outputs.<key>.interventions`, and OpenSRP `app_id`, through the options models. CI
+  generates before `check-npm-packages.mjs --worktree`. Capability packages: dhis2, opensrp, cdss, cht
+  1.3.0; fhir 1.4.0; html, openmrs, xlsform, cht-hf 1.2.0.
 - A function registry in code (#209, feature/20261226-function-registry.md): every CQL function is
   declared once in `tricc_oo/lang/functions.py` (`@cql_function` on its Python evaluator, or
   `register_function`), with an English `doc`; `scripts/gen-lang.py` writes `tricc_oo/lang/functions.json`

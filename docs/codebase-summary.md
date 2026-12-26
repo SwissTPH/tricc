@@ -164,8 +164,11 @@ imported but never registered before).
   regenerate `lang/functions.json`, `lang/texts/en.json` and the statements' `operators` / `functions`
   / `function_docs` (feature/20261226-function-registry.md); CI fails when they are stale.
 - **New node type**: `TriccNodeType` + model in `models/`, mapping in `converters/drawio_type_map.py`.
-- **Output capabilities**: statements validated against `lang/statement.schema.json`
-  (`converters/capabilities.py`).
+- **Output capabilities**: a strategy declares them with a `capabilities = Capabilities(...)` class
+  attribute (`strategies/output/capabilities.py`; options as a pydantic `OutputOptions` model it reads
+  its `tricc.yaml` block through); `scripts/gen-capabilities.py` writes the flattened
+  `capabilities/<dir>/statement.json` and `package.json` (feature/20261226-statements-from-code.md).
+  Statements are validated against `lang/statement.schema.json` (`converters/capabilities.py`).
 - **Test strategies**: `@register_test_strategy` + `BaseTestStrategy`.
 
 ## 7. Cross-repo contracts (TRICC frontend)

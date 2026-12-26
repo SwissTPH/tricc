@@ -2,12 +2,17 @@ name: npm-packages
 
 # A pull request that changes a file packed into @tricc/lang, @tricc/test-data or a
 # @tricc/capabilities-* package must raise that package's version (publish-capabilities.yml
-# skips a version already on npm, so an unbumped change would never be published).
+# skips a version already on npm, so an unbumped change would never be published). The generated
+# files (functions.json, texts/en.json, the capability statements: feature/20261226-statements-from-code.md)
+# are generated first and checked as generated.
 on:
   pull_request:
     paths:
       - "capabilities/**"
       - "tricc_oo/lang/**"
+      - "tricc_oo/strategies/output/**"
+      - "scripts/gen-capabilities.py"
+      - "scripts/gen-lang.py"
       - "tests/package.json"
       - "tests/README.md"
       - "tests/CHANGELOG.md"
@@ -33,5 +38,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Generate the packaged files from code
+        run: |
+          pip install -e .
+          python scripts/gen-lang.py
+          python scripts/gen-capabilities.py
       - name: Packed files changed only with a version bump
-        run: node scripts/check-npm-packages.mjs ${{ github.base_ref && format('--base origin/{0}', github.base_ref) || '' }}
+        run: node scripts/check-npm-packages.mjs --worktree ${{ github.base_ref && format('--base origin/{0}', github.base_ref) || '' }}
