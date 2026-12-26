@@ -142,6 +142,23 @@ def _safe(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "_", text)
 
 
+def _check_page_ids(pages: Sequence[SegmentPage], where: str) -> None:
+    """The pages of one entry have different ids (:func:`_safe` may write two targets alike).
+
+    Raises:
+        TriccSegmentError: ``E_SEGMENT_ENTRY``, naming both targets.
+    """
+    seen: Dict[str, str] = {}
+    for page in pages:
+        other = seen.setdefault(page.id, page.activity)
+        if other != page.activity:
+            raise TriccSegmentError.of(
+                "E_SEGMENT_ENTRY", where=where,
+                reason=f"the targets {other!r} and {page.activity!r} give the same segment page id {page.id!r}; "
+                "rename one of the activities",
+            )
+
+
 def plan_segments(
     intervention: Any,
     activities: Dict[str, ActivityFile],
@@ -215,13 +232,17 @@ def plan_segments(
             chosen = (f"table {table.id!r} ({result.kind}) " + ("rows " if len(rows) > 1 else "row ")
                       + ", ".join(f"{r.row + 1} ({r.target or 'null'})" for r in rows))
         resolved(where, chosen, left)
-        for target in result.targets:
-            page_id = base_id if len(result.targets) == 1 else f"{base_id}__{_safe(target.target)}"
-            plan.pages.append(SegmentPage(
-                id=page_id, number=item.number, process=item.process, activity=target.target,
+        pages = [
+            SegmentPage(
+                id=base_id if len(result.targets) == 1 else f"{base_id}__{_safe(target.target)}",
+                number=item.number, process=item.process, activity=target.target,
                 args={**dict(entry.args), **target.args}, relevance=target.condition,
                 title=activities[target.target].title if target.target in activities else None,
-            ))
+            )
+            for target in result.targets
+        ]
+        _check_page_ids(pages, where)
+        plan.pages += pages
         if result.kind == SWITCH:
             _warn_provides(plan, kept, activities, where, output, table.id)
     reached = _reach([p.activity for p in plan.pages] + list(explicit), activities)

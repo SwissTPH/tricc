@@ -367,7 +367,7 @@ and abstract blocks (block-kinds RFC).
 | `E_DISPATCH_ARGS` | error | an argument the target does not declare; `args.*` columns with `runtime_abstract`; rows left at run time for one target with different `args.*` values |
 | `E_SEGMENT_PROCESS` | error | a segment entry has no `process` and its activity not exactly one process; an entry's process is neither CPG nor declared custom, or is `main`; a start page without `segments:` and without `process` has several process labels; a `processes:` declaration that cannot be numbered |
 | `E_SEGMENT_MIXED` | error | an intervention has `segments:` and also lists a page rooted by `start` that no entry runs |
-| `E_SEGMENT_ENTRY` | error | an entry has both or neither of `activity` and `dispatch`, or a field outside §2.1 (`applicability` included) |
+| `E_SEGMENT_ENTRY` | error | an entry has both or neither of `activity` and `dispatch`, or a field outside §2.1 (`applicability` included), names an activity the project does not have, or two targets of its switch give the same page id (`a.b`, `a_b`) |
 | `E_SEGMENT_PROCESS_FULL` | error | more than nine entries of one process in an intervention |
 | `W_DISPATCH_FIRST` | warning | intervention dispatch, 2+ real targets left, the output lacks `runtime_segment_dispatch` |
 | `W_ACTIVITY_ID_DUPLICATE` | warning | two different files define the same activity id (both named) |

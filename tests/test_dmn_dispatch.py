@@ -591,6 +591,20 @@ class TestSegmentPlan:
         assert [(p.activity, p.relevance) for p in first.pages] == [("symptoms-child", None)]
         assert any(code == "W_DISPATCH_FIRST" for code, _ in first.messages)
 
+    def test_two_targets_with_the_same_page_id_are_an_error(self):
+        acts = {i: ActivityFile(i, f"{i}.yaml", "YamlStrategy") for i in ("a.b", "a_b", "a-b")}
+        entry = {"process": "triage", "dispatch": "v"}
+
+        def plan(second, runtime=True):
+            t = table([["true", "a.b"], ["false", second]], id="v", hit_policy="unique",
+                      inputs=[{"name": "danger", "type": "boolean", "concept": "danger_sign"}])
+            return plan_segments(intervention([entry]), acts, {"v": t}, ctx("FHIRStrategy", "fhir"), runtime)
+
+        with pytest.raises(TriccSegmentError, match="E_SEGMENT_ENTRY.*'a.b' and 'a_b'.*child__100_triage__a_b"):
+            plan("a_b")
+        assert [p.id for p in plan("a-b").pages] == ["child__100_triage__a_b", "child__100_triage__a-b"]
+        assert len(plan("a_b", runtime=False).pages) == 1  # one page: nothing to tell apart
+
     def test_first_table_with_several_conditional_rows(self):
         t = table(
             [["true", "-", "symptoms-child"], ["-", "true", "weight-measurement"], ["-", "-", "null"]],
