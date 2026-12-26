@@ -880,10 +880,24 @@ def output_interventions(
 ) -> Optional[Set[str]]:
     """The interventions an output builds: ``outputs.<key>.interventions`` (feature/20261217-output-options.md
     §1.5), the key coming from the strategy's active statement; None (all of them) when it is not
-    set or the strategy has no statement."""
+    set or the strategy has no statement. The block is read through the strategy's options model
+    (feature/20261226-statements-from-code.md §1), the model its statement's schema comes from."""
+    from pydantic import ValidationError
+
+    from tricc_oo.strategies.output.capabilities import options_model
+
     key = output_key(strategy_name, statements)
     block = project_config.outputs.get(key) if key else None
-    chosen = block.get("interventions") if isinstance(block, dict) else None
+    if not isinstance(block, dict):
+        return None
+    try:
+        strategy = get_output_strategy(strategy_name)
+    except ValueError:  # not registered: no model to read through
+        strategy = None
+    try:
+        chosen = options_model(strategy).read(block).interventions if strategy else block.get("interventions")
+    except ValidationError:  # reported by check_output_options; read what is there
+        chosen = block.get("interventions")
     return set(chosen) if isinstance(chosen, list) else None
 
 

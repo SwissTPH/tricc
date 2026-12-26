@@ -174,3 +174,17 @@ def test_the_schema_enums_are_the_python_names():
         schema = json.load(file)
     assert schema["$defs"]["contexts"]["items"]["enum"] == [c.value for c in Context]
     assert schema["$defs"]["features"]["items"]["enum"] == [f.value for f in Feature]
+
+
+def test_the_runner_reads_interventions_through_the_options_model():
+    from types import SimpleNamespace
+
+    from tricc_oo.runner import output_interventions
+
+    committed = _committed()
+    statements = [resolve_statement(p, committed) for p in committed]
+    config = SimpleNamespace(outputs={"cht": {"interventions": ["a", "b"]}, "opensrp": {"app_id": "x"}})
+    assert output_interventions(config, "XLSFormCHTStrategy", statements) == {"a", "b"}
+    assert output_interventions(config, "OpenSRPStrategy", statements) is None
+    config = SimpleNamespace(outputs={"cht": {"interventions": ["a", "a"]}})  # invalid: read as written
+    assert output_interventions(config, "XLSFormCHTStrategy", statements) == {"a"}
