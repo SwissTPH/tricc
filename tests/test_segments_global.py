@@ -112,6 +112,11 @@ def test_page_entered_through_its_diagnosis_is_built(built):
     assert "cough_advice" in survey(out, "XLSFormStrategy", "child").index
 
 
+def test_segment_dispatch_table_is_not_reported_unused(built):
+    _, _, messages = built
+    assert not [m for m in messages if "'patient_registration' is not called" in m]
+
+
 def test_segment_page_whose_start_has_no_edge_is_reported(tmp_path):
     logging.disable(logging.CRITICAL)
     try:
