@@ -145,6 +145,10 @@ class TestDispatchTable:
             outputs=[{"name": "target", "type": "activity"}, {"name": "args.site", "type": "string"}],
         )
         assert t.args_columns() == {"site": 1}
+        assert [(t.rule_target(r), t.rule_args(r)) for r in t.rules] == [
+            ("registration", {"site": "'chw'"}), ("registration-fhir", {"site": "'hf'"}),
+        ]
+        assert (t.rule_target(["-"]), t.rule_args(["-"])) == (None, {"site": None})  # a short row
         rows = resolve_dispatch(t, ["Output()"], ctx(), "here")
         assert rows[0].args == {"site": "'chw'"}
 

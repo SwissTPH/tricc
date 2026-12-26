@@ -31,8 +31,7 @@ def _entry_targets(entry: Any, tables: Dict[str, Any]) -> List[Optional[str]]:
     table = tables.get(entry.dispatch)
     if table is None or table.target_index() is None:
         return []
-    at = len(table.inputs) + table.target_index()
-    return [_target_text(row[at]) if len(row) > at else None for row in table.rules]
+    return [_target_text(table.rule_target(rule)) for rule in table.rules]
 
 
 def _process_error(where: str, reason: str) -> TriccSegmentError:

@@ -79,16 +79,14 @@ def check_targets(table: Any, activities: Dict[str, ActivityFile], where: str) -
     if table.runtime_abstract:
         # abstract blocks (block-kinds RFC) do not exist yet: no block is one (C10)
         raise TriccSegmentError.of("E_DISPATCH_KIND", where=where, table=table.id, abstract=table.runtime_abstract)
-    at = len(table.inputs) + table.target_index()
-    args_at = {param: len(table.inputs) + j for param, j in table.args_columns().items()}
     for r, rule in enumerate(table.rules):
-        target = _target_text(rule[at]) if at < len(rule) else None
+        target = _target_text(table.rule_target(rule))
         if target and target not in activities:
             raise TriccSegmentError.of(
                 "E_DISPATCH_TARGET_UNKNOWN", where=where, row=r + 1, table=table.id, target=target
             )
-        for param, j in args_at.items():
-            if _arg_cell(rule[j] if j < len(rule) else None) is None:
+        for param, cell in table.rule_args(rule).items():
+            if _arg_cell(cell) is None:
                 continue
             if target is None or param not in activities[target].params:
                 raise TriccSegmentError.of(

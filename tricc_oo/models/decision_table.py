@@ -135,6 +135,19 @@ class DecisionTable:
             if c.name.startswith(ARGS_COLUMN_PREFIX) and len(c.name) > len(ARGS_COLUMN_PREFIX)
         }
 
+    def _output_cell(self, rule: Sequence[Any], index: int) -> Optional[Any]:
+        at = len(self.inputs) + index
+        return rule[at] if at < len(rule) else None
+
+    def rule_target(self, rule: Sequence[Any]) -> Optional[Any]:
+        """The ``activity`` cell of a row of ``rules``, as written; None without that column or cell."""
+        index = self.target_index()
+        return None if index is None else self._output_cell(rule, index)
+
+    def rule_args(self, rule: Sequence[Any]) -> Dict[str, Optional[Any]]:
+        """``{param: cell}`` of the ``args.<param>`` cells of a row of ``rules``, as written (None: no cell)."""
+        return {param: self._output_cell(rule, index) for param, index in self.args_columns().items()}
+
     def output_index(self, name: Optional[str]) -> Optional[int]:
         if not name:
             return 0 if self.outputs else None
