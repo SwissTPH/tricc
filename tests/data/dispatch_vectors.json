@@ -1,5 +1,5 @@
 {
-  "description": "Dispatch resolution vectors (feature/20261224-dmn-dispatch.md §2.2, contract C1, C8). Written by tricc; tricc-frontend copies this file unchanged into its tests and must pass every case. A case: `table` (a tables/<id>.yaml document), `entry_inputs` (the segment entry's inputs: CQL text by input name; a quoted reference is patient data), `output` (the output key, the value of Output()), `statement_features` (its statement's features: HasCapability() reads them; runtime_segment_dispatch makes a choice between 2+ targets a switch). `expected`: static (one target or null, known at export), onoff (one target, or nothing, chosen by patient data: its row condition starts the segment, every output), switch (2+ targets, the output has runtime_segment_dispatch), first (the same without it: the first row left, W_DISPATCH_FIRST), error (code). `numbering`: tricc.yaml processes (custom processes), the entries (process each) and the number of each entry, or the error.",
+  "description": "Dispatch resolution vectors (feature/20261224-dmn-dispatch.md §2.2, contract C1, C8). Written by tricc; tricc-frontend copies this file unchanged into its tests and must pass every case. A case: `table` (a tables/<id>.yaml document), `entry_inputs` (the segment entry's inputs: CQL text by input name; a quoted reference is patient data), `output` (the output key, the value of Output()), `statement_features` (its statement's features: HasCapability() reads them; runtime_segment_dispatch makes a choice between 2+ targets a switch). `expected`: static (one target or null, known at export), onoff (one target, or nothing, chosen by patient data: its row condition starts the segment, every output), switch (2+ targets, the output has runtime_segment_dispatch; a target is an activity with one set of args.* values, and `rows` gives the 1-based first row of each target when rows call one activity with different args, null for the others), first (the same without it: the first row left, W_DISPATCH_FIRST), error (code). `numbering`: tricc.yaml processes (custom processes), the entries (process each) and the number of each entry, or the error.",
   "cases": [
     {
       "name": "registration by output: cht",
@@ -1377,7 +1377,7 @@
       }
     },
     {
-      "name": "one target in two conditional rows with different args: error (cht)",
+      "name": "one activity in two conditional rows with different args, without the feature: the first row",
       "table": {
         "id": "variant",
         "hit_policy": "unique",
@@ -1417,12 +1417,13 @@
         "patient"
       ],
       "expected": {
-        "kind": "error",
-        "code": "E_DISPATCH_ARGS"
+        "kind": "first",
+        "target": "reg",
+        "warning": "W_DISPATCH_FIRST"
       }
     },
     {
-      "name": "one target in two conditional rows with different args: error (fhir)",
+      "name": "one activity in two conditional rows with different args: two targets, told apart by row",
       "table": {
         "id": "variant",
         "hit_policy": "unique",
@@ -1463,12 +1464,19 @@
         "patient"
       ],
       "expected": {
-        "kind": "error",
-        "code": "E_DISPATCH_ARGS"
+        "kind": "switch",
+        "targets": [
+          "reg",
+          "reg"
+        ],
+        "rows": [
+          1,
+          2
+        ]
       }
     },
     {
-      "name": "a switch target in two conditional rows with different args: error",
+      "name": "a switch activity in two conditional rows with different args: a target per args",
       "table": {
         "id": "variant",
         "hit_policy": "unique",
@@ -1514,12 +1522,21 @@
         "patient"
       ],
       "expected": {
-        "kind": "error",
-        "code": "E_DISPATCH_ARGS"
+        "kind": "switch",
+        "targets": [
+          "reg",
+          "reg",
+          "other"
+        ],
+        "rows": [
+          1,
+          2,
+          null
+        ]
       }
     },
     {
-      "name": "one target in two conditional rows with the same args: on / off",
+      "name": "one activity in two conditional rows with the same args (a copy): one target, on / off",
       "table": {
         "id": "variant",
         "hit_policy": "unique",

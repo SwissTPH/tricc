@@ -209,7 +209,9 @@ interventions:
     "Without `segments:`").
 - **tricc_oo builds the segment pages.** For each entry, one page rooted by a main start with the
   entry's process and number, calling the activity (or the dispatch) with the entry's `args`. Its
-  id is `<intervention>__<number>_<process>`, so two builds give the same names. The pages join `project.pages` and the
+  id is `<intervention>__<number>_<process>`, so two builds give the same names. A switch has a page
+  per target, `<intervention>__<number>_<process>__<activity>`, and `__r<row>` (the target's first
+  row) when rows call that activity with different `args.*` values. The pages join `project.pages` and the
   process chain (`execute_linked_process`) as drawn segment pages do. The runner builds each
   intervention on its own (`runner.py`), so segments of two interventions never merge.
 - **The activity list is computed**: the segments' activities and the activities they reach. A
@@ -261,8 +263,9 @@ interventions:
   section (custom processes, entries, numbers). tricc-frontend copies the file unchanged into its
   tests, and its preview uses the same algorithm.
 - Targets and arguments: every row target must exist (`E_DISPATCH_TARGET_UNKNOWN`), an `args.<p>`
-  value for a parameter its target does not declare is `E_DISPATCH_ARGS` (C12), and so are two rows
-  left for one target of an on / off or a switch with different `args.*` values. A non-null
+  value for a parameter its target does not declare is `E_DISPATCH_ARGS` (C12). A target is an
+  activity with one set of `args.*` values: rows that call one activity with the same values are one
+  target (a copied row), with different values one target each, so a switch page each. A non-null
   `runtime_abstract` is `E_DISPATCH_KIND` (C10, phase 4 not built).
 - **Who has `runtime_segment_dispatch`: FHIR only, for now** (OpenSRP inherits it, its statement
   `extends` FHIR). FHIR writes one Questionnaire per remaining target, each started by its
@@ -364,7 +367,7 @@ and abstract blocks (block-kinds RFC).
 | `E_STATIC_UNRESOLVED` | error | (lib §7.3) a binding of a static page dispatch does not fold |
 | `E_DISPATCH_NO_MATCH` | error | no row is left for an output, and `on_no_match` is `error` |
 | `E_DISPATCH_KIND` | error | `runtime_abstract` is not an abstract block, or a target is not of that kind (until §4: any non-null `runtime_abstract` used by a dispatch) |
-| `E_DISPATCH_ARGS` | error | an argument the target does not declare; `args.*` columns with `runtime_abstract`; rows left at run time for one target with different `args.*` values |
+| `E_DISPATCH_ARGS` | error | an argument the target does not declare; `args.*` columns with `runtime_abstract` |
 | `E_SEGMENT_PROCESS` | error | a segment entry has no `process` and its activity not exactly one process; an entry's process is neither CPG nor declared custom, or is `main`; a start page without `segments:` and without `process` has several process labels; a `processes:` declaration that cannot be numbered |
 | `E_SEGMENT_MIXED` | error | an intervention has `segments:` and also lists a page rooted by `start` that no entry runs |
 | `E_SEGMENT_ENTRY` | error | an entry has both or neither of `activity` and `dispatch`, or a field outside §2.1 (`applicability` included), names an activity the project does not have, or two targets of its switch give the same page id (`a.b`, `a_b`) |
@@ -505,11 +508,13 @@ None.
 - 2026-12-24: C14, static functions read the bundled statement of the output when `tricc.yaml` has no
   `capabilities:` (@delcroip).
 - 2026-12-24: C15, the editor's pending messages are copied verbatim from `errors.json` (@delcroip).
-- 2026-12-26: rows left at run time for one target (on / off, switch) must give the same `args.*`
-  values, else `E_DISPATCH_ARGS`: the target is one segment page, called with one set of arguments. A
-  choice folded at export, and the first row used without `runtime_segment_dispatch`, take the
-  arguments of their one row. One page per (target, arguments) was not taken: it changes the page ids
-  (review of #208, recommended option; to confirm).
+- 2026-12-27: a dispatch target is an activity with one set of `args.*` values. Rows that call one
+  activity with the same values are one target (a copied row, one page); with different values each
+  set is its own target, so its own switch page, whose id gets `__r<row>` (the first row of that set).
+  Without `runtime_segment_dispatch` the first row left is used, with its own values
+  (`W_DISPATCH_FIRST`). The row number is added only in this case: two different activities whose
+  page ids coincide (`a.b`, `a_b`) stay `E_SEGMENT_ENTRY`. Replaces the 2026-12-26 `E_DISPATCH_ARGS`
+  rule (review of #208, @delcroip).
 - 2026-12-26: an empty, `-` or `null` cell of an `args.<p>` column gives no argument, as a target cell
   gives no target (C9): the entry's own `args` value is kept (review of #208).
 - 2026-12-26: the names of every entry (activity, dispatch table, row targets) are checked before the

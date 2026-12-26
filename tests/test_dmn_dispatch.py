@@ -267,15 +267,24 @@ class TestRowArgs:
         t = table(rules, inputs=inputs, outputs=self.OUTS, **{"hit_policy": "unique", **extra})
         return resolve_entry(t, entry_inputs or {}, ctx(), runtime)
 
-    @pytest.mark.parametrize("runtime", [True, False])
-    def test_one_target_with_different_args_at_run_time_is_an_error(self, runtime):
-        with pytest.raises(TriccSegmentError, match="E_DISPATCH_ARGS") as raised:
-            self.resolve([["'f'", "reg", "A"], ["'m'", "reg", "B"]], runtime)
-        assert "rows 1 and 2 call 'reg' with different args.site (A, B)" in str(raised.value)
+    def test_one_activity_with_different_args_is_two_targets_told_apart_by_row(self):
+        two = self.resolve([["'f'", "reg", "A"], ["'m'", "reg", "B"]])
+        assert two.kind == "switch"
+        assert [(t.target, t.args, t.row) for t in two.targets] == [
+            ("reg", {"site": "A"}, 1), ("reg", {"site": "B"}, 2),
+        ]
+        assert two.expected() == {"kind": "switch", "targets": ["reg", "reg"], "rows": [1, 2]}
 
-    def test_a_row_without_the_argument_differs_from_one_with_it(self):
-        with pytest.raises(TriccSegmentError, match=r"rows 1 and 3 call 'reg' with different args.site \(A, nothing\)"):
-            self.resolve([["'f'", "reg", "A"], ["'m'", "other", "B"], ["'x'", "reg", ""]])
+    def test_without_runtime_dispatch_the_first_row_and_its_args(self):
+        first = self.resolve([["'f'", "reg", "A"], ["'m'", "reg", "B"]], runtime=False)
+        assert (first.kind, [(t.target, t.args) for t in first.targets]) == ("first", [("reg", {"site": "A"})])
+
+    def test_a_row_without_the_argument_is_its_own_target(self):
+        got = self.resolve([["'f'", "reg", "A"], ["'m'", "other", "B"], ["'x'", "reg", ""], ["'y'", "reg", "A"]])
+        assert [(t.target, t.args, t.row) for t in got.targets] == [
+            ("reg", {"site": "A"}, 1), ("other", {"site": "B"}, None), ("reg", {}, 3),
+        ]
+        assert got.targets[0].condition == """((("sex") = 'f')) or ((("sex") = 'y'))"""
 
     def test_same_args_and_one_target_per_args_are_fine(self):
         same = self.resolve([["'f'", "reg", "A"], ["'m'", "reg", "A"]])
@@ -616,6 +625,23 @@ class TestSegmentPlan:
             plan("a_b")
         assert [p.id for p in plan("a-b").pages] == ["child__100_triage__a_b", "child__100_triage__a-b"]
         assert len(plan("a_b", runtime=False).pages) == 1  # one page: nothing to tell apart
+
+    def test_one_activity_with_different_args_gives_a_page_per_args_with_its_row(self):
+        acts = {
+            "reg": ActivityFile("reg", "reg.yaml", "YamlStrategy", params=["site"]),
+            "other": ActivityFile("other", "other.yaml", "YamlStrategy", params=["site"]),
+        }
+        t = table([["'f'", "reg", "A"], ["'m'", "reg", "B"], ["'x'", "other", "C"], ["'y'", "reg", "A"]],
+                  id="v", hit_policy="unique", inputs=[{"name": "sex", "type": "string", "concept": "sex"}],
+                  outputs=[{"name": "target", "type": "activity"}, {"name": "args.site", "type": "string"}])
+        entry = {"process": "triage", "dispatch": "v"}
+        got = plan_segments(intervention([entry]), acts, {"v": t}, ctx("FHIRStrategy", "fhir"), True)
+        assert [(p.id, p.activity, p.args) for p in got.pages] == [
+            ("child__100_triage__reg__r1", "reg", {"site": "A"}),  # rows 1 and 4: a copy, one page
+            ("child__100_triage__reg__r2", "reg", {"site": "B"}),
+            ("child__100_triage__other", "other", {"site": "C"}),
+        ]
+        assert got.activities == ["reg", "other"]
 
     def test_first_table_with_several_conditional_rows(self):
         t = table(

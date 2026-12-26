@@ -182,25 +182,10 @@ def _or(conditions: Sequence[Optional[str]]) -> Optional[str]:
     return unique[0] if len(unique) == 1 else " or ".join(f"({c})" for c in unique)
 
 
-def _shared_args(rows: Sequence[DispatchRow], table_id: str) -> Dict[str, Any]:
-    """The ``args.<param>`` values of the rows that call one target, which must agree: the target is one
-    segment page, called with one set of arguments.
-
-    Raises:
-        TriccSegmentError: ``E_DISPATCH_ARGS``, naming the first row that differs.
-    """
-    first = rows[0]
-    for row in rows[1:]:
-        for param in dict.fromkeys([*first.args, *row.args]):
-            a, b = first.args.get(param), row.args.get(param)
-            if a != b:
-                shown = ", ".join("nothing" if v is None else str(v) for v in (a, b))
-                raise TriccSegmentError.of(
-                    "E_DISPATCH_ARGS", table=table_id,
-                    reason=f"rows {first.row + 1} and {row.row + 1} call {first.target!r} with different "
-                    f"args.{param} ({shown}); use one row per target, or two targets",
-                )
-    return dict(first.args)
+def _args_key(args: Dict[str, Any]) -> Tuple[Tuple[str, Any], ...]:
+    """The ``args.<param>`` values of a row, comparable: two rows that call one target with the same
+    arguments are one page (a copied row), with different ones two pages."""
+    return tuple(sorted(args.items()))
 
 
 #: the kinds of :class:`DispatchResolution` (feature/20261224-dmn-dispatch.md §2.2, contract C1, C8)
@@ -210,11 +195,16 @@ STATIC, ONOFF, SWITCH, FIRST = "static", "onoff", "switch", "first"
 @dataclass
 class DispatchTarget:
     """A target the output builds: its activity, the condition it runs under (None: always) and its row's
-    ``args.<param>`` values."""
+    ``args.<param>`` values.
+
+    ``row`` (1-based, the first row of its arguments) is set only when rows left call the same activity
+    with different arguments: each set of arguments is its own segment page, and the row number tells
+    their page ids apart."""
 
     target: str
     condition: Optional[str] = None
     args: Dict[str, Any] = field(default_factory=dict)
+    row: Optional[int] = None
 
 
 @dataclass
@@ -237,7 +227,10 @@ class DispatchResolution:
     def expected(self) -> Dict[str, Any]:
         """The ``expected`` value of a case of ``tests/data/dispatch_vectors.json``."""
         if self.kind == SWITCH:
-            return {"kind": SWITCH, "targets": [t.target for t in self.targets]}
+            out = {"kind": SWITCH, "targets": [t.target for t in self.targets]}
+            if any(t.row is not None for t in self.targets):
+                out["rows"] = [t.row for t in self.targets]
+            return out
         out: Dict[str, Any] = {"kind": self.kind, "target": self.targets[0].target if self.targets else None}
         if self.kind == FIRST:
             out["warning"] = "W_DISPATCH_FIRST"
@@ -264,11 +257,13 @@ def resolve_entry(
        disjunction of its rows' conditions (the alternative is nothing: a ``null`` row, or no row matching;
        a run-time no match cannot raise ``E_DISPATCH_NO_MATCH``, so it skips too). Two or more:
        ``switch`` with ``runtime_dispatch``, else ``first`` (the first row left, which may be ``null``).
-    6. The rows left for one ``onoff`` / ``switch`` target must give the same ``args.<param>`` values.
+    6. A target is an activity with one set of ``args.<param>`` values: rows that call the same activity
+       with the same arguments are one target (a copied row), with different arguments two targets, each
+       its own segment page (``row`` set, for its page id).
 
     Raises:
         TriccSegmentError: ``E_CALL_ARG_UNKNOWN``, ``E_DISPATCH_INPUT_UNBOUND``, ``E_STATIC_UNRESOLVED``,
-            ``E_DISPATCH_NO_MATCH``, ``E_DISPATCH_ARGS``.
+            ``E_DISPATCH_NO_MATCH``.
     """
     unavailable = set(unavailable)
     bound = bind_dispatch_inputs(table, entry_inputs, where)
@@ -283,13 +278,17 @@ def resolve_entry(
             )
         return DispatchResolution(STATIC, [], rows)
     conditions = exclusive_conditions(rows, table.hit_policy)
-    targets = list(dict.fromkeys(r.target for r in rows if r.target))
+    targets = list(dict.fromkeys((r.target, _args_key(r.args)) for r in rows if r.target))
     if not targets:
         return DispatchResolution(STATIC, [], rows)
+    split = {t for t, _ in targets if sum(1 for o, _ in targets if o == t) > 1}
 
-    def built(target: str) -> DispatchTarget:
-        mine = [(r, c) for r, c in zip(rows, conditions) if r.target == target]
-        return DispatchTarget(target, _or([c for _, c in mine]), _shared_args([r for r, _ in mine], table.id))
+    def built(key: Tuple[str, Tuple[Tuple[str, Any], ...]]) -> DispatchTarget:
+        mine = [(r, c) for r, c in zip(rows, conditions) if (r.target, _args_key(r.args)) == key]
+        first = mine[0][0]
+        return DispatchTarget(
+            first.target, _or([c for _, c in mine]), dict(first.args), first.row + 1 if first.target in split else None
+        )
 
     if len(targets) == 1:
         one = built(targets[0])

@@ -143,6 +143,15 @@ def _safe(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "_", text)
 
 
+def _page_id(base_id: str, target: Any, count: int) -> str:
+    """The page id of one target of an entry: the entry's id when it builds one page, else
+    ``<entry id>__<activity>``, and ``__r<row>`` when rows call that activity with different arguments."""
+    if count == 1:
+        return base_id
+    page_id = f"{base_id}__{_safe(target.target)}"
+    return f"{page_id}__r{target.row}" if target.row is not None else page_id
+
+
 def _check_page_ids(pages: Sequence[SegmentPage], where: str) -> None:
     """The pages of one entry have different ids (:func:`_safe` may write two targets alike).
 
@@ -224,7 +233,7 @@ def plan_segments(
                 "W_DISPATCH_FIRST", output=output, where=where, rows=", ".join(str(r.row + 1) for r in rows),
                 table=table.id, row=first.row + 1, target=first.target or "null",
             )))
-        kept = [t.target for t in result.targets]
+        kept = list(dict.fromkeys(t.target for t in result.targets))
         left = [t for t in all_targets if t not in kept]
         left_out += left
         if not rows:
@@ -235,7 +244,7 @@ def plan_segments(
         resolved(where, chosen, left)
         pages = [
             SegmentPage(
-                id=base_id if len(result.targets) == 1 else f"{base_id}__{_safe(target.target)}",
+                id=_page_id(base_id, target, len(result.targets)),
                 number=item.number, process=item.process, activity=target.target,
                 args={**dict(entry.args), **target.args}, relevance=target.condition,
                 title=activities[target.target].title if target.target in activities else None,
