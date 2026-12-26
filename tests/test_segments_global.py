@@ -5,7 +5,7 @@
 ``infant`` lists no ``activity:``; ``shared`` is reached from the kept segment ``symptoms`` and from the
 left-out target ``reg-opensrp``; expressions are written as the editor writes them, ``{intent, expression}``;
 ``classify`` is entered through its diagnosis; ``feed`` is a drawn ``start`` page with a run-time
-applicability.
+applicability. ``tests/data/projects/segment_root_unconnected``: a segment page whose start has no edge.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from tricc_oo.strategies.input.yaml import expression_text
 
 DATA = os.path.join(os.path.dirname(__file__), "data", "projects")
 PROJECT = os.path.join(DATA, "segments_global")
+UNCONNECTED = os.path.join(DATA, "segment_root_unconnected")
 STRATEGIES = ("XLSFormStrategy", "XLSFormCHTStrategy", "FHIRStrategy")
 
 
@@ -109,6 +110,15 @@ def test_drawn_start_page_as_a_segment_keeps_its_applicability(built):
 def test_page_entered_through_its_diagnosis_is_built(built):
     out, _, _ = built
     assert "cough_advice" in survey(out, "XLSFormStrategy", "child").index
+
+
+def test_segment_page_whose_start_has_no_edge_is_reported(tmp_path):
+    logging.disable(logging.CRITICAL)
+    try:
+        with pytest.raises(ValueError, match=r"E_PAGE_ROOT_UNCONNECTED: page 'feed' \(Feeding\): its root 'fd_start'"):
+            run_project_build(UNCONNECTED, str(tmp_path), cli_output_strategy="XLSFormStrategy")
+    finally:
+        logging.disable(logging.NOTSET)
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,15 @@
+# A segment page whose start node has no edge (the Global "General feeding recommendations" page): nothing
+# on it can be reached, so it never ends and the next segment would wait for it forever. The build stops
+# with E_PAGE_ROOT_UNCONNECTED, naming the page, instead of "Stashed node list was unchanged".
+title: Segment root without an edge
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+interventions:
+  - id: child
+    name: child
+    title: Child
+    segments:
+      - { process: registration, activity: reg }
+      - { process: alerts-reminders-education, activity: feed }
+      - { process: record-and-report, activity: evaluation }

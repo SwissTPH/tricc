@@ -21,6 +21,46 @@ import logging
 logger = logging.getLogger("default")
 
 
+def check_page_roots(project) -> None:
+    """Every page with an end has a way in: an edge from its root, or a calculate with no incoming edge.
+
+    A root (``start``, ``activity_start``, ``block_start``) with no outgoing edge, on a page with no such
+    calculate (a diagnosis, a populate), leaves the page's end out of reach: the walk never enters the page,
+    and whatever waits for it (the next segment of the process chain, the node after a Go to) never
+    resolves ("Stashed node list was unchanged").
+
+    Raises:
+        ValueError: ``E_PAGE_ROOT_UNCONNECTED``, naming every such page and its root.
+    """
+    from tricc_oo.models.calculate import TriccNodeActivityEnd, TriccNodeBridge, TriccNodeEnd
+
+    findings = []
+    for page in project.pages.values():
+        root = getattr(page, "root", None)
+        # a page whose flow starts from calculates with no incoming edge (diagnoses, populates) is entered
+        # through them (the activity's dangling calculates), not through its root; a bridge is not one of
+        # them: tricc_oo injects it as the path of a rhombus that has no incoming edge
+        entries = [c for c in getattr(page, "calculates", None) or [] if not isinstance(c, TriccNodeBridge)]
+        if root is None or entries:
+            continue
+        # the edges, not next_nodes: a draw.io page is wired to its next nodes during the walk
+        if getattr(root, "next_nodes", None) or any(
+            getattr(e, "source", None) in (root.id, root) for e in getattr(page, "edges", None) or []
+        ):
+            continue
+        nodes = (getattr(page, "nodes", None) or {}).values()
+        if any(isinstance(n, (TriccNodeActivityEnd, TriccNodeEnd)) for n in nodes):
+            findings.append(
+                f"page {page.id!r} ({page.label or page.name}): its root {root.id!r} has no outgoing edge"
+            )
+    if findings:
+        raise ValueError(
+            "E_PAGE_ROOT_UNCONNECTED: " + "; ".join(findings)
+            + ". Nothing on the page can be reached, so it never ends: draw an edge from the start node to the "
+            "page's first node."
+        )
+
+
 class BaseInputStrategy:
     input_path = None
     project = None
@@ -339,6 +379,7 @@ class BaseInputStrategy:
         check_boolean_tests(project)  # warnings first: shown even when an error follows
         check_constant_calculates(project)
         check_branch_types(project)
+        check_page_roots(project)
         project.call_state = CallState(project)
         app = self.execute_linked_process(project)
         if app:
