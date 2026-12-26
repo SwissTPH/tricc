@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| **Status** | Approved (2026-12-26, RFC #210) |
+| **Status** | Implemented (2026-12-26, migration steps 1–3 and tricc_oo's part of step 4; RFC #210) |
 | **Branch target** | `feature/statements-from-code` → `develop` |
 | **Scope** | `tricc_oo/strategies/output/*` (class-level capability declarations), `tricc_oo/strategies/output/capabilities.py` (the declaration types), `scripts/gen-capabilities.py`, `capabilities/*/statement.json` and `package.json` (generated), `scripts/check-npm-packages.mjs`, `@tricc/capabilities-*` |
 | **Related** | SwissTPH/tricc#209, `feature/20261226-function-registry.md` (function registry: generates the statements' `functions`, `operators`, `function_docs`); `feature/20261125-output-capabilities.md` (the statements), `feature/20261217-output-options.md` (RFC #197, `options`) |
@@ -69,3 +69,53 @@ None.
 - 2026-12-26: Python owns the capability names (features, contexts): the schema's enums are generated from the Python enums (@delcroip).
 - 2026-12-26: published statements are flattened (no `add` / `remove`); `extends` stays as information. Readers keep resolving `add` / `remove` only for project-supplied statements (@delcroip).
 - 2026-12-26: approved (@delcroip).
+
+### Implementation (2026-12-26)
+
+- **Declaration** (§1): `tricc_oo/strategies/output/capabilities.py`. `Capabilities` and `CapabilityPart` are
+  frozen dataclasses checked when made: `Feature` and `Context` are `str` enums, a data type must be a
+  `TriccNodeType` name, `options` an `OutputOptions` subclass. `package` names the folder and npm suffix
+  (default: the key with `-`), because the built-in folders are not the keys (`xlsform-cht-hf` for
+  `cht_hf`); a package starting with `@` is a plugin's full npm name. `contexts` is not a declaration
+  field: it is #209's `expression_contexts` class attribute, which the writers' contexts already use.
+- **Options:** `OutputOptions` (pydantic, `extra="allow"`, the common `interventions`) and
+  `OpenSRPOptions` (`app_id`: a pattern-checked text or a non-empty list, default `cdss`). FHIR has no
+  option of its own today, so it keeps `OutputOptions` (no `options.schema`). The schema is
+  `model_json_schema()` cleaned to what the statements wrote (no titles, `oneOf` for a value of
+  disjoint JSON types, no `null` branch): the OpenSRP schema is the published one. `$defs.output_options`
+  stays written in the schema; a test checks it equals `OutputOptions.common_schema()`.
+- **Flattened statements** (§2): the generator applies the parents' declarations; `extends` is
+  `{parent package, ^<parent major>.0.0}` and the `package.json` dependency. `package.json` is generated
+  too (name, version, description, license, repository directory, files, keywords, dependencies) and is
+  byte-identical to the hand-written ones. The step-1 test compares each generated statement, resolved,
+  with the committed one resolved through `extends` (same lists, options, ids, versions, lang).
+- **Readers:** `resolve_statement` follows `extends` only for a statement written against its parent
+  (`add` / `remove`, or no lists of its own); a statement with its own lists is read as it is and its
+  parent need not be loaded. The schema: `add` / `remove` still require `extends` and no lists; a
+  statement with any list, or without `extends`, must have `contexts`, `operators` and `functions`.
+  A project statement without a declaration under the root keeps #209's generated `add` / `remove`.
+- **Translation keys** (§3): "the statements carry the keys": a `description_key` next to the statement's
+  `description` (`output.<key>.description`) and next to each `options.schema` property description
+  (`output.<key>.option.<path>`, a JSON Schema annotation that validators ignore). The context and feature
+  names are already the last part of their keys (`capability.context.<name>`, `capability.feature.<name>`):
+  no extra field. `gen-lang` writes every text into `texts/en.json`; the options' own `description`
+  ("Settings of the … output") stays without a key, as it is a template.
+- **Schema enums from Python** (Decisions): `gen-lang` rewrites the `$defs.contexts` and `$defs.features`
+  enums of `tricc_oo/lang/statement.schema.json` from the enums (same names today); `gen-capabilities`
+  copies the schema to `capabilities/`.
+- **Versions** (§2): never generated; the generator keeps each statement's version and writes it into
+  `package.json`. All nine statements changed (`description_key`, and four children flattened), so all
+  nine are bumped **minor** (fhir 1.4.0; dhis2, opensrp, cdss, cht 1.3.0; html, openmrs, xlsform, cht-hf
+  1.2.0), with `@tricc/lang` 1.6.0 (schema, texts; parser headers). Not major: a project statement that
+  extends `^1.0.0` of a built-in keeps resolving, and tricc_oo reads the flattened children correctly. A
+  reader that still applies `add` / `remove` to a published statement (the editor before step 4) would
+  misread the flattened `xlsform-cdss`, `xlsform-cht` and `xlsform-cht-hf` 1.x (no `add` / `remove`: it
+  would take the parent's lists), so tricc-frontend's step 4 should land before it takes these versions.
+- **CI:** `check-npm-packages.mjs --worktree` compares the working tree with the base; the `npm-packages`
+  workflow runs `gen-lang.py` and `gen-capabilities.py` first. `lang-drift`'s `generated` job checks the
+  statements, their `package.json` and the schema copy.
+- **Options read through the models** (step 2): the runner's `output_interventions` reads
+  `outputs.<key>.interventions` through the strategy's model (an invalid block, reported by
+  `check_output_options`, is read as written); OpenSRP reads `app_id` through `OpenSRPOptions`, keeping
+  its error messages.
+- **Not done here:** tricc-frontend's step 4 (read published statements as they are) is in that repo.
