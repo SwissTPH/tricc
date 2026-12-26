@@ -81,7 +81,13 @@ class ActivityFile:
         return None
 
 
+def _text(value: Any) -> Optional[str]:
+    return value if isinstance(value, str) else None
+
+
 def _scan_yaml(path: str, text: str, strategy: str) -> List[ActivityFile]:
+    from tricc_oo.strategies.input.yaml import expression_text
+
     found: List[ActivityFile] = []
     try:
         docs = list(yaml.safe_load_all(text))
@@ -109,7 +115,7 @@ def _scan_yaml(path: str, text: str, strategy: str) -> List[ActivityFile]:
                     labels=activity_labels(raw),
                     links=[str(n["link"]) for n, t in zip(nodes, types) if t in _CALL_TYPES and n.get("link")],
                     fields=[str(n["name"]) for n, t in zip(nodes, types) if t in _FIELD_TYPES and n.get("name")],
-                    applicability=raw.get("applicability") if isinstance(raw.get("applicability"), str) else None,
+                    applicability=_text(expression_text(raw.get("applicability"))),
                     start_process=str(start_process).strip() if isinstance(start_process, str) else None,
                     params=[str(p["name"]) for p in raw.get("params") or [] if isinstance(p, dict) and p.get("name")],
                 )

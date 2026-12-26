@@ -529,6 +529,49 @@ TEXT_FIELDS = {"name", "label", "hint", "help", "constraint_message", "save"}
 RAW_FIELDS = {"id", "type", "process", "instance", "link", "args", "options", "ui", "group"}
 
 
+#: Fields the editor writes as an authored expression, a CQL string or ``{intent, expression}``
+#: (tricc-frontend ``expressionSchema``, feature/20260825-guided-authoring.md §4): on a node, on an option
+#: (``relevance``) and on the activity (``applicability``).
+AUTHORED_EXPRESSION_FIELDS = ("relevance", "calculate", "expression", "constraint")
+
+
+def expression_text(value: Any, where: str = "") -> Any:
+    """The CQL of an authored expression: ``{intent, expression}`` reads as its ``expression``.
+
+    The intent is plain language and never affects conversion. An intent with no expression reads as no
+    expression, with a warning naming ``where``. Any other value is returned unchanged (a string, or what
+    the validation then rejects).
+    """
+    if not isinstance(value, dict) or not value or not set(value) <= {"intent", "expression"}:
+        return value
+    expression = value.get("expression")
+    if isinstance(expression, str) and expression.strip():
+        return expression
+    if expression is None or (isinstance(expression, str) and not expression.strip()):
+        logger.warning(f"{where}: the expression has an intent but no CQL; it is read as no expression")
+        return None
+    return value
+
+
+def _normalize_expressions(act_dict: Dict[str, Any]) -> None:
+    """Authored expressions written as ``{intent, expression}`` read as their CQL (see :func:`expression_text`)."""
+    activity = act_dict.get("id")
+    if "applicability" in act_dict:
+        act_dict["applicability"] = expression_text(act_dict["applicability"], f"activity {activity!r} applicability")
+    for node in act_dict.get("nodes") or []:
+        if not isinstance(node, dict):
+            continue
+        where = f"activity {activity!r}, node {node.get('id')!r}"
+        for key in AUTHORED_EXPRESSION_FIELDS:
+            if key in node:
+                node[key] = expression_text(node[key], f"{where} {key}")
+        for option in node.get("options") or []:
+            if isinstance(option, dict) and "relevance" in option:
+                option["relevance"] = expression_text(
+                    option["relevance"], f"{where}, option {option.get('id')!r} relevance"
+                )
+
+
 def _normalize_types(act_dict: Dict[str, Any]) -> None:
     """``snippet_start`` / ``snippet`` (the first names) read as ``block_start`` / ``block``.
 
@@ -833,11 +876,14 @@ class YamlStrategy(BaseInputStrategy):
                     if not act_dict:
                         continue
                     _normalize_types(act_dict)
+                    _normalize_expressions(act_dict)
                     _read_labels(act_dict, segments, getattr(project, "process_numbers", None))
                     try:
                         yaml_activity = YamlActivity(**act_dict)
                     except ValidationError as exc:
-                        logger.error(f"Invalid YAML activity definition: {exc}")
+                        logger.error(
+                            f"Invalid YAML activity definition {act_dict.get('id')!r} (not loaded): {exc}"
+                        )
                         continue
                     if yaml_activity.id in project.pages or yaml_activity.id in ids:
                         # Same rule as DrawioStrategy; matters when a project mixes
