@@ -42,6 +42,7 @@ AGE_DOC = (
     "whole days; months are days / 30.25 and years days / 365.25, rounded down."
 )
 
+
 @register_output_strategy("XLSFormCDSSStrategy")
 class XLSFormCDSSStrategy(XLSFormStrategy):
 

@@ -57,6 +57,7 @@ AGE_DOC = (
     "days / 365.25, rounded down."
 )
 
+
 @register_output_strategy("XLSFormCHTStrategy")
 class XLSFormCHTStrategy(XLSFormCDSSStrategy):
     # decision table calls stay calls: cht:extension-lib('dmn-<project>.js', …), the library
