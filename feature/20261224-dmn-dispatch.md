@@ -261,7 +261,8 @@ interventions:
   section (custom processes, entries, numbers). tricc-frontend copies the file unchanged into its
   tests, and its preview uses the same algorithm.
 - Targets and arguments: every row target must exist (`E_DISPATCH_TARGET_UNKNOWN`), an `args.<p>`
-  value for a parameter its target does not declare is `E_DISPATCH_ARGS` (C12), and a non-null
+  value for a parameter its target does not declare is `E_DISPATCH_ARGS` (C12), and so are two rows
+  left for one target of an on / off or a switch with different `args.*` values. A non-null
   `runtime_abstract` is `E_DISPATCH_KIND` (C10, phase 4 not built).
 - **Who has `runtime_segment_dispatch`: FHIR only, for now** (OpenSRP inherits it, its statement
   `extends` FHIR). FHIR writes one Questionnaire per remaining target, each started by its
@@ -363,7 +364,7 @@ and abstract blocks (block-kinds RFC).
 | `E_STATIC_UNRESOLVED` | error | (lib §7.3) a binding of a static page dispatch does not fold |
 | `E_DISPATCH_NO_MATCH` | error | no row is left for an output, and `on_no_match` is `error` |
 | `E_DISPATCH_KIND` | error | `runtime_abstract` is not an abstract block, or a target is not of that kind (until §4: any non-null `runtime_abstract` used by a dispatch) |
-| `E_DISPATCH_ARGS` | error | an argument the target does not declare; `args.*` columns with `runtime_abstract` |
+| `E_DISPATCH_ARGS` | error | an argument the target does not declare; `args.*` columns with `runtime_abstract`; rows left at run time for one target with different `args.*` values |
 | `E_SEGMENT_PROCESS` | error | a segment entry has no `process` and its activity not exactly one process; an entry's process is neither CPG nor declared custom, or is `main`; a start page without `segments:` and without `process` has several process labels; a `processes:` declaration that cannot be numbered |
 | `E_SEGMENT_MIXED` | error | an intervention has `segments:` and also lists a page rooted by `start` that no entry runs |
 | `E_SEGMENT_ENTRY` | error | an entry has both or neither of `activity` and `dispatch`, or a field outside §2.1 (`applicability` included) |
@@ -504,4 +505,8 @@ None.
 - 2026-12-24: C14, static functions read the bundled statement of the output when `tricc.yaml` has no
   `capabilities:` (@delcroip).
 - 2026-12-24: C15, the editor's pending messages are copied verbatim from `errors.json` (@delcroip).
-
+- 2026-12-26: rows left at run time for one target (on / off, switch) must give the same `args.*`
+  values, else `E_DISPATCH_ARGS`: the target is one segment page, called with one set of arguments. A
+  choice folded at export, and the first row used without `runtime_segment_dispatch`, take the
+  arguments of their one row. One page per (target, arguments) was not taken: it changes the page ids
+  (review of #208, recommended option; to confirm).

@@ -1375,6 +1375,240 @@
         "kind": "static",
         "target": "a"
       }
+    },
+    {
+      "name": "one target in two conditional rows with different args: error (cht)",
+      "table": {
+        "id": "variant",
+        "hit_policy": "unique",
+        "inputs": [
+          {
+            "name": "sex",
+            "type": "string",
+            "concept": "sex"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "target",
+            "type": "activity"
+          },
+          {
+            "name": "args.site",
+            "type": "string"
+          }
+        ],
+        "rules": [
+          [
+            "'f'",
+            "reg",
+            "A"
+          ],
+          [
+            "'m'",
+            "reg",
+            "B"
+          ]
+        ]
+      },
+      "entry_inputs": {},
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "error",
+        "code": "E_DISPATCH_ARGS"
+      }
+    },
+    {
+      "name": "one target in two conditional rows with different args: error (fhir)",
+      "table": {
+        "id": "variant",
+        "hit_policy": "unique",
+        "inputs": [
+          {
+            "name": "sex",
+            "type": "string",
+            "concept": "sex"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "target",
+            "type": "activity"
+          },
+          {
+            "name": "args.site",
+            "type": "string"
+          }
+        ],
+        "rules": [
+          [
+            "'f'",
+            "reg",
+            "A"
+          ],
+          [
+            "'m'",
+            "reg",
+            "B"
+          ]
+        ]
+      },
+      "entry_inputs": {},
+      "output": "fhir",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "error",
+        "code": "E_DISPATCH_ARGS"
+      }
+    },
+    {
+      "name": "a switch target in two conditional rows with different args: error",
+      "table": {
+        "id": "variant",
+        "hit_policy": "unique",
+        "inputs": [
+          {
+            "name": "sex",
+            "type": "string",
+            "concept": "sex"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "target",
+            "type": "activity"
+          },
+          {
+            "name": "args.site",
+            "type": "string"
+          }
+        ],
+        "rules": [
+          [
+            "'f'",
+            "reg",
+            "A"
+          ],
+          [
+            "'m'",
+            "reg",
+            "B"
+          ],
+          [
+            "'x'",
+            "other",
+            "C"
+          ]
+        ]
+      },
+      "entry_inputs": {},
+      "output": "fhir",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "error",
+        "code": "E_DISPATCH_ARGS"
+      }
+    },
+    {
+      "name": "one target in two conditional rows with the same args: on / off",
+      "table": {
+        "id": "variant",
+        "hit_policy": "unique",
+        "inputs": [
+          {
+            "name": "sex",
+            "type": "string",
+            "concept": "sex"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "target",
+            "type": "activity"
+          },
+          {
+            "name": "args.site",
+            "type": "string"
+          }
+        ],
+        "rules": [
+          [
+            "'f'",
+            "reg",
+            "A"
+          ],
+          [
+            "'m'",
+            "reg",
+            "A"
+          ]
+        ]
+      },
+      "entry_inputs": {},
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "onoff",
+        "target": "reg"
+      }
+    },
+    {
+      "name": "one target in two rows with different args, one row left at export: static",
+      "table": {
+        "id": "variant",
+        "hit_policy": "unique",
+        "inputs": [
+          {
+            "name": "output",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "target",
+            "type": "activity"
+          },
+          {
+            "name": "args.site",
+            "type": "string"
+          }
+        ],
+        "rules": [
+          [
+            "'cht'",
+            "reg",
+            "A"
+          ],
+          [
+            "'fhir'",
+            "reg",
+            "B"
+          ]
+        ]
+      },
+      "entry_inputs": {
+        "output": "Output()"
+      },
+      "output": "fhir",
+      "statement_features": [
+        "runtime_segment_dispatch",
+        "patient"
+      ],
+      "expected": {
+        "kind": "static",
+        "target": "reg"
+      }
     }
   ],
   "numbering": [

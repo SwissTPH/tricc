@@ -19,6 +19,7 @@ from tricc_oo.converters.segments import (
     bind_dispatch_inputs,
     plan_segments,
     resolve_dispatch,
+    resolve_entry,
     scan_activity_files,
     segment_pages_yaml,
 )
@@ -246,6 +247,39 @@ class TestBindings:
     def test_unknown_name(self):
         with pytest.raises(TriccSegmentError, match="E_CALL_ARG_UNKNOWN"):
             bind_dispatch_inputs(self.T, {"outptu": "Output()"}, "here")
+
+
+# ---------------------------------------------------------------- per-row arguments (§2.2)
+
+
+class TestRowArgs:
+    SEX = ({"name": "sex", "type": "string", "concept": "sex"},)
+    OUTS = [{"name": "target", "type": "activity"}, {"name": "args.site", "type": "string"}]
+
+    def resolve(self, rules, runtime=True, inputs=SEX, entry_inputs=None, **extra):
+        t = table(rules, inputs=inputs, outputs=self.OUTS, **{"hit_policy": "unique", **extra})
+        return resolve_entry(t, entry_inputs or {}, ctx(), runtime)
+
+    @pytest.mark.parametrize("runtime", [True, False])
+    def test_one_target_with_different_args_at_run_time_is_an_error(self, runtime):
+        with pytest.raises(TriccSegmentError, match="E_DISPATCH_ARGS") as raised:
+            self.resolve([["'f'", "reg", "A"], ["'m'", "reg", "B"]], runtime)
+        assert "rows 1 and 2 call 'reg' with different args.site (A, B)" in str(raised.value)
+
+    def test_a_row_without_the_argument_differs_from_one_with_it(self):
+        with pytest.raises(TriccSegmentError, match=r"rows 1 and 3 call 'reg' with different args.site \(A, nothing\)"):
+            self.resolve([["'f'", "reg", "A"], ["'m'", "other", "B"], ["'x'", "reg", ""]])
+
+    def test_same_args_and_one_target_per_args_are_fine(self):
+        same = self.resolve([["'f'", "reg", "A"], ["'m'", "reg", "A"]])
+        assert [(t.target, t.args) for t in same.targets] == [("reg", {"site": "A"})]
+        two = self.resolve([["'f'", "reg", "A"], ["'m'", "reg-2", "B"]])
+        assert [(t.target, t.args) for t in two.targets] == [("reg", {"site": "A"}), ("reg-2", {"site": "B"})]
+
+    def test_a_choice_folded_at_export_takes_the_args_of_its_row(self):
+        rules = [["'fhir'", "reg", "A"], ["'cht'", "reg", "B"]]
+        one = self.resolve(rules, inputs=({"name": "output", "type": "string"},), entry_inputs={"output": "Output()"})
+        assert (one.kind, one.targets[0].args) == ("static", {"site": "B"})
 
 
 # ---------------------------------------------------------------- static functions (§1.3)

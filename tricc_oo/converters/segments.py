@@ -551,6 +551,27 @@ def _or(conditions: Sequence[Optional[str]]) -> Optional[str]:
     return unique[0] if len(unique) == 1 else " or ".join(f"({c})" for c in unique)
 
 
+def _shared_args(rows: Sequence[DispatchRow], table_id: str) -> Dict[str, Any]:
+    """The ``args.<param>`` values of the rows that call one target, which must agree: the target is one
+    segment page, called with one set of arguments.
+
+    Raises:
+        TriccSegmentError: ``E_DISPATCH_ARGS``, naming the first row that differs.
+    """
+    first = rows[0]
+    for row in rows[1:]:
+        for param in dict.fromkeys([*first.args, *row.args]):
+            a, b = first.args.get(param), row.args.get(param)
+            if a != b:
+                shown = ", ".join("nothing" if v is None else str(v) for v in (a, b))
+                raise TriccSegmentError.of(
+                    "E_DISPATCH_ARGS", table=table_id,
+                    reason=f"rows {first.row + 1} and {row.row + 1} call {first.target!r} with different "
+                    f"args.{param} ({shown}); use one row per target, or two targets",
+                )
+    return dict(first.args)
+
+
 #: the kinds of :class:`DispatchResolution` (feature/20261224-dmn-dispatch.md §2.2, contract C1, C8)
 STATIC, ONOFF, SWITCH, FIRST = "static", "onoff", "switch", "first"
 
@@ -612,10 +633,11 @@ def resolve_entry(
        disjunction of its rows' conditions (the alternative is nothing: a ``null`` row, or no row matching;
        a run-time no match cannot raise ``E_DISPATCH_NO_MATCH``, so it skips too). Two or more:
        ``switch`` with ``runtime_dispatch``, else ``first`` (the first row left, which may be ``null``).
+    6. The rows left for one ``onoff`` / ``switch`` target must give the same ``args.<param>`` values.
 
     Raises:
         TriccSegmentError: ``E_CALL_ARG_UNKNOWN``, ``E_DISPATCH_INPUT_UNBOUND``, ``E_STATIC_UNRESOLVED``,
-            ``E_DISPATCH_NO_MATCH``.
+            ``E_DISPATCH_NO_MATCH``, ``E_DISPATCH_ARGS``.
     """
     unavailable = set(unavailable)
     bound = bind_dispatch_inputs(table, entry_inputs, where)
@@ -636,7 +658,7 @@ def resolve_entry(
 
     def built(target: str) -> DispatchTarget:
         mine = [(r, c) for r, c in zip(rows, conditions) if r.target == target]
-        return DispatchTarget(target, _or([c for _, c in mine]), dict(mine[0][0].args))
+        return DispatchTarget(target, _or([c for _, c in mine]), _shared_args([r for r, _ in mine], table.id))
 
     if len(targets) == 1:
         one = built(targets[0])
