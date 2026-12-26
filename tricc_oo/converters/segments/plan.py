@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -40,9 +41,9 @@ def _reach(start: Iterable[str], activities: Dict[str, ActivityFile]) -> List[st
     block may name a block by its name)."""
     by_name = {a.name: a.id for a in activities.values() if a.root_type == "block_start" and a.name}
     seen: List[str] = []
-    todo = [s for s in start if s]
+    todo = deque(s for s in start if s)
     while todo:
-        current = todo.pop(0)
+        current = todo.popleft()
         current = current if current in activities else by_name.get(current, current)
         if current in seen:
             continue

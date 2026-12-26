@@ -19,6 +19,7 @@ from tricc_oo.converters.segments import (
     TriccSegmentError,
     bind_dispatch_inputs,
     check_targets,
+    merge_activities,
     plan_segments,
     resolve_dispatch,
     resolve_entry,
@@ -281,6 +282,17 @@ class TestRowArgs:
         assert [(t.target, t.args) for t in same.targets] == [("reg", {"site": "A"})]
         two = self.resolve([["'f'", "reg", "A"], ["'m'", "reg-2", "B"]])
         assert [(t.target, t.args) for t in two.targets] == [("reg", {"site": "A"}), ("reg-2", {"site": "B"})]
+
+    @pytest.mark.parametrize("cell,literal", [
+        ("0.0000001", "0.0000001"), ("0.00001234", "0.00001234"), ("2.5", "2.5"), ("3.0", "3"), ("-1.25", "-1.25"),
+        ("100000000000000000000.0", "100000000000000000000"),
+    ])
+    def test_a_decimal_is_written_without_an_exponent(self, cell, literal):
+        t = table([[f"> {cell}", "reg", "A"]], inputs=({"name": "dose", "type": "decimal", "concept": "dose"},),
+                  outputs=self.OUTS)
+        condition = resolve_entry(t, {}, ctx(), True).targets[0].condition
+        assert condition == f'(("dose") > {literal})'
+        assert transform_cql_to_operation(condition) is not None
 
     def test_a_choice_folded_at_export_takes_the_args_of_its_row(self):
         rules = [["'fhir'", "reg", "A"], ["'cht'", "reg", "B"]]
@@ -742,8 +754,6 @@ class TestSegmentPlan:
         assert plan.pages[0].process == "registration"
 
     def test_duplicate_activity_ids_are_reported(self, tmp_path):
-        from tricc_oo.converters.segments import merge_activities
-
         a, b = tmp_path / "a", tmp_path / "b"
         for folder in (a, b):
             folder.mkdir()
@@ -758,6 +768,15 @@ class TestSegmentPlan:
         own = scan_activity_files([("YamlStrategy", [str(b / "x.yaml")])], duplicates)
         merged = merge_activities(own, scan_activity_files([("YamlStrategy", [str(a / "x.yaml")])]), duplicates)
         assert merged["x"].path == str(b / "x.yaml") and len(duplicates) == 1
+
+    def test_a_duplicate_pair_is_reported_once(self, tmp_path):
+        for name in ("a", "b"):
+            (tmp_path / f"{name}.yaml").write_text(yaml.safe_dump({"id": "x", "nodes": [], "edges": []}))
+        a, b = str(tmp_path / "a.yaml"), str(tmp_path / "b.yaml")
+        duplicates = []
+        own = scan_activity_files([("YamlStrategy", [a, b, b])], duplicates)
+        merge_activities(own, scan_activity_files([("YamlStrategy", [b, a])], duplicates), duplicates)
+        assert [(d.id, d.kept, d.ignored) for d in duplicates] == [("x", a, b)]
 
     def test_reached_only_from_a_left_out_target_is_not_built(self):
         t = table([["'cht'", "weight-measurement"], ["-", "symptoms-child"]], id="v")

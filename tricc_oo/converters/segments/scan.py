@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -190,15 +191,23 @@ def scan_activity_files(
                 known = activities.get(activity.id)
                 if known is None:
                     activities[activity.id] = activity
-                elif duplicates is not None and not _same_file(known.path, activity.path):
-                    duplicates.append(DuplicateActivity(activity.id, known.path, activity.path))
+                else:
+                    _note_duplicate(known, activity, duplicates)
     return activities
 
 
 def _same_file(a: str, b: str) -> bool:
-    import os
-
     return os.path.abspath(a) == os.path.abspath(b)
+
+
+def _note_duplicate(
+    kept: ActivityFile, ignored: ActivityFile, duplicates: Optional[List[DuplicateActivity]]
+) -> None:
+    """Add the two files of one activity id to ``duplicates``, each pair of different files once."""
+    if duplicates is None or _same_file(kept.path, ignored.path):
+        return
+    if not any(d.id == kept.id and {d.kept, d.ignored} == {kept.path, ignored.path} for d in duplicates):
+        duplicates.append(DuplicateActivity(kept.id, kept.path, ignored.path))
 
 
 def merge_activities(
@@ -211,7 +220,6 @@ def merge_activities(
         known = merged.get(key)
         if known is None:
             merged[key] = value
-        elif duplicates is not None and not _same_file(known.path, value.path):
-            if not any(d.id == key and {d.kept, d.ignored} == {known.path, value.path} for d in duplicates):
-                duplicates.append(DuplicateActivity(key, known.path, value.path))
+        else:
+            _note_duplicate(known, value, duplicates)
     return merged
