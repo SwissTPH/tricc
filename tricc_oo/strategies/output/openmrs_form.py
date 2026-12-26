@@ -15,6 +15,7 @@ from tricc_oo.converters.tricc_to_xls_form import get_export_name
 import datetime
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, InlineDecisionTables
 from tricc_oo.strategies.registry import register_output_strategy
+from tricc_oo.strategies.output.capabilities import Capabilities
 from tricc_oo.strategies.output.registry import implements
 from tricc_oo.models.base import (
     TriccOperator,
@@ -62,6 +63,14 @@ CONCEPT_COLUMNS = [
 
 @register_output_strategy("OpenMRSStrategy")
 class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
+    capabilities = Capabilities(
+        key="openmrs",
+        description="OpenMRS forms.",
+        retrieval_contexts=(),
+        populate_contexts=(),
+        data_types=("note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date"),
+        features=(),
+    )
     processes = ["main"]
     project = None
     output_path = None

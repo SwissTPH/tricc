@@ -9,6 +9,7 @@ from tricc_oo.serializers.xls_form import (
 from tricc_oo.strategies.output.xlsform_cht import XLSFormCHTStrategy
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.models.base import TriccOperator
+from tricc_oo.strategies.output.capabilities import Capabilities
 from tricc_oo.strategies.output.registry import not_implemented
 
 langs = SingletonLangClass()
@@ -17,6 +18,7 @@ logger = logging.getLogger("default")
 
 @register_output_strategy("XLSFormCHTHFStrategy")
 class XLSFormCHTHFStrategy(XLSFormCHTStrategy):
+    capabilities = Capabilities(key="cht_hf", package="xlsform-cht-hf", description="CHT health-facility forms.")
 
     def inputs_group_contexts(self) -> frozenset:
         """The form is opened on the health facility: its location / facility populates are

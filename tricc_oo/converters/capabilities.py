@@ -235,8 +235,18 @@ def _apply(target: ResolvedStatement, part: Dict[str, Any], remove: bool) -> Non
             target.operators.pop(operator, None)
 
 
+def _is_delta(statement: Dict[str, Any]) -> bool:
+    """True when the statement is written against its parent (``add`` / ``remove``, or no lists of its own);
+    False for a flattened statement, which holds its lists."""
+    return "add" in statement or "remove" in statement or "operators" not in statement
+
+
 def resolve_statement(statement_id: str, statements: Dict[str, Dict[str, Any]]) -> ResolvedStatement:
     """Apply the ``extends`` chain of a statement.
+
+    A statement with ``add`` / ``remove`` (or without lists of its own) is written against its parent:
+    the chain is followed. A flattened statement (the built-in ones, statements-from-code §2) holds its
+    whole lists and is read as it is: its ``extends`` only says where it comes from, so its parent need not be loaded.
 
     Args:
         statement_id: The package name of the statement to resolve.
@@ -251,7 +261,7 @@ def resolve_statement(statement_id: str, statements: Dict[str, Dict[str, Any]]) 
     while True:
         chain.append(current)
         parent = current.get("extends")
-        if not parent:
+        if not parent or not _is_delta(current):
             break
         if parent["package"] in [c["id"] for c in chain]:
             raise TriccCapabilityError("E_CAPABILITY_EXTENDS", f"{statement_id}: extends loops at {parent['package']}")
@@ -275,7 +285,7 @@ def resolve_statement(statement_id: str, statements: Dict[str, Dict[str, Any]]) 
         chain=[f"{c['id']}@{c['version']}" for c in chain],
     )
     for statement in reversed(chain):
-        if statement.get("extends"):
+        if statement.get("extends") and _is_delta(statement):
             _apply(resolved, statement.get("add") or {}, remove=False)
             _apply(resolved, statement.get("remove") or {}, remove=True)
         else:

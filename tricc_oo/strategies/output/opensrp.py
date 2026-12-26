@@ -42,7 +42,10 @@ import re
 import shutil
 import stat
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+from pydantic import Field, StringConstraints, ValidationError
+from typing_extensions import Annotated
 
 from tricc_oo.converters.duration import to_fhir_duration
 from tricc_oo.converters.fhir.ids import (
@@ -62,6 +65,7 @@ from tricc_oo.converters.fhir.session_helper import not_skipped_condition
 from tricc_oo.converters.fhir.structuremap import target_structuremap_extension
 from tricc_oo.converters.fhir.text_format import TEXT_FORMAT_MARKDOWN
 from tricc_oo.strategies.output.base_output_strategy import TriccOutputSettingError
+from tricc_oo.strategies.output.capabilities import Capabilities, OutputOptions
 from tricc_oo.strategies.output.fhir_form import (
     DEFAULT_BASE_URL,
     FHIRStrategy,
@@ -107,6 +111,22 @@ APP_ID_TAG_SYSTEM = "https://smartregister.org/app-id"
 DEFAULT_OPENSRP_APP_ID = "cdss"
 APP_ID_ENV_VARS = ("OPENSRP_APP_ID", "FHIR_APP_ID")
 APP_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+#: one ``app_id`` text: an id or a comma-separated list of ids
+APP_ID_TEXT_PATTERN = r"^[A-Za-z0-9._-]+( *, *[A-Za-z0-9._-]+)*$"
+AppIdText = Annotated[str, StringConstraints(pattern=APP_ID_TEXT_PATTERN)]
+
+
+class OpenSRPOptions(OutputOptions):
+    """``tricc.yaml`` ``outputs.opensrp`` (feature/20261216-opensrp-app-id.md); its JSON Schema is the
+    statement's ``options.schema`` (feature/20261226-statements-from-code.md §1)."""
+
+    app_id: Union[AppIdText, Annotated[List[AppIdText], Field(min_length=1)]] = Field(
+        DEFAULT_OPENSRP_APP_ID,
+        description="The app id(s) the bundles are tagged for: one id, a comma-separated list, or a list (letters, "
+                    "digits, '.', '_', '-').",
+    )
 
 
 def parse_app_ids(value: Any, where: str) -> List[str]:
@@ -162,7 +182,13 @@ def resolve_app_ids(project: Any) -> Tuple[List[str], Optional[str]]:
     """
     outputs = getattr(project, "outputs", None)
     opensrp = outputs.get("opensrp") if isinstance(outputs, dict) else None
-    configured = opensrp.get("app_id") if isinstance(opensrp, dict) else None
+    try:  # read through the options model, whose schema the statement publishes
+        options = OpenSRPOptions.read(opensrp if isinstance(opensrp, dict) else None)
+    except ValidationError:
+        raw = opensrp.get("app_id") if isinstance(opensrp, dict) else None
+        parse_app_ids(raw, "outputs.opensrp.app_id")  # raises with the offending id
+        raise TriccOutputSettingError(f"E_OPENSRP_APP_ID: outputs.opensrp.app_id {raw!r} is not a valid app id")
+    configured = options.app_id if "app_id" in options.model_fields_set else None
     ids = parse_app_ids(configured, "outputs.opensrp.app_id")
     if ids:
         return ids, "outputs.opensrp.app_id"
@@ -212,6 +238,8 @@ class OpenSRPStrategy(FHIRStrategy):
         composition: The top-level Composition resource dict (built at export time).
         process_chain: Ordered non-empty process names (graph discovery order).
     """
+
+    capabilities = Capabilities(key="opensrp", description="OpenSRP / FHIR-Core bundles.", options=OpenSRPOptions)
 
     processes = ["main"]
 
