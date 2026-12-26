@@ -57,14 +57,16 @@ def _applicable(activity: Optional[ActivityFile], ctx: Any) -> bool:
     """False when the activity's applicability folds to false for this output (§2.2)."""
     if activity is None or not activity.applicability or ctx is None:
         return True
-    from tricc_oo.converters.static_functions import TriccStaticError, contains_static_call, fold_text
+    from tricc_oo.converters.static_functions import TriccStaticError, contains_static_call, fold_expression
     from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
 
     try:
-        if not contains_static_call(transform_cql_to_operation(activity.applicability, quiet=True)):
+        parsed = transform_cql_to_operation(activity.applicability, quiet=True)  # None: it does not parse
+        if not contains_static_call(parsed):
             return True
-        value = fold_text(activity.applicability, ctx, f"activity {activity.id!r} applicability")
-    except (TriccStaticError, Exception):  # reported when the activity is read
+        value = fold_expression(parsed, ctx, f"activity {activity.id!r} applicability")
+    except (TriccStaticError, NotImplementedError):  # reported when the activity is read
+        # NotImplementedError: CQL the visitor does not read ("x" as Quantity)
         return True
     return not (isinstance(value, TriccStatic) and value.value is False)
 

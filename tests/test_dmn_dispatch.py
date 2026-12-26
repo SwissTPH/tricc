@@ -764,6 +764,26 @@ class TestSegmentPlan:
         fhir = plan_segments(intervention([{"activity": "only-fhir"}]), acts, {}, ctx("FHIRStrategy", "fhir"), True)
         assert cht.pages == [] and [p.activity for p in fhir.pages] == ["only-fhir"]
 
+    @pytest.mark.parametrize("text", ["Output() = ", '"weight" as Quantity', 'HasCapability("weight")', "false"])
+    def test_an_applicability_that_does_not_fold_keeps_the_segment(self, text):
+        # wrong CQL is reported when the activity is read; a false without a static function is the page's own
+        acts = activities()
+        acts["weight-measurement"].applicability = text
+        plan = plan_segments(intervention([{"activity": "weight-measurement"}]), acts, {}, ctx(), False)
+        assert [p.activity for p in plan.pages] == ["weight-measurement"]
+
+    def test_a_programming_error_in_the_applicability_is_not_hidden(self, monkeypatch):
+        from tricc_oo.converters import static_functions
+
+        def broken(*args, **kwargs):
+            raise AttributeError("bug")
+
+        monkeypatch.setattr(static_functions, "fold_expression", broken)
+        acts = activities()
+        acts["weight-measurement"].applicability = "Output() = 'cht'"
+        with pytest.raises(AttributeError, match="bug"):
+            plan_segments(intervention([{"activity": "weight-measurement"}]), acts, {}, ctx(), False)
+
 
 # ---------------------------------------------------------------- messages (§5)
 
