@@ -14,6 +14,7 @@ import tricc_oo.strategies  # noqa: F401  (registers the built-in strategies)
 from tricc_oo.models.base import TriccOperator
 from tricc_oo.strategies.output import statements
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
+from tricc_oo.strategies.output.capabilities import declared_classes
 from tricc_oo.strategies.output.registry import (
     implementation,
     implementations,
@@ -147,8 +148,10 @@ def test_drift_check_fails_on_a_stale_statement(capabilities_copy):
     data = json.loads(path.read_text(encoding="utf-8"))
     data["functions"].remove("Abs")
     path.write_text(statements.dump_statement(data), encoding="utf-8")
-    assert statements.stale(str(capabilities_copy), None) == [str(path)]
-    assert statements.write(str(capabilities_copy), None) == [str(path)]
+    # a root other than the repository's names the strategies it holds (statements-from-code §2)
+    classes = declared_classes()
+    assert statements.stale(str(capabilities_copy), None, classes) == [str(path)]
+    assert statements.write(str(capabilities_copy), None, classes) == [str(path)]
     assert "Abs" in json.loads(path.read_text(encoding="utf-8"))["functions"]
 
 

@@ -4,6 +4,23 @@ The version in `VERSION` covers the whole folder; it is bumped on any change to 
 an upstream grammar update included. `package.json` carries the same version
 (`tests/test_npm_packages.py` checks it); the package is published to npm as `@tricc/lang`.
 
+## 1.6.0 (2026-12-26)
+
+The capability statements are generated from the output strategy classes
+(feature/20261226-statements-from-code.md, SwissTPH/tricc#210). Additive for a reader of this package.
+
+- `statement.schema.json`: a statement lists everything and may keep `extends` as information only (the
+  built-in statements are now flattened); `add` / `remove` stay for a statement a project writes itself
+  and still require `extends` and no lists. A statement with any list must have `contexts`,
+  `operators` and `functions`. New optional `description_key` (`output.<options.key>.description`), and
+  a `description_key` next to each `options.schema` property description
+  (`output.<options.key>.option.<path>`). The `$defs.contexts` and `$defs.features` enums are written
+  from the Python `Context` and `Feature` enums by `scripts/gen-lang.py` (same names).
+- `texts/en.json`: the capability texts, `capability.feature.<name>`, `capability.context.<name>`,
+  `output.<key>.description`, `output.<key>.option.<path>`.
+- Grammars, `functions.json`, `tables.json`, `meaning.json` and `errors.json` unchanged; the generated
+  parsers only carry the new version in their header.
+
 ## 1.5.0 (2026-12-26)
 
 The function catalogue is generated from code, with docs (feature/20261226-function-registry.md,

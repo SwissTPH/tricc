@@ -188,3 +188,100 @@ def test_the_runner_reads_interventions_through_the_options_model():
     assert output_interventions(config, "OpenSRPStrategy", statements) is None
     config = SimpleNamespace(outputs={"cht": {"interventions": ["a", "a"]}})  # invalid: read as written
     assert output_interventions(config, "XLSFormCHTStrategy", statements) == {"a"}
+
+
+def test_a_plugin_declaration_generates_its_flattened_statement(tmp_path):
+    from tricc_oo.strategies.output.xlsform_cht import XLSFormCHTStrategy
+    from tricc_oo.strategies.registry import register_output_strategy
+
+    @register_output_strategy("AcmeFormsStrategy")
+    class AcmeFormsStrategy(XLSFormCHTStrategy):
+        capabilities = Capabilities(
+            key="acme", description="Acme forms.", package="@acme/capabilities-forms",
+            remove=CapabilityPart(features=(Feature.DECISION_TABLE_CALLS,)),
+        )
+
+    try:
+        written = gen.write(str(tmp_path), None, [AcmeFormsStrategy])
+        folder = tmp_path / "capabilities-forms"
+        assert sorted(written) == [str(folder / "package.json"), str(folder / "statement.json")]
+        statement = json.loads((folder / "statement.json").read_text(encoding="utf-8"))
+        assert statement["strategy"] == "AcmeFormsStrategy"
+        assert statement["features"] == []
+        assert statement["description_key"] == "output.acme.description"
+        assert gen.stale(str(tmp_path), None, [AcmeFormsStrategy]) == []
+        # without the class list, another root gets no built-in statement
+        assert gen.stale(str(tmp_path), None) == []
+    finally:
+        OUTPUT_STRATEGIES.pop("AcmeFormsStrategy", None)
+
+
+def test_the_statements_carry_translation_keys():
+    from tricc_oo.lang.generate import english_texts
+
+    texts = english_texts()
+    for package, statement in _flattened().items():
+        assert texts[statement["description_key"]] == statement["description"], package
+        for name in statement["retrieval_contexts"] + statement["populate_contexts"]:
+            assert f"capability.context.{name}" in texts
+        for name in statement["features"]:
+            assert f"capability.feature.{name}" in texts
+        for prop in (statement["options"].get("schema") or {}).get("properties", {}).values():
+            assert texts[prop["description_key"]] == prop["description"]
+
+
+def test_a_generated_change_without_a_version_bump_fails_the_package_check(tmp_path):
+    """check-npm-packages.mjs --worktree runs on the generated files (§2 Versions)."""
+    import os
+    import shutil
+    import subprocess
+
+    if not shutil.which("node") or not shutil.which("npm") or not shutil.which("git"):
+        pytest.skip("needs node, npm and git")
+    from tricc_oo.strategies.output.xlsform_cht import XLSFormCHTStrategy
+    from tricc_oo.strategies.registry import register_output_strategy
+
+    repo = tmp_path / "repo"
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(os.path.join(root, "scripts", "check-npm-packages.mjs"), repo / "scripts")
+    for folder, name in (("tricc_oo/lang", "@x/lang"), ("tests", "@x/test-data")):
+        (repo / folder).mkdir(parents=True)
+        (repo / folder / "package.json").write_text(
+            json.dumps({"name": name, "version": "1.0.0", "files": ["VERSION"]}), encoding="utf-8")
+        (repo / folder / "VERSION").write_text("1.0.0\n", encoding="utf-8")
+    capabilities = repo / "capabilities"
+
+    def run(*args, check=True):
+        return subprocess.run(args, cwd=repo, capture_output=True, text=True, check=check)
+
+    def declare(features):
+        @register_output_strategy("AcmeFormsStrategy")
+        class AcmeFormsStrategy(XLSFormCHTStrategy):
+            capabilities = Capabilities(
+                key="acme", description="Acme forms.", package="acme-forms", features=features,
+            )
+        return AcmeFormsStrategy
+
+    try:
+        gen.write(str(capabilities), None, [declare(())])
+        run("git", "init", "-q", "-b", "main")
+        run("git", "add", "-A")
+        run("git", "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "-m", "base")
+        run("git", "checkout", "-q", "-b", "change")
+        # the declaration changes: the regenerated statement differs, its version does not
+        gen.write(str(capabilities), None, [declare((Feature.REPEAT,))])
+        result = run("node", "scripts/check-npm-packages.mjs", "--base", "main", "--worktree", check=False)
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "@tricc/capabilities-acme-forms" in result.stderr and "bump" in result.stderr
+        # bumped in the statement, the generator carries it into package.json
+        path = capabilities / "acme-forms" / "statement.json"
+        path.write_text(path.read_text(encoding="utf-8").replace('"1.0.0"', '"1.1.0"', 1), encoding="utf-8")
+        gen.write(str(capabilities), None, [declare((Feature.REPEAT,))])
+        assert json.loads((capabilities / "acme-forms" / "package.json").read_text())["version"] == "1.1.0"
+        run("git", "add", "-A")  # packed files must be tracked
+        result = run("node", "scripts/check-npm-packages.mjs", "--base", "main", "--worktree", check=False)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "1.0.0 -> 1.1.0" in result.stdout
+    finally:
+        OUTPUT_STRATEGIES.pop("AcmeFormsStrategy", None)

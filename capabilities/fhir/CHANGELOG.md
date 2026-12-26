@@ -1,5 +1,10 @@
 # @tricc/capabilities-fhir changelog
 
+## 1.4.0 (2026-12-26)
+
+- Generated from `FHIRStrategy`'s `capabilities` declaration (feature/20261226-statements-from-code.md, SwissTPH/tricc#210) by `scripts/gen-capabilities.py`, with its `package.json`; CI fails when it is not up to date.
+- `description_key` (`output.fhir.description`): the translation key of `description` (English in `@tricc/lang` 1.6.0 `texts/en.json`); the names in `retrieval_contexts`, `populate_contexts` and `features` are keys too (`capability.context.<name>`, `capability.feature.<name>`).
+
 ## 1.3.0 (2026-12-26)
 
 - `function_docs` (feature/20261226-function-registry.md, SwissTPH/tricc#209): FHIRStrategy's own texts about `AgeInDays` / `AgeInMonths` / `AgeInYears` (CQL only, the Helper library's age of the FHIR Patient), `DateTimeToDecimal` and `FormatDate`, by translation key (English in `@tricc/lang` 1.5.0 `texts/en.json`). The statement's `operators` and `functions` are now generated from the strategy (`@implements`, `scripts/gen-capabilities.py`), unchanged.

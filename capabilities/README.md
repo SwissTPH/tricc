@@ -28,18 +28,36 @@ replace its parent's as a whole, so each output reads its own block.
 A statement names `TriccOperator` operators with the contexts where the output writes them
 (`form`; FHIR: `inline` = FHIRPath, `library` = CQL), catalogue functions
 (`tricc_oo/lang/functions.json`), retrieval and prefill contexts, data types, features and
-limits. A child (`extends`) lists only what it `add`s and `remove`s; `package.json` depends on
-the parent with the same range.
+limits.
 
-`operators` and `functions` (for a child: their `add` / `remove`) and `function_docs` are generated
-from the strategies by `scripts/gen-capabilities.py` (feature/20261226-function-registry.md): a writer
-registers its operator with `@implements(TriccOperator.X, context=…, doc=…)`, the functions follow from
-the catalogue, and `doc` texts become `function_docs` (`[{key, functions}]`, the output's own texts,
-English in `@tricc/lang` `texts/en.json`; identical texts share the first output's key). The script also
-writes the copies tricc_oo ships (`tricc_oo/data/capabilities/`); `--check` fails when a file is stale
-(CI `lang-drift`). The other fields are still written by hand. `tests/test_output_capabilities.py`
-feeds every registered writer to its strategy and probes the retrieval contexts. Bump a package's
-version (and its `CHANGELOG.md`) on any change to its statement.
+**Do not edit the statements or their `package.json`: they are generated** from the strategy classes
+by `scripts/gen-capabilities.py` (feature/20261226-statements-from-code.md), **flattened**: each lists
+everything, after its parent's declaration. `extends` only says where it comes from (and
+`package.json` depends on the parent with the same range); no reader needs the parent to read it.
+
+- What a strategy supports is a class attribute, `capabilities = Capabilities(key=…, description=…,
+  retrieval_contexts=…, populate_contexts=…, data_types=…, features=…, limits=…, options=…)`
+  (`tricc_oo/strategies/output/capabilities.py`); a subclass declares only what differs, with
+  `add=CapabilityPart(…)` / `remove=CapabilityPart(…)`. `Feature` and `Context` own the names (the
+  schema's enums are generated from them); a misspelt name fails at import.
+- `options` is a pydantic model (`OutputOptions` or a subclass, e.g. `OpenSRPOptions`): its fields
+  become `options.schema`, and the strategy reads its `tricc.yaml` block through the same model.
+- `operators`, `functions` and `function_docs` come from the writers' `@implements(TriccOperator.X,
+  context=…, doc=…)` (feature/20261226-function-registry.md): identical `doc` texts share the first
+  output's key.
+- Translation keys: `description_key` (`output.<key>.description`), a `description_key` on each option
+  (`output.<key>.option.<path>`), and the context and feature names (`capability.context.<name>`,
+  `capability.feature.<name>`); English texts in `@tricc/lang` `texts/en.json`.
+- The script also writes the copies tricc_oo ships (`tricc_oo/data/capabilities/`) and this folder's
+  `statement.schema.json` (from `tricc_oo/lang/`); `--check` fails when a file is stale (CI
+  `lang-drift`). The version is never generated: bump `version` in the statement (the script carries it
+  into `package.json`) and add a `CHANGELOG.md` entry when its content changes; CI
+  (`npm-packages`) generates first and checks the generated files.
+- A plugin strategy declares the same way and writes its own statement:
+  `python scripts/gen-capabilities.py --import my_plugin.strategies --root path/to/capabilities --no-builtin-copies`.
+
+A statement a project writes itself (`tricc.yaml` `capabilities:`) may still list only what it `add`s
+and `remove`s against its `extends` parent; tricc_oo resolves it.
 
 Publishing: `.github/workflows/publish-capabilities.yml` publishes every package whose version is
 not on npmjs yet, parents first, on a push to `develop` that touches `capabilities/` (or by hand,

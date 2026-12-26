@@ -1,6 +1,6 @@
 {
   "name": "@tricc/capabilities-opensrp",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "TRICC capability statement: OpenSRP / FHIR-Core bundles.",
   "license": "MPL-2.0",
   "repository": {
