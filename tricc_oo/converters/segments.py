@@ -34,6 +34,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 import yaml
 
 from tricc_oo.models.base import TriccNull, TriccStatic
+from tricc_oo.models.decision_table import EMPTY_CELLS
 from tricc_oo.visitors.utils import MAIN_PROCESS, PROCESS_ORDER, all_process_numbers
 
 logger = logging.getLogger("default")
@@ -299,7 +300,13 @@ def _target_text(cell: Any) -> Optional[str]:
     if cell is None:
         return None
     text = str(cell).strip()
-    return None if text in ("", "null", "-") else text
+    return None if text in EMPTY_CELLS else text
+
+
+def _arg_cell(value: Any) -> Optional[Any]:
+    """The value of an ``args.<param>`` cell, as written; None (no argument) for an empty cell, ``null``
+    or ``-``, as for a target."""
+    return None if value is None or (isinstance(value, str) and value.strip() in EMPTY_CELLS) else value
 
 
 def _entry_targets(entry: Any, tables: Dict[str, Any]) -> List[Optional[str]]:
@@ -520,7 +527,7 @@ def resolve_dispatch(table: Any, bound: Sequence[Optional[str]], ctx: Any, where
                 row=r,
                 target=_target_text(row.outputs[at]),
                 condition=" and ".join(conditions) if conditions else None,
-                args={param: row.outputs[j] for param, j in args_at.items() if row.outputs[j] not in (None, "")},
+                args={param: row.outputs[j] for param, j in args_at.items() if _arg_cell(row.outputs[j]) is not None},
             )
         )
         if not conditions and table.hit_policy == "first":
@@ -756,8 +763,7 @@ def check_targets(table: Any, activities: Dict[str, ActivityFile], where: str) -
                 "E_DISPATCH_TARGET_UNKNOWN", where=where, row=r + 1, table=table.id, target=target
             )
         for param, j in args_at.items():
-            value = rule[j] if j < len(rule) else None
-            if value in (None, "", "-", "null"):
+            if _arg_cell(rule[j] if j < len(rule) else None) is None:
                 continue
             if target is None or param not in activities[target].params:
                 raise TriccSegmentError.of(

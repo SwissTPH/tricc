@@ -1609,6 +1609,56 @@
         "kind": "static",
         "target": "reg"
       }
+    },
+    {
+      "name": "empty, - and null args cells give no argument: on / off",
+      "table": {
+        "id": "variant",
+        "hit_policy": "unique",
+        "inputs": [
+          {
+            "name": "sex",
+            "type": "string",
+            "concept": "sex"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "target",
+            "type": "activity"
+          },
+          {
+            "name": "args.site",
+            "type": "string"
+          }
+        ],
+        "rules": [
+          [
+            "'f'",
+            "reg",
+            "-"
+          ],
+          [
+            "'m'",
+            "reg",
+            "null"
+          ],
+          [
+            "'x'",
+            "reg",
+            ""
+          ]
+        ]
+      },
+      "entry_inputs": {},
+      "output": "cht",
+      "statement_features": [
+        "patient"
+      ],
+      "expected": {
+        "kind": "onoff",
+        "target": "reg"
+      }
     }
   ],
   "numbering": [

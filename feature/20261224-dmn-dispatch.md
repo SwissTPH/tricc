@@ -510,3 +510,5 @@ None.
   choice folded at export, and the first row used without `runtime_segment_dispatch`, take the
   arguments of their one row. One page per (target, arguments) was not taken: it changes the page ids
   (review of #208, recommended option; to confirm).
+- 2026-12-26: an empty, `-` or `null` cell of an `args.<p>` column gives no argument, as a target cell
+  gives no target (C9): the entry's own `args` value is kept (review of #208).

@@ -15,8 +15,10 @@ import yaml
 from tricc_oo.converters.capabilities import ResolvedStatement, resolve_statement
 from tricc_oo.converters.lang_data import load_lang_json, message_severity, render_message
 from tricc_oo.converters.segments import (
+    ActivityFile,
     TriccSegmentError,
     bind_dispatch_inputs,
+    check_targets,
     plan_segments,
     resolve_dispatch,
     resolve_entry,
@@ -280,6 +282,23 @@ class TestRowArgs:
         rules = [["'fhir'", "reg", "A"], ["'cht'", "reg", "B"]]
         one = self.resolve(rules, inputs=({"name": "output", "type": "string"},), entry_inputs={"output": "Output()"})
         assert (one.kind, one.targets[0].args) == ("static", {"site": "B"})
+
+    @pytest.mark.parametrize("cell", ["", "-", "null", " - ", None])
+    def test_an_empty_args_cell_gives_no_argument(self, cell):
+        # the check and the resolution read the cell alike: reg declares no site, and none is sent
+        t = table([["'f'", "reg", cell], ["'m'", "other", "B"]], inputs=self.SEX, outputs=self.OUTS,
+                  hit_policy="unique")
+        acts = {"reg": ActivityFile("reg", "x", "YamlStrategy"),
+                "other": ActivityFile("other", "x", "YamlStrategy", params=["site"])}
+        check_targets(t, acts, "here")
+        targets = resolve_entry(t, {}, ctx(), True).targets
+        assert [(x.target, x.args) for x in targets] == [("reg", {}), ("other", {"site": "B"})]
+
+    def test_an_empty_args_cell_keeps_the_argument_of_the_entry(self):
+        t = table([["-", "weight-measurement", "-"]], id="v", outputs=self.OUTS)
+        entry = {"process": "triage", "dispatch": "v", "inputs": {"output": "Output()"}, "args": {"site": "north"}}
+        plan = plan_segments(intervention([entry]), activities(), {"v": t}, ctx(), False)
+        assert plan.pages[0].args == {"site": "north"}
 
 
 # ---------------------------------------------------------------- static functions (§1.3)
