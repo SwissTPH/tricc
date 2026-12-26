@@ -512,3 +512,6 @@ None.
   (review of #208, recommended option; to confirm).
 - 2026-12-26: an empty, `-` or `null` cell of an `args.<p>` column gives no argument, as a target cell
   gives no target (C9): the entry's own `args` value is kept (review of #208).
+- 2026-12-26: the names of every entry (activity, dispatch table, row targets) are checked before the
+  processes are derived and before `E_SEGMENT_MIXED`, so a wrong name is `E_SEGMENT_ENTRY`,
+  `E_DISPATCH_TABLE_UNKNOWN` or `E_DISPATCH_TARGET_UNKNOWN`, never `E_SEGMENT_PROCESS` (review of #208).

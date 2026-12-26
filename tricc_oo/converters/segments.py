@@ -773,6 +773,33 @@ def check_targets(table: Any, activities: Dict[str, ActivityFile], where: str) -
                 )
 
 
+def _entry_where(intervention: Any, index: int) -> str:
+    return f"intervention {intervention.id!r} segment {index + 1}"
+
+
+def _check_entries(intervention: Any, activities: Dict[str, ActivityFile], tables: Dict[str, Any]) -> None:
+    """Every entry names an activity, or a dispatch table with valid targets, of the project. Checked before
+    the processes are derived from them, so that a wrong name is not reported as a missing process.
+
+    Raises:
+        TriccSegmentError: ``E_SEGMENT_ENTRY``, ``E_DISPATCH_TABLE_UNKNOWN``, and those of
+            :func:`check_targets`.
+    """
+    for i, entry in enumerate(intervention.segments or []):
+        where = _entry_where(intervention, i)
+        if entry.activity:
+            if entry.activity not in activities:
+                raise TriccSegmentError.of(
+                    "E_SEGMENT_ENTRY", where=where, reason=f"no activity {entry.activity!r} in the project"
+                )
+            continue
+        table = tables.get(entry.dispatch)
+        if table is None or not table.is_dispatch:
+            known = ", ".join(sorted(t for t, v in tables.items() if v.is_dispatch)) or "none"
+            raise TriccSegmentError.of("E_DISPATCH_TABLE_UNKNOWN", where=where, table=entry.dispatch, known=known)
+        check_targets(table, activities, where)
+
+
 def check_mixed(intervention: Any, explicit: Iterable[str], activities: Dict[str, ActivityFile],
                 tables: Dict[str, Any]) -> None:
     """``E_SEGMENT_MIXED``: a page rooted by ``start`` in the ``activity:`` list that no entry runs (C4).
@@ -816,6 +843,7 @@ def plan_segments(
         TriccSegmentError: ``E_SEGMENT_*``, ``E_DISPATCH_*``, ``E_CALL_ARG_UNKNOWN``, ``E_STATIC_UNRESOLVED``.
     """
     plan = SegmentPlan()
+    _check_entries(intervention, activities, tables)
     check_mixed(intervention, explicit, activities, tables)
     numbered = number_entries(intervention, activities, tables, custom)
     left_out: List[str] = []
@@ -828,13 +856,9 @@ def plan_segments(
 
     for item in numbered:
         entry = item.entry
-        where = f"intervention {intervention.id!r} segment {item.index + 1}"
+        where = _entry_where(intervention, item.index)
         base_id = segment_page_id(intervention.id, item.number, item.process)
         if entry.activity:
-            if entry.activity not in activities:
-                raise TriccSegmentError.of(
-                    "E_SEGMENT_ENTRY", where=where, reason=f"no activity {entry.activity!r} in the project"
-                )
             if not _applicable(activities[entry.activity], ctx):
                 resolved(where, "no segment (its applicability is false for this output)", [entry.activity])
                 left_out.append(entry.activity)
@@ -843,11 +867,7 @@ def plan_segments(
                                           activity=entry.activity, args=dict(entry.args),
                                           title=activities[entry.activity].title))
             continue
-        table = tables.get(entry.dispatch)
-        if table is None or not table.is_dispatch:
-            known = ", ".join(sorted(t for t, v in tables.items() if v.is_dispatch)) or "none"
-            raise TriccSegmentError.of("E_DISPATCH_TABLE_UNKNOWN", where=where, table=entry.dispatch, known=known)
-        check_targets(table, activities, where)
+        table = tables[entry.dispatch]
         all_targets = [t for t in _entry_targets(entry, tables) if t]
         unavailable = [t for t in dict.fromkeys(all_targets) if not _applicable(activities.get(t), ctx)]
         result = resolve_entry(table, entry.inputs, ctx, runtime_dispatch, where, unavailable)

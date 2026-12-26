@@ -650,6 +650,19 @@ class TestSegmentPlan:
         with pytest.raises(TriccSegmentError, match="E_SEGMENT_PROCESS"):
             plan_segments(intervention([entry]), activities(), {"v": none}, ctx(), False)
 
+    @pytest.mark.parametrize("entry,code", [
+        ({"activity": "nope"}, "E_SEGMENT_ENTRY.*no activity 'nope' in the project"),
+        ({"dispatch": "nope"}, "E_DISPATCH_TABLE_UNKNOWN.*'nope'"),
+        ({"dispatch": "v", "inputs": {"output": "Output()"}}, "E_DISPATCH_TARGET_UNKNOWN.*'nope'"),
+    ])
+    def test_an_unknown_name_is_reported_before_the_missing_process(self, entry, code):
+        t = table([["'cht'", "nope"], ["-", "null"]], id="v")
+        with pytest.raises(TriccSegmentError, match=code):
+            plan_segments(intervention([entry]), activities(), {"v": t}, ctx(), False)
+        # and before the listed start page that no entry runs
+        with pytest.raises(TriccSegmentError, match=code):
+            plan_segments(intervention([entry]), activities(), {"v": t}, ctx(), False, explicit=["danger-signs"])
+
     def test_runtime_abstract_is_e_dispatch_kind(self):
         # C10
         t = table([["-", "registration"]], id="v", runtime_abstract="registration-kind")
