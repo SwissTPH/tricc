@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| **Status** | Approved (2026-12-26, RFC #209) |
+| **Status** | Implemented (2026-12-26, phases 1–4; RFC #209) |
 | **Branch target** | `feature/function-registry` → `develop` |
 | **Scope** | `tricc_oo/lang` (function registry, generated `functions.json`), `tricc_oo/strategies/output/*` (implementations registered by decorator), `tricc_oo/visitors/constant_eval.py`, `capabilities/*` (generated `functions` / `operators` / docs), generators + the `lang-drift` check, `@tricc/lang`, `@tricc/capabilities-*` |
 | **Related** | SwissTPH/tricc-frontend#189 (showing the docs in the CQL editor); `feature/20261125-expression-languages.md` §1.3 (the catalogue this generates instead of hand-writing); `feature/20261125-output-capabilities.md` (the statements); SwissTPH/tricc#207 |
@@ -58,3 +58,34 @@ Registry → `functions.json` round trip (identical to today at step 1); MRO inh
 - 2026-12-26: implementations are registered by a decorator on the implementing method (`@implements(op, doc=…)`) (@delcroip).
 - 2026-12-26: docs in English in v1, behind translation keys `cql_function.<name>.docs` (and `.docs.<output key>`), so translations can be added later (@delcroip).
 - 2026-12-26: approved (@delcroip).
+- 2026-12-26 (implementation): the registry and its helpers are Python modules in `tricc_oo/lang/`
+  (`functions.py`, `evaluation.py` with the constant-evaluation outcomes and operand checks, re-exported by
+  `constant_eval`, and `generate.py`); they are code of tricc_oo, not files of `@tricc/lang`.
+- 2026-12-26 (implementation): `@implements(op, context=None, doc=None)`; no context is the strategy's
+  `default_context` (`form`; FHIR: `library`), the FHIRPath writers say `context="inline"`. A strategy
+  lists its contexts in `expression_contexts` and the deprecated naming in `operation_prefixes`.
+  `@not_implemented(op, context=…)` takes an inherited operator away (CHT-HF ages) or marks a writer that
+  refuses (FHIRPath `Min`, ages, …); the dispatch still calls it, so its message is kept. The base
+  strategy's stubs that only raised `NotImplementedError` are removed.
+- 2026-12-26 (implementation): catalogue functions without an operator that an output writes in its own
+  library (FHIR's Helper retrievals) are a class attribute, `library_functions`; a test checks it against
+  the Helper library source. Decision-table operators (`DMN`, `TUPLE`, `ZSCORE`, `IZSCORE`, `DMN_CALL`) stay
+  out of `operators` / `functions` as before (`decision_table_calls`), so `DMN` has only a common text.
+- 2026-12-26 (implementation): FHIR's statement lists `NATIVE` in `inline` although the FHIRPath writer
+  refuses it (the old test fell back to the CQL writer). Kept as published: generating it would change the
+  statement and make the capability check reject native calls in relevances. It is registered on a writer
+  that raises, named in the test's `KNOWN_MISMATCHES`; to fix separately.
+- 2026-12-26 (implementation): statements stay as they are (flattening is #210): a child's generated
+  `operators` / `functions` are its `add` / `remove` against its parent's generated lists. `function_docs`
+  is written in full in every statement that has own texts, child included (a reader needs no parent to
+  show them), and left out of a statement with none (html, openmrs, xlsform, xlsform-cht-hf unchanged).
+- 2026-12-26 (implementation): an output's text applies to every catalogue function of the operator.
+  Texts are grouped over all outputs taken parents first, then by package id; a text's key is
+  `cql_function.<first function of its group>.docs.<options.key of the first output having it>`, so one
+  text for the three ages is one entry (`cql_function.AgeInDays.docs.cht`), and OpenSRP shares FHIR's keys.
+  `texts/en.json` (all keys, sorted) is written by `scripts/gen-lang.py`; `functions.json` gets `doc` last.
+- 2026-12-26 (implementation): XLSFormCHTStrategy re-registers the age writers (delegating to CDSS's) to
+  carry its own text: it differs only through `default_dob_expression` (the contact's date of birth).
+- 2026-12-26 (implementation): `@tricc/lang` 1.5.0 (`doc`, `texts/en.json`, schema `function_docs`);
+  `@tricc/capabilities-fhir` 1.3.0, `-opensrp`, `-xlsform-cdss`, `-xlsform-cht`, `-dhis2` 1.2.0. The
+  statements' `lang` range stays `^1.0.0`, as #208 kept it for `runtime_segment_dispatch`.

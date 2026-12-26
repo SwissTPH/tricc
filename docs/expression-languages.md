@@ -14,7 +14,9 @@ grammars shared with the editor (tricc-frontend), in one versioned folder, `tric
 - `feel/`: the Apache KIE FEEL lexer (release `10.2.0`, untouched) and TRICC's cell parser
   (`TriccFeelParser.g4`); `cells.json` is the shared test vector.
 - `functions.json`: the function catalogue (arguments, result, what each reads: `patient`,
-  `encounter`, `history`, `context`, and whether the build may fold it). A call to a function
+  `encounter`, `history`, `context`, whether the build may fold it, and `doc`, the translation key of
+  its description in `texts/en.json`). It is generated from the registry `tricc_oo/lang/functions.py`
+  by `scripts/gen-lang.py` (feature/20261226-function-registry.md); never edit it by hand. A call to a function
   outside it, the project libraries and the decision-table aliases is `W_CQL_UNKNOWN_FUNCTION`.
 - Result types: an `if` / `case` takes the type of its result branches. Branches of different
   types (`then false else 'Low'`) are an import error, `E_CQL_MIXED_BRANCH_TYPES`; a `null`

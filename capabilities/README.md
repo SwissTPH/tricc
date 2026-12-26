@@ -31,8 +31,14 @@ A statement names `TriccOperator` operators with the contexts where the output w
 limits. A child (`extends`) lists only what it `add`s and `remove`s; `package.json` depends on
 the parent with the same range.
 
-`tests/test_output_capabilities.py` feeds every operator, catalogue function and retrieval
-context to each strategy's writer: the statements cannot drift from the code. Bump a package's
+`operators` and `functions` (for a child: their `add` / `remove`) and `function_docs` are generated
+from the strategies by `scripts/gen-capabilities.py` (feature/20261226-function-registry.md): a writer
+registers its operator with `@implements(TriccOperator.X, context=…, doc=…)`, the functions follow from
+the catalogue, and `doc` texts become `function_docs` (`[{key, functions}]`, the output's own texts,
+English in `@tricc/lang` `texts/en.json`; identical texts share the first output's key). The script also
+writes the copies tricc_oo ships (`tricc_oo/data/capabilities/`); `--check` fails when a file is stale
+(CI `lang-drift`). The other fields are still written by hand. `tests/test_output_capabilities.py`
+feeds every registered writer to its strategy and probes the retrieval contexts. Bump a package's
 version (and its `CHANGELOG.md`) on any change to its statement.
 
 Publishing: `.github/workflows/publish-capabilities.yml` publishes every package whose version is

@@ -23,6 +23,8 @@ Licence: MPL-2.0. The upstream grammars keep their Apache-2.0 notices (`cql/READ
 `package.json` makes the folder the package `@tricc/lang` (published by
 `.github/workflows/publish-capabilities.yml` from `develop`). Every file is reachable by its
 path, e.g. `@tricc/lang/functions.json`, `@tricc/lang/feel/cells.json`,
-`@tricc/lang/cql/tricc_cql.g4`. Bump `VERSION`, `package.json` and `CHANGELOG.md` together on any
+`@tricc/lang/cql/tricc_cql.g4`. `functions.json` and `texts/en.json` are generated
+(`scripts/gen-lang.py`, from `functions.py` and the output strategies' `@implements` texts; CI fails
+when they are stale). Bump `VERSION`, `package.json` and `CHANGELOG.md` together on any
 change to a published file; CI fails a pull request that changes the package without a bump
 (`scripts/check-npm-packages.mjs`).

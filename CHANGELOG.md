@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Output strategies dispatch operators through the `@implements` registry. A writer found only by its
+  name `tricc_operation_<operator>` still works, with a `DeprecationWarning`; the base strategy's stubs that
+  only raised `NotImplementedError` are gone (an unregistered operator raises the same). The generated
+  operator and function lists are the published ones; only `function_docs` is new (#209).
 - `PROCESS_ORDER` (`tricc_oo/visitors/utils.py`) numbers the CPG processes in hundreds: triage 100,
   emergency-care 200, registration 300, … (was 10, 20, 30), to leave room for the custom processes of
   `tricc.yaml` `processes:` (+ 10 each) and the repeated segments of one process (+ 1) (#207). The
@@ -74,6 +78,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for a static `required` without relevance, otherwise a `SETMANDATORYFIELD` rule requires it
 
 ### Added
+- A function registry in code (#209, feature/20261226-function-registry.md): every CQL function is
+  declared once in `tricc_oo/lang/functions.py` (`@cql_function` on its Python evaluator, or
+  `register_function`), with an English `doc`; `scripts/gen-lang.py` writes `tricc_oo/lang/functions.json`
+  and `tricc_oo/lang/texts/en.json` from it (`@tricc/lang` 1.5.0: `doc` translation keys, the texts, the
+  statement schema's `function_docs`). Output writers are registered with
+  `@implements(TriccOperator.X, context=…, doc=…)` / `@not_implemented(…)`
+  (`tricc_oo/strategies/output/registry.py`), looked up through the class MRO; `scripts/gen-capabilities.py`
+  writes each statement's `operators`, `functions` and `function_docs` (the output's own texts) and the
+  copies in `tricc_oo/data/capabilities/`. CI (`lang-drift`) fails when a generated file is stale.
 - Intervention segments and dispatch, phases 1 and 2 (#207, `feature/20261224-dmn-dispatch.md`):
   `tricc.yaml` interventions may list `segments:` (process, activity or dispatch + inputs, args) and
   tricc_oo builds the segment pages, numbered from `PROCESS_ORDER`, with stable ids; activities get

@@ -1,13 +1,20 @@
 name: lang-drift
 
-# The generated parsers must match tricc_oo/lang/ (feature/20261125-expression-languages.md §1.9).
+# The generated parsers must match tricc_oo/lang/ (feature/20261125-expression-languages.md §1.9);
+# functions.json, texts/en.json and the capability statements must match the code they are generated
+# from (feature/20261226-function-registry.md §3).
 on:
   pull_request:
     paths:
       - "tricc_oo/lang/**"
       - "tricc_oo/converters/cql/**"
       - "tricc_oo/converters/feel/**"
+      - "tricc_oo/strategies/output/**"
+      - "tricc_oo/data/capabilities/**"
+      - "capabilities/**"
       - "scripts/generate-lang-parsers.sh"
+      - "scripts/gen-lang.py"
+      - "scripts/gen-capabilities.py"
       - ".github/workflows/lang-drift.yml"
   workflow_dispatch:
 
@@ -30,3 +37,18 @@ jobs:
         run: pip install antlr4-tools==0.2.1
       - name: Regenerate and compare
         run: ANTLR=antlr4 scripts/generate-lang-parsers.sh --check
+
+  generated:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install tricc_oo
+        run: pip install -e .
+      - name: functions.json and texts/en.json are the registry's
+        run: python scripts/gen-lang.py --check
+      - name: the capability statements are the strategies'
+        run: python scripts/gen-capabilities.py --check
