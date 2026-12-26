@@ -255,7 +255,7 @@ interventions:
     targets) and writes the choice itself. It is not turned into one applicability per target: that
     would hide the choice from the author and lose the exclusivity check. Any other output uses the
     first row left (which may be `null`), with `W_DISPATCH_FIRST`.
-- **One algorithm** (C8). `tricc_oo/converters/segments.py` `resolve_entry` is the reference;
+- **One algorithm** (C8). `resolve_entry` (`tricc_oo/converters/segments/dispatch.py`) is the reference;
   `tests/data/dispatch_vectors.json` holds cases `{name, table, entry_inputs, output,
   statement_features, expected}` (`static`, `onoff`, `switch`, `first`, `error`) and a numbering
   section (custom processes, entries, numbers). tricc-frontend copies the file unchanged into its
