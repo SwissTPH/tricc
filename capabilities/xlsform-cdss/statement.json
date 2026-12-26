@@ -1,7 +1,7 @@
 {
   "$schema": "../statement.schema.json",
   "id": "@tricc/capabilities-xlsform-cdss",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "strategy": "XLSFormCDSSStrategy",
   "description": "XLSForm CDSS forms (ages, diagnoses).",
   "lang": "^1.0.0",
@@ -9,6 +9,9 @@
     "package": "@tricc/capabilities-xlsform",
     "version": "^1.0.0"
   },
+  "function_docs": [
+    { "key": "cql_function.AgeInDays.docs.cdss", "functions": ["AgeInDays", "AgeInMonths", "AgeInYears"] }
+  ],
   "add": {
     "operators": {
       "AGE_DAY": ["form"],

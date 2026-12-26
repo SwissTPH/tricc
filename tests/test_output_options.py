@@ -141,7 +141,7 @@ def test_a_bad_app_id_fails_and_a_list_passes():
     issues = check_output_options({"opensrp": {"app_id": "bad id"}}, ["OpenSRPStrategy"], statements)
     assert _codes(issues) == ["E_OUTPUT_OPTIONS"]
     assert issues[0].message.startswith("outputs.opensrp.app_id: 'bad id' is not valid")
-    assert "@tricc/capabilities-opensrp@1.1.0" in issues[0].message
+    assert f"@tricc/capabilities-opensrp@{FOLDERS['opensrp']['version']}" in issues[0].message
     assert check_output_options({"opensrp": {"app_id": ["bkm", "cdss"]}}, ["OpenSRPStrategy"], statements) == []
 
 
@@ -153,7 +153,7 @@ def test_an_unknown_intervention_fails():
     assert [str(i) for i in issues] == [
         "E_OUTPUT_OPTIONS: outputs.cht.interventions[1]: 'nope' is not an intervention of the project "
         "(community, facility). Correct it in tricc.yaml: XLSFormCHTStrategy reads outputs.cht, whose options its "
-        "capability statement @tricc/capabilities-xlsform-cht@1.1.0 describes."
+        f"capability statement @tricc/capabilities-xlsform-cht@{FOLDERS['xlsform-cht']['version']} describes."
     ]
 
 

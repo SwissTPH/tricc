@@ -1,7 +1,7 @@
 {
   "$schema": "../statement.schema.json",
   "id": "@tricc/capabilities-xlsform-cht",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "strategy": "XLSFormCHTStrategy",
   "description": "CHT app forms.",
   "lang": "^1.0.0",
@@ -9,6 +9,9 @@
     "package": "@tricc/capabilities-xlsform-cdss",
     "version": "^1.0.0"
   },
+  "function_docs": [
+    { "key": "cql_function.AgeInDays.docs.cht", "functions": ["AgeInDays", "AgeInMonths", "AgeInYears"] }
+  ],
   "add": {
     "retrieval_contexts": ["patient", "facility", "practitioner", "location", "encounter", "history"],
     "populate_contexts": ["patient", "facility", "practitioner", "location", "encounter", "history"]

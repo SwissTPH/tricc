@@ -18,8 +18,8 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from tricc_oo.converters.capabilities import TABLE_OPERATORS
-from tricc_oo.lang.functions import FUNCTIONS, functions_with
-from tricc_oo.strategies.output.registry import supported_operators
+from tricc_oo.lang.functions import FUNCTIONS, doc_key, functions_with
+from tricc_oo.strategies.output.registry import operator_docs, supported_operators
 
 #: the repository folder of the statement packages (a source checkout)
 CAPABILITIES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
@@ -67,6 +67,63 @@ def generated_lists(cls: type) -> Dict[str, Any]:
     return {"operators": strategy_operators(cls), "functions": strategy_functions(cls)}
 
 
+def output_texts(cls: type) -> Dict[str, str]:
+    """``{function: English text}``: this output's own texts (``@implements(doc=…)``) for the functions it
+    writes."""
+    docs = operator_docs(cls)
+    return {
+        name: docs[FUNCTIONS[name].operator]
+        for name in strategy_functions(cls)
+        if FUNCTIONS[name].operator is not None and FUNCTIONS[name].operator in docs
+    }
+
+
+def _depth(package: str, statements: Dict[str, Dict[str, Any]]) -> int:
+    depth, seen = 0, {package}
+    parent = (statements.get(package) or {}).get("extends")
+    while parent and parent["package"] in statements and parent["package"] not in seen:
+        depth += 1
+        seen.add(parent["package"])
+        parent = statements[parent["package"]].get("extends")
+    return depth
+
+
+def function_docs(statements: Dict[str, Dict[str, Any]]) -> Tuple[Dict[str, List[Dict[str, Any]]], Dict[str, str]]:
+    """The output-specific texts of every statement, grouped by text (§3, §4).
+
+    Outputs are taken parents first (then by package id); a text gets the key of the first output that has it,
+    ``cql_function.<first function>.docs.<options key>``, and every output with the same text shares that key.
+
+    Args:
+        statements: The statements by package id.
+
+    Returns:
+        ``({package id: [{"key", "functions"}]}, {key: English text})``.
+    """
+    from tricc_oo.strategies.registry import get_output_strategy
+
+    keys: Dict[str, str] = {}
+    per_package: Dict[str, List[Dict[str, Any]]] = {}
+    for package in sorted(statements, key=lambda p: (_depth(p, statements), p)):
+        data = statements[package]
+        try:
+            cls = get_output_strategy(data["strategy"])
+        except Exception:  # a statement of a strategy that is not loaded: nothing to say
+            continue
+        by_text: Dict[str, List[str]] = {}
+        for name, text in sorted(output_texts(cls).items()):
+            by_text.setdefault(text, []).append(name)
+        entries = []
+        for text, names in by_text.items():
+            if text not in keys:
+                output_key = (data.get("options") or {}).get("key") or package.rsplit("-", 1)[-1]
+                keys[text] = doc_key(names[0], output_key)
+            entries.append({"key": keys[text], "functions": names})
+        if entries:
+            per_package[package] = sorted(entries, key=lambda e: e["functions"][0])
+    return per_package, {key: text for text, key in keys.items()}
+
+
 def _delta(child: Dict[str, Any], parent: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """``(add, remove)`` taking the parent's lists to the child's."""
     add: Dict[str, Any] = {}
@@ -99,16 +156,24 @@ def _ordered(data: Dict[str, Any], order: Tuple[str, ...]) -> Dict[str, Any]:
     return {k: data[k] for k in known + [k for k in data if k not in order]}
 
 
-def generate_statement(statement: Dict[str, Any], statements: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+def generate_statement(
+    statement: Dict[str, Any], statements: Dict[str, Dict[str, Any]],
+    docs: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+) -> Dict[str, Any]:
     """The statement with its generated parts replaced.
 
     Args:
         statement: The committed statement (its other fields are kept).
         statements: Every committed statement by package id (to find a parent's strategy).
+        docs: ``function_docs`` by package id (:func:`function_docs`); None: computed.
     """
     from tricc_oo.strategies.registry import get_output_strategy
 
-    out = dict(statement)
+    docs = function_docs(statements)[0] if docs is None else docs
+    out = {k: v for k, v in statement.items() if k != "function_docs"}
+    if docs.get(statement["id"]):
+        # the output's own texts, in full (not add / remove): a reader needs no parent to show them
+        out["function_docs"] = docs[statement["id"]]
     lists = generated_lists(get_output_strategy(statement["strategy"]))
     parent = statement.get("extends")
     if parent:
@@ -188,13 +253,22 @@ def generated_files(root: str = CAPABILITIES_DIR, builtin: Optional[str] = BUILT
     # parents: the built-in statements (a plugin's statement may extend one), then those of ``root``
     statements = {package: data for package, data in _builtin().items()}
     statements.update({package: data for package, (_, data) in loaded.items()})
+    docs = function_docs(statements)[0]
     files = {}
     for package, (name, data) in loaded.items():
-        content = dump_statement(generate_statement(data, statements))
+        content = dump_statement(generate_statement(data, statements, docs))
         files[os.path.join(root, name, "statement.json")] = content
         if builtin:
             files[os.path.join(builtin, f"{name}.json")] = content
     return files
+
+
+def texts(root: str = CAPABILITIES_DIR) -> Dict[str, str]:
+    """``{translation key: English text}`` of the outputs' own texts (for ``tricc_oo/lang/texts/en.json``)."""
+    statements = dict(_builtin())
+    if os.path.isdir(root):
+        statements.update({package: data for package, (_, data) in _load(root).items()})
+    return function_docs(statements)[1]
 
 
 def _builtin() -> Dict[str, Dict[str, Any]]:

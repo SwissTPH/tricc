@@ -50,6 +50,13 @@ def _cht_condition_reference_names(node):
     return names
 
 
+#: how the age functions read the date of birth here (feature/20261226-function-registry.md §4)
+AGE_DOC = (
+    "From the patient's date of birth that the CHT app hands to the form (inputs/contact/date_of_birth, as "
+    "patient_dob), or the field given as argument, to today(): whole days; months are days / 30.25 and years "
+    "days / 365.25, rounded down."
+)
+
 @register_output_strategy("XLSFormCHTStrategy")
 class XLSFormCHTStrategy(XLSFormCDSSStrategy):
     # decision table calls stay calls: cht:extension-lib('dmn-<project>.js', …), the library
@@ -71,6 +78,19 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
         """``AgeIn*()`` with no field: the patient's date of birth handed over in ``inputs/contact``."""
         self._age_from_contact = True
         return f"${{{self.PATIENT_DOB}}}"
+
+    # the age functions read the contact's date of birth (default_dob_expression): CHT's own text
+    @implements(TriccOperator.AGE_DAY, doc=AGE_DOC)
+    def tricc_operation_age_day(self, ref_expressions, original_references=None):
+        return super().tricc_operation_age_day(ref_expressions, original_references)
+
+    @implements(TriccOperator.AGE_MONTH, doc=AGE_DOC)
+    def tricc_operation_age_month(self, ref_expressions, original_references=None):
+        return super().tricc_operation_age_month(ref_expressions, original_references)
+
+    @implements(TriccOperator.AGE_YEAR, doc=AGE_DOC)
+    def tricc_operation_age_year(self, ref_expressions, original_references=None):
+        return super().tricc_operation_age_year(ref_expressions, original_references)
 
     def _drawn(self, name) -> bool:
         """A field of that name is in the drawing: it is kept, nothing is injected over it."""

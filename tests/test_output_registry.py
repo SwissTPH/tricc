@@ -189,3 +189,69 @@ def test_a_plugin_strategy_generates_its_statement(tmp_path):
         assert statements.stale(str(tmp_path), None) == []
     finally:
         OUTPUT_STRATEGIES.pop("TestPluginStrategy", None)
+
+
+# ---------------------------------------------------------------- docs (§4)
+
+
+def _statement(package, strategy, key, extends=None):
+    data = {"id": package, "version": "1.0.0", "strategy": strategy, "lang": "^1.0.0", "options": {"key": key}}
+    if extends:
+        data["extends"] = {"package": extends, "version": "^1.0.0"}
+    return data
+
+
+def test_identical_texts_share_the_first_outputs_key():
+    fhir = OUTPUT_STRATEGIES["FHIRStrategy"]
+
+    @register_output_strategy("TestSameTextStrategy")
+    class _Same(fhir):
+        pass
+
+    @register_output_strategy("TestOtherTextStrategy")
+    class _Other(fhir):
+        @implements(TriccOperator.AGE_MONTH, doc="another text")
+        def tricc_operation_age_month(self, refs, original_references=None):
+            return "x"
+
+    try:
+        loaded = {
+            "@x/capabilities-fhir": _statement("@x/capabilities-fhir", "FHIRStrategy", "fhir"),
+            "@x/capabilities-same": _statement("@x/capabilities-same", "TestSameTextStrategy", "same",
+                                               "@x/capabilities-fhir"),
+            "@x/capabilities-other": _statement("@x/capabilities-other", "TestOtherTextStrategy", "other",
+                                                "@x/capabilities-fhir"),
+        }
+        docs, texts = statements.function_docs(loaded)
+        fhir_ages = next(e for e in docs["@x/capabilities-fhir"] if "AgeInDays" in e["functions"])
+        # one text for three functions: one entry, the key of its first function and of the first output
+        assert fhir_ages == {"key": "cql_function.AgeInDays.docs.fhir",
+                             "functions": ["AgeInDays", "AgeInMonths", "AgeInYears"]}
+        assert docs["@x/capabilities-same"] == docs["@x/capabilities-fhir"]
+        other = docs["@x/capabilities-other"]
+        assert {"key": "cql_function.AgeInMonths.docs.other", "functions": ["AgeInMonths"]} in other
+        assert {"key": "cql_function.AgeInDays.docs.fhir", "functions": ["AgeInDays", "AgeInYears"]} in other
+        assert texts["cql_function.AgeInMonths.docs.other"] == "another text"
+        assert len(set(texts.values())) == len(texts)  # one key per distinct text
+    finally:
+        OUTPUT_STRATEGIES.pop("TestSameTextStrategy", None)
+        OUTPUT_STRATEGIES.pop("TestOtherTextStrategy", None)
+
+
+def test_every_doc_key_has_its_english_text():
+    from tricc_oo.converters.lang import load_lang_json
+    from tricc_oo.lang.functions import FUNCTIONS
+
+    english = load_lang_json("texts/en.json")
+    for name, (folder, data) in statements._load(statements.CAPABILITIES_DIR).items():
+        for entry in data.get("function_docs", []):
+            assert english[entry["key"]], entry["key"]
+            assert set(entry["functions"]) <= set(data.get("functions") or FUNCTIONS)
+    assert english["cql_function.AgeInDays.docs.cht"].startswith("From the patient's date of birth that the CHT")
+    assert english["cql_function.HasCapability.docs"]
+
+
+def test_a_refused_operator_has_no_output_text():
+    cht_hf = OUTPUT_STRATEGIES["XLSFormCHTHFStrategy"]
+    assert "AgeInDays" not in statements.output_texts(cht_hf)
+    assert "AgeInDays" in statements.output_texts(OUTPUT_STRATEGIES["XLSFormCHTStrategy"])

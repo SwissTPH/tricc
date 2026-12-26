@@ -40,7 +40,8 @@ CATALOGUE_DESCRIPTION = (
     "in a block. foldable: constant_eval may run it at build (feature/20261119-python-constant-eval.md). static: "
     "an export setting, one value per output (Output, HasCapability, OutputOption; "
     "feature/20261224-dmn-dispatch.md §1.3), folded at load wherever it appears. Functions declared external in a "
-    "project library are added per project with the same fields."
+    "project library are added per project with the same fields. doc: the translation key of the function's "
+    "description, its English text in texts/en.json (feature/20261226-function-registry.md §4)."
 )
 
 #: translation key of a function's common text (§4)
@@ -314,9 +315,16 @@ _DECISION_PARAMS = (Param("table", "String", table="decision"), Param("inputs", 
 
 # ---------------------------------------------------------------- the catalogue (functions.json order)
 
-_function("AgeInYears", returns="Integer", operator=TriccOperator.AGE_YEAR, reads="patient")
-_function("AgeInMonths", returns="Integer", operator=TriccOperator.AGE_MONTH, reads="patient")
-_function("AgeInDays", returns="Integer", operator=TriccOperator.AGE_DAY, reads="patient")
+_AGE_NOTE = (
+    "from their date of birth, where the output reads it (see the output's note). It reads patient data, so a "
+    "block cannot call it."
+)
+_function("AgeInYears", returns="Integer", operator=TriccOperator.AGE_YEAR, reads="patient",
+          doc=f"The patient's age in whole years, {_AGE_NOTE}")
+_function("AgeInMonths", returns="Integer", operator=TriccOperator.AGE_MONTH, reads="patient",
+          doc=f"The patient's age in whole months, {_AGE_NOTE}")
+_function("AgeInDays", returns="Integer", operator=TriccOperator.AGE_DAY, reads="patient",
+          doc=f"The patient's age in whole days, {_AGE_NOTE}")
 
 
 @cql_function("Coalesce", params=[Param("values", "Any", variadic=True)], returns="Any",
@@ -356,24 +364,51 @@ def round_(value: Decimal, precision: Decimal = Decimal(0)) -> Decimal:
 
 
 _function("Integer", Param("value", "Any"), returns="Integer", operator=TriccOperator.CAST_INTEGER)
-_function("DMN", *_DECISION_PARAMS, returns="Any", operator=TriccOperator.DMN)
-_function("DMNFirst", *_DECISION_PARAMS, returns="Any", operator=TriccOperator.DMN)
-_function("DMNList", *_DECISION_PARAMS, returns="List<Any>", operator=TriccOperator.DMN)
-_function("DrugDosage", *_DECISION_PARAMS, returns="Any", operator=TriccOperator.DMN, alias_of="DMN",
-          binds=("table", "age", "weight"))
+_function(
+    "DMN", *_DECISION_PARAMS, returns="Any", operator=TriccOperator.DMN,
+    doc="The result of the decision table named first, for the inputs that follow (one per input column, in "
+        "order), by the table's hit policy: the output of the first matching row (first), of the only one "
+        "(unique), or the list of every match in order (rule_order).",
+)
+_function(
+    "DMNFirst", *_DECISION_PARAMS, returns="Any", operator=TriccOperator.DMN,
+    doc="DMN with the hit policy first for this call: the output of the first row that matches the inputs.",
+)
+_function(
+    "DMNList", *_DECISION_PARAMS, returns="List<Any>", operator=TriccOperator.DMN,
+    doc="DMN with the hit policy rule_order for this call: the outputs of every row that matches the inputs, "
+        "in row order.",
+)
+_function(
+    "DrugDosage", *_DECISION_PARAMS, returns="Any", operator=TriccOperator.DMN, alias_of="DMN",
+    binds=("table", "age", "weight"),
+    doc="DMN on a dosage table whose inputs are the patient's age and weight: DrugDosage(table, age, weight).",
+)
 _function("HasQualifier", Param("value", "Any"), Param("qualifier", "String"), returns="Boolean",
           operator=TriccOperator.HAS_QUALIFIER)
-_function("DateTimeToDecimal", Param("value", "DateTime"), returns="Decimal",
-          operator=TriccOperator.DATETIME_TO_DECIMAL)
-_function("ToDate", Param("value", "Any"), returns="Date", operator=TriccOperator.CAST_DATE)
+_function(
+    "DateTimeToDecimal", Param("value", "DateTime"), returns="Decimal", operator=TriccOperator.DATETIME_TO_DECIMAL,
+    doc="The date or date-time as a number of days since 1970-01-01, the time of day as a fraction (XLSForm "
+        "decimal-date-time).",
+)
+_function(
+    "ToDate", Param("value", "Any"), returns="Date", operator=TriccOperator.CAST_DATE,
+    doc="The value as a date: a text YYYY-MM-DD, or a number of days since 1970-01-01.",
+)
 _function("ToDecimal", Param("value", "Any"), returns="Decimal", operator=TriccOperator.CAST_NUMBER)
 _function("ToInteger", Param("value", "Any"), returns="Integer", operator=TriccOperator.CAST_INTEGER)
 _function("ToString", Param("value", "Any"), returns="String", operator=TriccOperator.CAST_STRING)
 _function("ToBoolean", Param("value", "Any"), returns="Boolean", operator=TriccOperator.CAST_BOOLEAN)
 _function("Count", Param("values", "List<Any>"), returns="Integer", operator=TriccOperator.COUNT)
 _function("DiagnosisList", returns="String", operator=TriccOperator.DIAGNOSIS_LIST)
-_function("Today", returns="Date", operator=TriccOperator.TODAY)
-_function("Now", returns="DateTime", operator=TriccOperator.NOW)
+_function(
+    "Today", returns="Date", operator=TriccOperator.TODAY,
+    doc="Today's date on the device, when the form is filled in; never computed at export.",
+)
+_function(
+    "Now", returns="DateTime", operator=TriccOperator.NOW,
+    doc="The date and time on the device, when the form is filled in; never computed at export.",
+)
 _function("GetContentVersion", returns="String", operator=TriccOperator.CONTENT_VERSION)
 
 
@@ -390,8 +425,11 @@ cql_function("Max", params=[Param("values", "Decimal", variadic=True)], returns=
              operator=TriccOperator.MAX)(_extreme(TriccOperator.MAX, max))
 
 _function("Sum", Param("values", "List<Decimal>"), returns="Decimal", operator=TriccOperator.SUM)
-_function("FormatDate", Param("value", "Date"), Param("format", "String"), returns="String",
-          operator=TriccOperator.FORMAT_DATE)
+_function(
+    "FormatDate", Param("value", "Date"), Param("format", "String"), returns="String",
+    operator=TriccOperator.FORMAT_DATE,
+    doc="The date as text in the given format, an XLSForm format-date pattern such as '%Y-%m-%d'.",
+)
 _function("Length", Param("text", "String"), returns="Integer", operator=TriccOperator.LENGTH)
 _function("NormalizeSpace", Param("text", "String"), returns="String", operator=TriccOperator.NORMALIZE_SPACE)
 _function("Matches", Param("text", "String"), Param("pattern", "String"), returns="Boolean",
@@ -408,7 +446,11 @@ _PERIOD = Param("period", "String")
 _SINCE = Param("since", "DateTime")
 _POSITION = Param("reverseOrderPosition", "Integer")
 
-_function("GetPatientValue", _CODE, reads="patient")
+_function(
+    "GetPatientValue", _CODE, reads="patient",
+    doc="A value of the patient's record, kept outside this form, by its concept code. It reads patient data, "
+        "so a block cannot call it.",
+)
 _function("GetEncounterValue", _CODE, _REPEAT, _PERIOD, reads="encounter")
 _function("GetEncounterObservationValue", _CODE, _REPEAT, _PERIOD, reads="encounter")
 _function("GetEncounterConditionValue", _CODE, reads="encounter")
@@ -429,15 +471,25 @@ _function("GetFacilityValue", _CODE, reads="context")
 
 # ---- static functions: export settings, folded at load (feature/20261224-dmn-dispatch.md §1.3)
 
-_function("Output", returns="String", static=True)
+_function(
+    "Output", returns="String", static=True,
+    doc="The key of the output being built (xlsform, cdss, cht, cht_hf, fhir, opensrp, …: the options key of "
+        "its capability statement). Known at export: each output's form holds its own value.",
+)
 _function(
     "HasCapability",
     Param("name", "String", description="a feature, retrieval context or prefill context of the output's capability "
           "statement"),
     returns="Boolean", static=True,
+    doc="True when the output being built has this capability: a feature (e.g. runtime_segment_dispatch), "
+        "a retrieval context or a prefill context listed in its capability statement. Known at export: each "
+        "output's form holds its own value.",
 )
 _function(
     "OutputOption",
     Param("path", "String", description="a path in the tricc.yaml outputs.<key> block, e.g. app_id"),
     returns="Any", static=True,
+    doc="The value of a setting of the output being built: the path in its tricc.yaml outputs.<key> block, "
+        "after the defaults of its capability statement; null when it is not set. Known at export: each "
+        "output's form holds its own value.",
 )

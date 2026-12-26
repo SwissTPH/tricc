@@ -4,6 +4,25 @@ The version in `VERSION` covers the whole folder; it is bumped on any change to 
 an upstream grammar update included. `package.json` carries the same version
 (`tests/test_npm_packages.py` checks it); the package is published to npm as `@tricc/lang`.
 
+## 1.5.0 (2026-12-26)
+
+The function catalogue is generated from code, with docs (feature/20261226-function-registry.md,
+SwissTPH/tricc#209, SwissTPH/tricc-frontend#189). Additive.
+
+- `functions.json` is now written by `scripts/gen-lang.py` from the function registry
+  (`tricc_oo/lang/functions.py`); CI fails when it is not up to date. Same entries as 1.4.0, plus an
+  optional `doc` key: the translation key of the function's description (`cql_function.<name>.docs`), on
+  the patient readers (`AgeInYears`, `AgeInMonths`, `AgeInDays`, `GetPatientValue`), `Output`,
+  `HasCapability`, `OutputOption`, `DMN`, `DMNFirst`, `DMNList`, `DrugDosage` and the date helpers
+  (`Today`, `Now`, `FormatDate`, `ToDate`, `DateTimeToDecimal`). The `description` mentions it.
+- `texts/en.json` (new): the English text of every translation key, the functions' common texts and the
+  outputs' own texts (`cql_function.<name>.docs.<output key>`, named by the capability statements'
+  `function_docs`). A translation is later a `texts/<lang>.json` with the same keys, English as fallback.
+- `statement.schema.json`: an optional `function_docs` field (`[{key, functions}]`), the output's own
+  texts about the functions it writes.
+- Grammars, `tables.json`, `meaning.json` and `errors.json` unchanged; the generated parsers only carry the
+  new version in their header.
+
 ## 1.4.0 (2026-12-24)
 
 Intervention segments and dispatch (feature/20261224-dmn-dispatch.md, SwissTPH/tricc#207,

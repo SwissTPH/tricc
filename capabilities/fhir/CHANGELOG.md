@@ -1,5 +1,9 @@
 # @tricc/capabilities-fhir changelog
 
+## 1.3.0 (2026-12-26)
+
+- `function_docs` (feature/20261226-function-registry.md, SwissTPH/tricc#209): FHIRStrategy's own texts about `AgeInDays` / `AgeInMonths` / `AgeInYears` (CQL only, the Helper library's age of the FHIR Patient), `DateTimeToDecimal` and `FormatDate`, by translation key (English in `@tricc/lang` 1.5.0 `texts/en.json`). The statement's `operators` and `functions` are now generated from the strategy (`@implements`, `scripts/gen-capabilities.py`), unchanged.
+
 ## 1.2.0 (2026-12-24)
 
 - `features` lists `runtime_segment_dispatch` (feature/20261224-dmn-dispatch.md, SwissTPH/tricc#207): a dispatch between segments that patient data leaves open is written by FHIRStrategy, one segment per remaining target started by its row condition (`enableWhen` on its group). `@tricc/capabilities-opensrp` inherits it through `extends`. The feature is listed in the statement schema of `@tricc/lang` 1.4.0.

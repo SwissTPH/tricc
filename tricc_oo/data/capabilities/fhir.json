@@ -1,7 +1,7 @@
 {
   "$schema": "../statement.schema.json",
   "id": "@tricc/capabilities-fhir",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "strategy": "FHIRStrategy",
   "description": "FHIR SDC Questionnaire with CQL libraries; inline = FHIRPath, library = CQL.",
   "lang": "^1.0.0",
@@ -67,6 +67,11 @@
     "TODAY": ["inline", "library"]
   },
   "functions": ["Abs", "AgeInDays", "AgeInMonths", "AgeInYears", "Coalesce", "Concatenate", "Count", "DateTimeToDecimal", "DiagnosisList", "FormatDate", "GetConditionValue", "GetContentVersion", "GetEncounterConditionValue", "GetEncounterObservationValue", "GetEncounterValue", "GetFacilityValue", "GetHistoryCondition", "GetHistoryConditionValue", "GetHistoryObservation", "GetHistoryObservationCodesSince", "GetHistoryObservationSince", "GetHistoryObservationValue", "GetHistoryObservationValueSince", "GetLocationValue", "GetObservationValue", "GetPatientValue", "GetPractitionerValue", "GetRepeatedValue", "Integer", "Length", "Max", "Min", "Now", "Round", "Sum", "ToBoolean", "ToDate", "ToDecimal", "ToInteger", "ToString", "Today"],
+  "function_docs": [
+    { "key": "cql_function.AgeInDays.docs.fhir", "functions": ["AgeInDays", "AgeInMonths", "AgeInYears"] },
+    { "key": "cql_function.DateTimeToDecimal.docs.fhir", "functions": ["DateTimeToDecimal"] },
+    { "key": "cql_function.FormatDate.docs.fhir", "functions": ["FormatDate"] }
+  ],
   "retrieval_contexts": ["patient", "facility", "practitioner", "location", "encounter", "history", "custom"],
   "populate_contexts": ["patient", "facility", "practitioner", "location", "encounter", "history"],
   "data_types": ["note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date", "quantity"],

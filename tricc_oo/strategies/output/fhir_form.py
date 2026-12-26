@@ -382,6 +382,21 @@ def _read_populate(node) -> bool:
 DIAGNOSIS_LABELS_ID = "diagnosis-labels"
 
 
+#: how FHIR writes these functions (feature/20261226-function-registry.md §4)
+AGE_DOC = (
+    "CQL only (a FHIRPath expression cannot use it): the Helper library's age of the FHIR Patient, from its "
+    "birthDate (CalculateAgeInDays / Months / Years); given a date as argument, CQL's AgeInDays / Months / Years "
+    "of that date."
+)
+FORMAT_DATE_DOC = (
+    "CQL only (a FHIRPath expression cannot use it): ToString(date), always ISO YYYY-MM-DD; the format argument "
+    "is not used."
+)
+DATETIME_TO_DECIMAL_DOC = (
+    "In CQL, the whole days between 1970-01-01 and the date (the time of day is dropped); in FHIRPath, the "
+    "value's toDecimal()."
+)
+
 #: the catalogue functions without an operator (the retrievals) that the Helper library defines
 #: (``converters/fhir/populate_helper``, ``repeat_helper``): FHIR writes them as they are called
 HELPER_LIBRARY_FUNCTIONS = frozenset({
@@ -5002,7 +5017,7 @@ class FHIRStrategy(BaseOutPutStrategy):
     def tricc_operation_cast_boolean(self, ref_expressions, original_references=None):
         return f"ToBoolean({ref_expressions[0]})"
 
-    @implements(TriccOperator.DATETIME_TO_DECIMAL)
+    @implements(TriccOperator.DATETIME_TO_DECIMAL, doc=DATETIME_TO_DECIMAL_DOC)
     def tricc_operation_datetime_to_decimal(self, ref_expressions, original_references=None):
         # XLSForm decimal-date-time: days since 1970-01-01 (ToDecimal(Date) is not CQL).
         return f"ToDecimal(difference in days between @1970-01-01 and ToDate({ref_expressions[0]}))"
@@ -5121,19 +5136,19 @@ class FHIRStrategy(BaseOutPutStrategy):
 
     # No argument: the patient's age, the Helper define of the same name
     # (fix/20261209-fhir-patient-age-calculate.md).
-    @implements(TriccOperator.AGE_DAY)
+    @implements(TriccOperator.AGE_DAY, doc=AGE_DOC)
     def tricc_operation_age_day(self, ref_expressions, original_references=None):
         return f"AgeInDays({ref_expressions[0]})" if ref_expressions else "Helper.AgeInDays"
 
-    @implements(TriccOperator.AGE_MONTH)
+    @implements(TriccOperator.AGE_MONTH, doc=AGE_DOC)
     def tricc_operation_age_month(self, ref_expressions, original_references=None):
         return f"AgeInMonths({ref_expressions[0]})" if ref_expressions else "Helper.AgeInMonths"
 
-    @implements(TriccOperator.AGE_YEAR)
+    @implements(TriccOperator.AGE_YEAR, doc=AGE_DOC)
     def tricc_operation_age_year(self, ref_expressions, original_references=None):
         return f"AgeInYears({ref_expressions[0]})" if ref_expressions else "Helper.AgeInYears"
 
-    @implements(TriccOperator.FORMAT_DATE)
+    @implements(TriccOperator.FORMAT_DATE, doc=FORMAT_DATE_DOC)
     def tricc_operation_format_date(self, ref_expressions, original_references=None):
         # ref[0] = date, ref[1] = XLSForm format string (optional). CQL has no
         # ToString(Date, format); ToString(Date) is already ISO yyyy-MM-dd, the only

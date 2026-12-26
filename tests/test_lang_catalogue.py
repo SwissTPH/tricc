@@ -84,7 +84,10 @@ class TestCatalogue:
     @pytest.mark.parametrize("entry", CATALOGUE, ids=lambda e: e["name"])
     def test_entry_shape(self, entry):
         required = {"name", "params", "returns", "operator", "reads", "foldable"}
-        assert required <= set(entry) <= required | {"lms", "alias_of", "binds", "static"}
+        assert required <= set(entry) <= required | {"lms", "alias_of", "binds", "static", "doc"}
+        if "doc" in entry:  # a translation key; its English text in texts/en.json (function-registry §4)
+            assert entry["doc"] == f"cql_function.{entry['name']}.docs"
+            assert load_lang_json("texts/en.json")[entry["doc"]]
         assert entry["reads"] in ("none", "patient", "encounter", "history", "context")
         assert entry["operator"] is None or entry["operator"] in TriccOperator.__members__
         for param in entry["params"]:

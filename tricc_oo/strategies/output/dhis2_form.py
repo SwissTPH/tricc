@@ -1211,7 +1211,11 @@ class DHIS2Strategy(InlineDecisionTables, BaseOutPutStrategy):
         # Placeholder - would need specific implementation
         return f"zscore({','.join(ref_expressions)})"
 
-    @implements(TriccOperator.DATETIME_TO_DECIMAL)
+    @implements(
+        TriccOperator.DATETIME_TO_DECIMAL,
+        doc="Written d2:daysBetween(date, '1970-01-01'): whole days, counted by DHIS2 from the date to "
+            "1970-01-01; the time of day is dropped.",
+    )
     def tricc_operation_datetime_to_decimal(self, ref_expressions, original_references=None):
         return f"d2:daysBetween({ref_expressions[0]}, '1970-01-01')"
 

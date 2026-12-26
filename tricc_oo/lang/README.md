@@ -11,7 +11,8 @@ Licence: MPL-2.0. The upstream grammars keep their Apache-2.0 notices (`cql/READ
 | --------------- | ----------------------------------------------------------------- |
 | `cql/`          | upstream CQL / FHIRPath grammars and the TRICC profile            |
 | `feel/`         | upstream FEEL lexer, the TRICC cell parser, `cells.json`          |
-| `functions.json`| the function catalogue                                            |
+| `functions.json`| the function catalogue, generated from `functions.py` (`scripts/gen-lang.py`) |
+| `texts/en.json` | English texts behind the `doc` translation keys (functions, outputs' `function_docs`) |
 | `meaning.json`  | meaning rules (a test vector both sides run)                      |
 | `errors.json`   | messages for constructs outside the profile; table messages (`messages`) |
 | `tables.json`   | the decision tables built into TRICC (ids, inputs, outputs; no rows) |

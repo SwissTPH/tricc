@@ -1,7 +1,7 @@
 {
   "$schema": "../statement.schema.json",
   "id": "@tricc/capabilities-opensrp",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "strategy": "OpenSRPStrategy",
   "description": "OpenSRP / FHIR-Core bundles.",
   "lang": "^1.0.0",
@@ -9,6 +9,11 @@
     "package": "@tricc/capabilities-fhir",
     "version": "^1.0.0"
   },
+  "function_docs": [
+    { "key": "cql_function.AgeInDays.docs.fhir", "functions": ["AgeInDays", "AgeInMonths", "AgeInYears"] },
+    { "key": "cql_function.DateTimeToDecimal.docs.fhir", "functions": ["DateTimeToDecimal"] },
+    { "key": "cql_function.FormatDate.docs.fhir", "functions": ["FormatDate"] }
+  ],
   "add": {},
   "remove": {},
   "options": {

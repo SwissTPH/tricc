@@ -25,6 +25,7 @@
     "contexts": { "$ref": "#/$defs/names", "description": "The expression contexts of this output (form; or inline (FHIRPath) and library (CQL))." },
     "operators": { "$ref": "#/$defs/operators" },
     "functions": { "$ref": "#/$defs/names" },
+    "function_docs": { "$ref": "#/$defs/function_docs" },
     "retrieval_contexts": { "$ref": "#/$defs/contexts" },
     "populate_contexts": { "$ref": "#/$defs/contexts" },
     "data_types": { "$ref": "#/$defs/names" },
@@ -46,6 +47,19 @@
   ],
   "$defs": {
     "names": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+    "function_docs": {
+      "type": "array",
+      "description": "This output's own texts about the functions it writes (feature/20261226-function-registry.md §4), in full even in a child statement: a translation key (cql_function.<name>.docs.<output key>, the English text in @tricc/lang texts/en.json) and the functions it is about. Outputs with the same text share one key. The common text of a function is the doc key of functions.json.",
+      "items": {
+        "type": "object",
+        "required": ["key", "functions"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "pattern": "^cql_function\\.[A-Za-z][A-Za-z0-9_]*\\.docs\\.[a-z0-9_]+$" },
+          "functions": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true, "minItems": 1 }
+        }
+      }
+    },
     "contexts": {
       "type": "array",
       "uniqueItems": true,

@@ -1,7 +1,7 @@
 {
   "$schema": "../statement.schema.json",
   "id": "@tricc/capabilities-dhis2",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "strategy": "DHIS2Strategy",
   "description": "DHIS2 programs.",
   "lang": "^1.0.0",
@@ -47,6 +47,9 @@
     "SELECTED": ["form"]
   },
   "functions": ["Coalesce", "Concatenate", "Count", "DateTimeToDecimal", "Integer", "Round", "ToDecimal", "ToInteger"],
+  "function_docs": [
+    { "key": "cql_function.DateTimeToDecimal.docs.dhis2", "functions": ["DateTimeToDecimal"] }
+  ],
   "retrieval_contexts": [],
   "populate_contexts": [],
   "data_types": ["note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date"],
