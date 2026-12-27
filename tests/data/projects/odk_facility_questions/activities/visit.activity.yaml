@@ -1,0 +1,21 @@
+id: visit
+title: Visit
+process: main
+nodes:
+  - {id: v_start, type: start, name: start_visit, label: Visit}
+  - {id: v_fever, type: select_yesno, name: fever, label: Fever}
+  - id: v_malaria
+    type: note
+    name: malaria_advice
+    label: Test for malaria
+    relevance: "'malaria_high' in \"#malaria_risk\""
+  - {id: v_spo2, type: note, name: spo2_advice, label: Measure SpO2, relevance: '"#oximeter" is true'}
+  - {id: v_where, type: note, name: where, label: Facility district, relevance: '"#district" is not null'}
+  - {id: v_end, type: end, name: end_visit, label: End}
+edges:
+  - {id: e1, source: v_start, target: v_fever}
+  - {id: e2, source: v_fever, target: v_malaria, value: "Yes"}
+  - {id: e2b, source: v_fever, target: v_spo2, value: "No"}
+  - {id: e3, source: v_malaria, target: v_spo2}
+  - {id: e4, source: v_spo2, target: v_where}
+  - {id: e5, source: v_where, target: v_end}

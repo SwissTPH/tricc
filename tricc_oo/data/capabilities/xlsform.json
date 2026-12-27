@@ -66,7 +66,7 @@
     "TODAY": ["form"]
   },
   "functions": ["Abs", "Coalesce", "Concatenate", "Count", "CountSelected", "DateTimeToDecimal", "DiagnosisList", "FormatDate", "GetContentVersion", "GetRepeatedValue", "Integer", "Length", "Matches", "Max", "Min", "NormalizeSpace", "Now", "Round", "Sum", "ToDate", "ToDecimal", "ToInteger", "Today"],
-  "retrieval_contexts": ["custom"],
+  "retrieval_contexts": ["custom", "facility"],
   "populate_contexts": [],
   "data_types": ["note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date"],
   "features": ["decision_table_calls"],

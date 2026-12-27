@@ -1,0 +1,22 @@
+# Facility retrievals in an ODK form (feature/20261227-odk-facility-questions.md): plain XLSForm has no
+# facility record, so each one is a question at the start of the form, with the answers of the select
+# that records the concept in the facility intervention. CHT keeps reading the contact summary.
+title: ODK facility questions
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+terminology:
+  - terminology/*.codesystem.json
+libraries:
+  - cql/logic.cql
+interventions:
+  - id: visit
+    name: visit
+    title: Visit
+    activity:
+      - activities/visit.activity.yaml
+  - id: facility
+    name: facility
+    title: Facility
+    activity:
+      - activities/facility.activity.yaml
