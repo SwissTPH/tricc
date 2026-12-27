@@ -43,6 +43,7 @@ from tricc_oo.converters.project_config import (
 from tricc_oo.models.project_config import TriccInterventionConfig, TriccProjectConfig
 from tricc_oo.strategies.input.base_input_strategy import BaseInputStrategy
 from tricc_oo.strategies.output.base_output_strategy import TriccOutputSettingError
+from tricc_oo.strategies.output.capabilities import Feature, declares_feature
 from tricc_oo.visitors.calls import write_data_needs
 from tricc_oo.strategies.registry import (
     all_input_extensions,
@@ -545,7 +546,7 @@ def run_grouped_export(
         terminology=terminology,
         libraries=libraries,
         decision_tables=decision_tables,
-        decision_table_calls=bool(getattr(OutputStrategyCls, "decision_table_calls", False)),
+        decision_table_calls=declares_feature(OutputStrategyCls, Feature.DECISION_TABLE_CALLS),
         required_concepts=required_concepts,
         function_calls=bool(getattr(OutputStrategyCls, "function_calls", False)),
         capability_statements=capability_statements,
@@ -752,10 +753,10 @@ def interventions_read(project_config: TriccProjectConfig, covered: Optional[Set
 
 def runtime_segment_dispatch(strategy_name: str, static_context: StaticContext) -> bool:
     """Whether the output chooses between segments at run time: the feature ``runtime_segment_dispatch``
-    of its active statement, else of its strategy class (feature/20261224-dmn-dispatch.md §2.2)."""
+    of its active statement, else of its strategy's declaration (feature/20261224-dmn-dispatch.md §2.2)."""
     if static_context.statement is not None:
         return RUNTIME_SEGMENT_DISPATCH in static_context.statement.features
-    return bool(getattr(get_output_strategy(strategy_name), RUNTIME_SEGMENT_DISPATCH, False))
+    return declares_feature(get_output_strategy(strategy_name), RUNTIME_SEGMENT_DISPATCH)
 
 
 def _strategy_for_path(path: str, candidates: Sequence[str]) -> Optional[str]:

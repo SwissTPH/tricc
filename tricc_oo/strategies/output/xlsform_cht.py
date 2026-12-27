@@ -70,9 +70,9 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
             populate_contexts=("patient", "facility", "practitioner", "location", "encounter", "history"),
         ),
     )
-    # decision table calls stay calls: cht:extension-lib('dmn-<project>.js', …), the library
-    # written next to the forms (feature/20261123-decision-tables.md)
-    decision_table_calls = True
+    # decision table calls (the inherited Feature.DECISION_TABLE_CALLS) stay calls:
+    # cht:extension-lib('dmn-<project>.js', …), the library written next to the forms
+    # (feature/20261123-decision-tables.md)
     # text colours stay in labels and help as inline <span style="color: …">: CHT renders HTML
     # there, ODK does not (feature/20261218-cht-label-colour.md)
     display_text_colour = True

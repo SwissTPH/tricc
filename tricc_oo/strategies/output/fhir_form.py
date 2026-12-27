@@ -446,13 +446,12 @@ class FHIRStrategy(BaseOutPutStrategy):
     # calculate functions are kept as FUNCTION_CALL: FHIRPath writes the body inline, CQL calls
     # a ``define function`` written once in the Helper library (feature/20261125-calculate-functions.md)
     function_calls = True
-    # decision table calls are kept as DMN_CALL: CQL writes the table inline, FHIRPath reads a
-    # large table from a Parameters contained in the Questionnaire
+    # Feature.DECISION_TABLE_CALLS: decision table calls are kept as DMN_CALL: CQL writes the table
+    # inline, FHIRPath reads a large table from a Parameters contained in the Questionnaire
     # (fix/20261209-fhir-decision-table-contained-lookup.md)
-    decision_table_calls = True
-    # a dispatch between segments whose rows are left by patient data is written here: one segment per
-    # remaining target, started by its row condition (feature/20261224-dmn-dispatch.md §2.2)
-    runtime_segment_dispatch = True
+    # Feature.RUNTIME_SEGMENT_DISPATCH: a dispatch between segments whose rows are left by patient data is
+    # written here: one segment per remaining target, started by its row condition
+    # (feature/20261224-dmn-dispatch.md §2.2)
     project = None
     output_path = None
 

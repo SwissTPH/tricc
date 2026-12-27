@@ -285,3 +285,18 @@ def test_a_generated_change_without_a_version_bump_fails_the_package_check(tmp_p
         assert "1.0.0 -> 1.1.0" in result.stdout
     finally:
         OUTPUT_STRATEGIES.pop("AcmeFormsStrategy", None)
+
+
+def test_a_feature_switch_follows_the_declaration():
+    """The runner's build switches (decision table calls, runtime segment dispatch) read the declared
+    features, inherited through ``extends``; a class with no declaration has none."""
+    from tricc_oo.strategies.output.capabilities import Feature, declares_feature
+    from tricc_oo.strategies.output.xlsform_cht import XLSFormCHTStrategy
+    from tricc_oo.strategies.output.opensrp import OpenSRPStrategy
+
+    assert declares_feature(XLSFormCHTStrategy, Feature.DECISION_TABLE_CALLS)
+    assert not declares_feature(XLSFormCHTStrategy, Feature.RUNTIME_SEGMENT_DISPATCH)
+    assert declares_feature(OpenSRPStrategy, "runtime_segment_dispatch")
+    assert not declares_feature(object, Feature.DECISION_TABLE_CALLS)
+    with pytest.raises(ValueError):
+        declares_feature(OpenSRPStrategy, "decision_table_call")

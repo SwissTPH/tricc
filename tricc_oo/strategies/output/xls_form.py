@@ -111,8 +111,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
         data_types=("note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date"),
         features=("decision_table_calls",),
     )
-    # keep decision table calls (DMN_CALL): large tables are read from an instance
-    decision_table_calls = True
+    # Feature.DECISION_TABLE_CALLS keeps decision table calls (DMN_CALL): large tables are read from an instance
     # keep calculate function calls (FUNCTION_CALL), written inline, so a body this output
     # cannot write is reported with the function named (E_FUNCTION_NOT_EXPORTABLE)
     function_calls = True

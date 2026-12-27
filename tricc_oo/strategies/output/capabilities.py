@@ -329,6 +329,19 @@ def options_model(cls: type) -> Type[OutputOptions]:
     return resolved.options if resolved else OutputOptions
 
 
+def declares_feature(cls: type, feature: Any) -> bool:
+    """Whether a strategy class declares ``feature`` (its flattened declaration's ``features``): the build
+    switches a feature turns on (decision table calls kept as calls, runtime segment dispatch) read it here,
+    so the code and the statement cannot differ (feature/20261226-statements-from-code.md §1).
+
+    Raises:
+        ValueError: ``feature`` is not a ``Feature`` name.
+    """
+    wanted = Feature(feature.value if isinstance(feature, Enum) else feature)
+    resolved = resolve_capabilities(cls) if cls is not None else None
+    return resolved is not None and wanted in resolved.features
+
+
 def capability_texts(classes: Iterable[type]) -> Dict[str, str]:
     """``{translation key: English text}`` of §3: the features, the contexts, and each declaring class's
     description and own options."""

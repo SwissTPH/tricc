@@ -21,6 +21,7 @@ from tricc_oo.converters.capabilities import (
 from tricc_oo.converters.lang import lang_version
 from tricc_oo.lang.functions import FUNCTIONS
 from tricc_oo.models.base import TriccNodeType, TriccStatic
+from tricc_oo.strategies.output.capabilities import declares_feature
 from tricc_oo.strategies.output.registry import implementations
 from tricc_oo.strategies.output.statements import strategy_functions, strategy_operators
 
@@ -212,10 +213,13 @@ def test_retrieval_and_populate_contexts_match_the_writer(statement_id):
 def test_features_match_the_class(statement_id):
     statement = resolved(statement_id)
     cls = _strategy_class(statement.strategy)
-    assert ("decision_table_calls" in statement.features) == bool(getattr(cls, "decision_table_calls", False))
-    assert ("runtime_segment_dispatch" in statement.features) == bool(
-        getattr(cls, "runtime_segment_dispatch", False)
+    # the build switches read the declaration (feature/20261226-statements-from-code.md §1)
+    assert ("decision_table_calls" in statement.features) == declares_feature(cls, "decision_table_calls")
+    assert ("runtime_segment_dispatch" in statement.features) == declares_feature(
+        cls, "runtime_segment_dispatch"
     )  # feature/20261224-dmn-dispatch.md §2.2
+    for flag in ("decision_table_calls", "runtime_segment_dispatch"):
+        assert flag not in vars(cls), f"{cls.__name__}.{flag}: declare the feature in capabilities instead"
     assert "function_bodies" not in statement.features  # #101 adds them
     assert statement.data_types <= set(TriccNodeType.__members__)
 
