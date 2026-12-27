@@ -269,9 +269,13 @@ interventions:
     generalises the on / off kind (one target, a relevance on every output) to several targets; the
     choice stays visible in the table and the hit policy keeps it exclusive. Pages are named as
     for a switch (`…__<activity>`, `__r<row>`). An activity reachable from several inlined targets
-    keeps one instance per target page, as two segments of the same process already do; its
-    question names stay unique in the form (the suffixes of repeated pages). Nothing reachable
-    from a target is left out: the targets are all built. `W_DISPATCH_PROVIDES` lists, per target,
+    keeps one instance per target page: each target page after the first of its entry has an
+    **instance scope** (`x-tricc-instance-scope` on the generated page, 801, 802, … in the
+    intervention), and its call and every Go to of the default instance in what it reaches take
+    that instance (`TriccNodeActivity.instance_scope`, `DrawioStrategy.walkthrough_goto_node`).
+    One shared instance would wait for both targets, which never both run. Question names stay
+    unique in the form (the version suffixes of a concept asked twice, `temperature_Vv_2`).
+    Nothing reachable from a target is left out: the targets are all built. `W_DISPATCH_PROVIDES` lists, per target,
     the concepts the other targets ask and it does not, as for a switch.
 - **One algorithm** (C8). `resolve_entry` (`tricc_oo/converters/segments/dispatch.py`) is the reference;
   `tests/data/dispatch_vectors.json` holds cases `{name, table, entry_inputs, output,
@@ -385,7 +389,7 @@ and abstract blocks (block-kinds RFC).
 | `E_DISPATCH_ARGS` | error | an argument the target does not declare; `args.*` columns with `runtime_abstract` |
 | `E_SEGMENT_PROCESS` | error | a segment entry has no `process` and its activity not exactly one process; an entry's process is neither CPG nor declared custom, or is `main`; a start page without `segments:` and without `process` has several process labels; a `processes:` declaration that cannot be numbered |
 | `E_SEGMENT_MIXED` | error | an intervention has `segments:` and also lists a page rooted by `start` that no entry runs |
-| `E_SEGMENT_ENTRY` | error | an entry has both or neither of `activity` and `dispatch`, or a field outside §2.1 (`applicability` included), names an activity the project does not have, or two targets of its switch give the same page id (`a.b`, `a_b`) |
+| `E_SEGMENT_ENTRY` | error | an entry has both or neither of `activity` and `dispatch`, or a field outside §2.1 (`applicability` included), names an activity the project does not have, or two targets of its switch or inline dispatch give the same page id (`a.b`, `a_b`) |
 | `E_SEGMENT_PROCESS_FULL` | error | more than nine entries of one process in an intervention |
 | `W_ACTIVITY_ID_DUPLICATE` | warning | two different files define the same activity id (both named) |
 | `W_DISPATCH_PROVIDES` | warning | targets of a static dispatch, or the targets left in a runtime segment dispatch, do not produce the same concepts; lists them per target |
@@ -559,6 +563,13 @@ None.
   of `args.*`); an inline dispatch reports `W_DISPATCH_PROVIDES` as a switch does; `@tricc/lang` 1.5.0. The spec keeps its file
   name (amendments on this branch, as the 2026-12-26 and 2026-12-27 review decisions, do not rename
   it, so the many references in code, lang files and the editor stay valid).
+- 2026-12-27 (found while implementing): an activity reached from two target pages deadlocked the
+  walk when both shared one instance (it waited for both targets), on inline and on the existing FHIR
+  switch alike. Each target page after the first of its entry now has an instance scope (801, 802, …
+  per intervention, far from the instances authors write and below the snippet band 900000+) that its
+  call and the default-instance Go to calls of what it reaches take; switch pages get it too, a fix
+  within "each target page keeps its own instance". Two plain segment entries that reach one activity
+  still share it and still deadlock, as before this amendment (out of scope here).
 - 2026-12-26: an empty, `-` or `null` cell of an `args.<p>` column gives no argument, as a target cell
   gives no target (C9): the entry's own `args` value is kept (review of #208).
 - 2026-12-26: the names of every entry (activity, dispatch table, row targets) are checked before the
