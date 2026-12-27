@@ -282,6 +282,19 @@ interventions:
   statement_features, expected}` (`static`, `onoff`, `switch`, `inline`, `error`) and a numbering
   section (custom processes, entries, numbers). tricc-frontend copies the file unchanged into its
   tests, and its preview uses the same algorithm.
+- **Shared evaluation** (2026-12-27, PR #208). A dispatch table is evaluated by the regular
+  decision-table code: `bind_dispatch_inputs` binds by name through `call_binding.bind_arguments`
+  (`exact=True`: names keep their case, C11), and an input left out reads its column `concept` (else
+  `E_DISPATCH_INPUT_UNBOUND`); `resolve_dispatch` folds each input for the output (a constant is a
+  literal, any other input its parsed expression) and takes the rows from
+  `decision_table.possible_rows`, the function a `DMN(…)` expansion builds its `IFS` / `LIST_IF` from.
+  So a row's condition is a `TriccOperation` with the regular semantics (an `integer` column reads
+  `FLOOR`, a quantity is converted, a null test reads the converted question), and
+  `exclusive_conditions` builds `not Coalesce(earlier, false)` as operations. The segment page carries
+  it as such: `x-tricc-relevance` on its start is the operation tree (`segments/pages.py`
+  `encode_operation` / `decode_operation`), which `YamlStrategy` sets as the start's relevance without
+  parsing CQL. Only the `activity` / `args.<param>` cells, the grouping by target and arguments and the
+  page ids are dispatch's own.
 - Targets and arguments: every row target must exist (`E_DISPATCH_TARGET_UNKNOWN`), an `args.<p>`
   value for a parameter its target does not declare is `E_DISPATCH_ARGS` (C12). A target is an
   activity with one set of `args.*` values: rows that call one activity with the same values are one
@@ -575,3 +588,8 @@ None.
 - 2026-12-26: the names of every entry (activity, dispatch table, row targets) are checked before the
   processes are derived and before `E_SEGMENT_MIXED`, so a wrong name is `E_SEGMENT_ENTRY`,
   `E_DISPATCH_TABLE_UNKNOWN` or `E_DISPATCH_TARGET_UNKNOWN`, never `E_SEGMENT_PROCESS` (review of #208).
+- 2026-12-27: dispatch evaluates its table with the shared decision-table code (`possible_rows`,
+  `bind_arguments`), and its conditions are operations, not CQL text: the segment page carries the
+  operation tree (`x-tricc-relevance`) instead of CQL that `YamlStrategy` parsed again. One difference
+  with a table call stays: an unbound input reads its `concept` at once (no walk binds it later).
+  `dispatch_vectors.json` is unchanged (@delcroip).

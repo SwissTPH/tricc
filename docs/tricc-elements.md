@@ -282,7 +282,9 @@ under a condition:
 Under switch and inline, `W_DISPATCH_PROVIDES` lists the concepts some targets do not ask. A binding to
 an input the table does not declare stays `E_CALL_ARG_UNKNOWN`.
 
-The resolution is one algorithm, shared with DrawTRICC through `tests/data/dispatch_vectors.json`.
+The resolution is one algorithm, shared with DrawTRICC through `tests/data/dispatch_vectors.json`. The rows
+are evaluated as a `DMN()` call's (the same cell tests, whole-number and unit handling), so a row
+condition means the same in a dispatch and in a calculation.
 A `dispatch` node in a page is not supported yet (`E_DISPATCH_NODE_UNSUPPORTED`).
 
 **Static functions** read export settings, one value per output, in any expression; they are
