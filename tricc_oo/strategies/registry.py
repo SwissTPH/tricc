@@ -108,7 +108,7 @@ def undeclared_output_message(name: str) -> str:
     return (
         f"W_OUTPUT_NO_CAPABILITIES: output strategy '{name}' declares no `capabilities` of its own: no capability "
         "statement is generated or resolved for it (HasCapability() is unresolved without a project statement, "
-        "Output() is its name). Declare `capabilities = Capabilities(...)` on the class "
+        "OutputStrategy() is its name). Declare `capabilities = Capabilities(...)` on the class "
         "(tricc_oo/strategies/output/capabilities.py)."
     )
 

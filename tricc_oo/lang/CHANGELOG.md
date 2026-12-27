@@ -4,6 +4,22 @@ The version in `VERSION` covers the whole folder; it is bumped on any change to 
 an upstream grammar update included. `package.json` carries the same version
 (`tests/test_npm_packages.py` checks it); the package is published to npm as `@tricc/lang`.
 
+## 1.7.0 (2026-12-27)
+
+Dispatch amendment (feature/20261224-dmn-dispatch.md, decisions of 2026-12-27; SwissTPH/tricc#207,
+SwissTPH/tricc-frontend#180), merged from `feature/dmn-dispatch`, where it was numbered 1.5.0 (never
+published); renumbered above this branch's 1.5.0 (function registry) and 1.6.0 (statements from code).
+
+- `functions.json`: the static function `Output()` is renamed `OutputStrategy()` (the output key,
+  same value), declared in the function registry (`tricc_oo/lang/functions.py`). There is no alias:
+  `Output()` was never released, and it is now an unknown function. Its `doc` key follows the name
+  (`cql_function.OutputStrategy.docs`, in `texts/en.json`).
+- `errors.json`: `W_DISPATCH_FIRST` is removed with its message cases: a dispatch with two targets or more
+  chosen on the device, on an output without `runtime_segment_dispatch`, now inlines every target (kind
+  `inline`) instead of using the first row. The `E_STATIC_UNRESOLVED` hint names `OutputStrategy()`.
+- Grammars, `tables.json`, `meaning.json` and `statement.schema.json` unchanged; the generated parsers
+  only carry the new version in their header.
+
 ## 1.6.0 (2026-12-26)
 
 The capability statements are generated from the output strategy classes

@@ -229,7 +229,7 @@ interventions:
     segments:
       - process: registration
         dispatch: registration_variant          # a dispatch table, chosen per output
-        inputs: { output: "Output()" }
+        inputs: { outputStrategy: "OutputStrategy()" }
       - { activity: danger-signs }              # process from the activity's process label
       - { process: history-and-physical, activity: weight-measurement }
 ```
@@ -272,15 +272,21 @@ under a condition:
 - **on / off**: one target left, or nothing: every output writes that target's row condition (made
   exclusive of the earlier rows under `first`) as the relevance of the segment page, which gates its
   call and its end; when it is skipped the chain goes on;
-- **switch**: two targets or more: an output with the feature `runtime_segment_dispatch` (FHIR,
-  OpenSRP) gets one segment per target, started by its row condition (`W_DISPATCH_PROVIDES` lists the
-  concepts some targets do not ask); any other output takes the first row left (`W_DISPATCH_FIRST`).
+- **switch**: two targets or more, on an output with the feature `runtime_segment_dispatch` (FHIR,
+  OpenSRP): one segment per target, started by its row condition, and the output writes the choice;
+- **inline**: two targets or more, on any other output (ODK, CHT, …): every target is inlined as its
+  own segment page, with its row condition (made exclusive of the earlier rows under `first`) as its
+  relevance. Each target page keeps its own instance of every activity it reaches, so an activity two
+  targets call is asked in each (its question names get the version suffixes, `temperature_Vv_2`).
+
+Under switch and inline, `W_DISPATCH_PROVIDES` lists the concepts some targets do not ask. A binding to
+an input the table does not declare stays `E_CALL_ARG_UNKNOWN`.
 
 The resolution is one algorithm, shared with DrawTRICC through `tests/data/dispatch_vectors.json`.
 A `dispatch` node in a page is not supported yet (`E_DISPATCH_NODE_UNSUPPORTED`).
 
 **Static functions** read export settings, one value per output, in any expression; they are
-folded at load: `Output()` (the output key: `cht`, `cht_hf`, `fhir`, `opensrp`, …),
+folded at load: `OutputStrategy()` (the output key: `cht`, `cht_hf`, `fhir`, `opensrp`, …),
 `HasCapability(name)` (a feature, retrieval or prefill context of the output's capability statement),
 `OutputOption(path)` (`outputs.<key>.<path>` after the statement's defaults). Without `capabilities:`
 they read the statement the output strategy declares in code (its `capabilities`; the

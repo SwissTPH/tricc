@@ -189,7 +189,9 @@ def _args_key(args: Dict[str, Any]) -> Tuple[Tuple[str, Any], ...]:
 
 
 #: the kinds of :class:`DispatchResolution` (feature/20261224-dmn-dispatch.md §2.2, contract C1, C8)
-STATIC, ONOFF, SWITCH, FIRST = "static", "onoff", "switch", "first"
+STATIC, ONOFF, SWITCH, INLINE = "static", "onoff", "switch", "inline"
+#: the kinds that build a page per target, each started by its exclusive row condition
+PER_TARGET = (SWITCH, INLINE)
 
 
 @dataclass
@@ -214,8 +216,9 @@ class DispatchResolution:
     Attributes:
         kind: ``static`` (one target or nothing, known at export), ``onoff`` (one target or nothing, chosen by
             patient data: the target's row condition starts its segment), ``switch`` (2+ targets chosen by
-            patient data, the output has ``runtime_segment_dispatch``) or ``first`` (the same without the
-            feature: the first row left, ``W_DISPATCH_FIRST``).
+            patient data, the output has ``runtime_segment_dispatch`` and writes the choice) or ``inline``
+            (the same without the feature: every target is its own segment page, started by its exclusive
+            row condition, as an on / off is).
         targets: The targets built, in row order (none: nothing is called).
         rows: The rows left after folding.
     """
@@ -226,15 +229,12 @@ class DispatchResolution:
 
     def expected(self) -> Dict[str, Any]:
         """The ``expected`` value of a case of ``tests/data/dispatch_vectors.json``."""
-        if self.kind == SWITCH:
-            out = {"kind": SWITCH, "targets": [t.target for t in self.targets]}
+        if self.kind in PER_TARGET:
+            out = {"kind": self.kind, "targets": [t.target for t in self.targets]}
             if any(t.row is not None for t in self.targets):
                 out["rows"] = [t.row for t in self.targets]
             return out
-        out: Dict[str, Any] = {"kind": self.kind, "target": self.targets[0].target if self.targets else None}
-        if self.kind == FIRST:
-            out["warning"] = "W_DISPATCH_FIRST"
-        return out
+        return {"kind": self.kind, "target": self.targets[0].target if self.targets else None}
 
 
 def resolve_entry(
@@ -256,7 +256,8 @@ def resolve_entry(
     5. No real target: ``static`` null. One: ``static`` when it always runs, else ``onoff`` with the
        disjunction of its rows' conditions (the alternative is nothing: a ``null`` row, or no row matching;
        a run-time no match cannot raise ``E_DISPATCH_NO_MATCH``, so it skips too). Two or more:
-       ``switch`` with ``runtime_dispatch``, else ``first`` (the first row left, which may be ``null``).
+       ``switch`` with ``runtime_dispatch``, else ``inline``; both build every target, each under the
+       disjunction of its rows' exclusive conditions.
     6. A target is an activity with one set of ``args.<param>`` values: rows that call the same activity
        with the same arguments are one target (a copied row), with different arguments two targets, each
        its own segment page (``row`` set, for its page id).
@@ -293,9 +294,4 @@ def resolve_entry(
     if len(targets) == 1:
         one = built(targets[0])
         return DispatchResolution(STATIC if one.condition is None else ONOFF, [one], rows)
-    if runtime_dispatch:
-        return DispatchResolution(SWITCH, [built(t) for t in targets], rows)
-    first = rows[0]
-    return DispatchResolution(
-        FIRST, [DispatchTarget(first.target, None, dict(first.args))] if first.target else [], rows
-    )
+    return DispatchResolution(SWITCH if runtime_dispatch else INLINE, [built(t) for t in targets], rows)

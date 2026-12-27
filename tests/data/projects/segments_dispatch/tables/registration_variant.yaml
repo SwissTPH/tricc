@@ -4,7 +4,7 @@ hit_policy: first
 runtime_abstract: null
 on_no_match: error
 inputs:
-  - { name: output, type: string }
+  - { name: outputStrategy, type: string }
 outputs:
   - { name: target, type: activity }
 rules:

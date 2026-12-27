@@ -10,6 +10,8 @@ import yaml
 
 #: the key that marks a segment page built here (the input strategies keep its ``start`` root)
 SEGMENT_MARK = "x-tricc-segment"
+#: the key of a segment page's instance scope (:attr:`SegmentPage.instance_scope`)
+INSTANCE_SCOPE_KEY = "x-tricc-instance-scope"
 
 
 @dataclass
@@ -24,6 +26,9 @@ class SegmentPage:
     #: the condition the segment runs under (on / off, switch): the relevance of the segment page
     relevance: Optional[str] = None
     title: Optional[str] = None
+    #: the instance the page's call and the activities it reaches take (an inline target after the first:
+    #: each target page keeps its own instance of what it reaches); None: the default instance
+    instance_scope: Optional[int] = None
 
 
 def _yaml_name(page_id: str) -> str:
@@ -46,16 +51,19 @@ def segment_pages_yaml(pages: Sequence[SegmentPage]) -> str:
             start["relevance"] = page.relevance
         if page.args:
             goto["args"] = dict(page.args)
-        docs.append({
+        doc: Dict[str, Any] = {
             "id": page.id,
             "title": page.title or page.process.replace("-", " ").capitalize(),
             "name": _yaml_name(page.id),
             "process": page.process,
             SEGMENT_MARK: True,
-            "nodes": [start, goto, end],
-            "edges": [
-                {"source": start["id"], "target": goto["id"]},
-                {"source": goto["id"], "target": end["id"]},
-            ],
-        })
+        }
+        if page.instance_scope:
+            doc[INSTANCE_SCOPE_KEY] = page.instance_scope
+        doc["nodes"] = [start, goto, end]
+        doc["edges"] = [
+            {"source": start["id"], "target": goto["id"]},
+            {"source": goto["id"], "target": end["id"]},
+        ]
+        docs.append(doc)
     return yaml.safe_dump_all(docs, sort_keys=False, allow_unicode=True) if docs else ""

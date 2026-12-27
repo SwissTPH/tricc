@@ -155,9 +155,10 @@ imported but never registered before).
   `capabilities` (below): a registered output strategy without its own declaration logs
   `W_OUTPUT_NO_CAPABILITIES` and has no capability statement. The declared features
   `decision_table_calls` and `runtime_segment_dispatch` (`capabilities.declares_feature`) and the class
-  attribute `function_calls` change how the runner loads the project (`runner.run_grouped_export`). The key of the class's own `capabilities` names the `tricc.yaml`
-  `outputs.<key>` block the static functions (`Output()`, `OutputOption()`) read when no
-  capability statement gives an `options.key`; a subclass that declares none does not inherit it
+  attribute `function_calls` change how the runner loads the project (`runner.run_grouped_export`).
+  The key of the class's own `capabilities` names the `tricc.yaml` `outputs.<key>` block the static
+  functions (`OutputStrategy()`, `OutputOption()`) read when no capability statement gives an
+  `options.key`; a subclass that declares none does not inherit it
   (`capabilities.strategy_output_key`).
 - **New input format**: subclass `BaseInputStrategy`, set `file_extensions`, implement `load` and
   `finalize`, decorate with `@register_input_strategy`.

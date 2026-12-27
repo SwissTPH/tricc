@@ -8,7 +8,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from tricc_oo.converters.segments.dispatch import FIRST, SWITCH, _arg_cell, _target_text, resolve_entry
+from tricc_oo.converters.segments.dispatch import PER_TARGET, _arg_cell, _target_text, resolve_entry
 from tricc_oo.converters.segments.errors import TriccSegmentError, render
 from tricc_oo.converters.segments.numbering import _entry_targets, number_entries, segment_page_id
 from tricc_oo.converters.segments.pages import SegmentPage, segment_pages_yaml
@@ -19,6 +19,9 @@ logger = logging.getLogger("default")
 
 #: the output feature that writes a choice at run time between segments
 RUNTIME_SEGMENT_DISPATCH = "runtime_segment_dispatch"
+#: the instance numbers of the inline target pages after the first of their entry start above this one, far
+#: from the instances authors write and below the automatic ones of snippets (900000 and up)
+INLINE_INSTANCE_BASE = 800
 
 
 @dataclass
@@ -199,6 +202,7 @@ def plan_segments(
     check_mixed(intervention, explicit, activities, tables)
     numbered = number_entries(intervention, activities, tables, custom)
     left_out: List[str] = []
+    scopes = 0
 
     def resolved(where: str, chosen: str, left: Iterable[str]) -> None:
         plan.messages.append(("I_DISPATCH_RESOLVED", render(
@@ -227,12 +231,6 @@ def plan_segments(
         if unavailable:
             resolved(where, f"table {table.id!r}: target(s) whose applicability is false for this output call "
                      "nothing", unavailable)
-        if result.kind == FIRST:
-            first = rows[0]
-            plan.messages.append(("W_DISPATCH_FIRST", render(
-                "W_DISPATCH_FIRST", output=output, where=where, rows=", ".join(str(r.row + 1) for r in rows),
-                table=table.id, row=first.row + 1, target=first.target or "null",
-            )))
         kept = list(dict.fromkeys(t.target for t in result.targets))
         left = [t for t in all_targets if t not in kept]
         left_out += left
@@ -252,8 +250,15 @@ def plan_segments(
             for target in result.targets
         ]
         _check_page_ids(pages, where)
+        if result.kind in PER_TARGET:
+            # each target page after the first keeps its own instance of every activity it reaches, so
+            # that an activity two targets reach is asked in each, under that target's relevance (one shared
+            # instance would wait for both targets, which never both run)
+            for page in pages[1:]:
+                scopes += 1
+                page.instance_scope = INLINE_INSTANCE_BASE + scopes
         plan.pages += pages
-        if result.kind == SWITCH:
+        if result.kind in PER_TARGET:
             _warn_provides(plan, kept, activities, where, output, table.id)
     reached = _reach([p.activity for p in plan.pages] + list(explicit), activities)
     plan.activities = [a for a in reached if a in activities]
@@ -268,7 +273,8 @@ def plan_segments(
 
 def _warn_provides(plan: SegmentPlan, targets: List[str], activities: Dict[str, ActivityFile], where: str,
                    output: str, table: str) -> None:
-    """``W_DISPATCH_PROVIDES``: per target, the concepts the other targets ask and it does not."""
+    """``W_DISPATCH_PROVIDES``: per target of a switch or an inline dispatch, the concepts the other targets
+    ask and it does not."""
     asked = {t: {f for a in _reach([t], activities) if a in activities for f in activities[a].fields} for t in targets}
     missing = {}
     for target in targets:

@@ -59,10 +59,10 @@ def test_numbering_vector(case):
 
 def test_the_vectors_cover_the_contract_list():
     kinds = {c["expected"]["kind"] for c in DATA["cases"]}
-    assert kinds == {"static", "onoff", "switch", "first", "error"}
+    assert kinds == {"static", "onoff", "switch", "inline", "error"}
     codes = {c["expected"].get("code") for c in DATA["cases"]}
     assert {"E_DISPATCH_INPUT_UNBOUND", "E_DISPATCH_NO_MATCH", "E_DISPATCH_HIT_POLICY", "E_CALL_ARG_UNKNOWN"} <= codes
-    switch_outputs = {c["output"] for c in DATA["cases"] if c["expected"]["kind"] in ("switch", "first")}
+    switch_outputs = {c["output"] for c in DATA["cases"] if c["expected"]["kind"] in ("switch", "inline")}
     assert {"fhir", "cht"} <= switch_outputs
     assert any(not c["table"]["inputs"] for c in DATA["cases"])
     errors = {c.get("expected_error") for c in DATA["numbering"]}

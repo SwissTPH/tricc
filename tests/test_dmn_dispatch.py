@@ -26,7 +26,14 @@ from tricc_oo.converters.segments import (
     scan_activity_files,
     segment_pages_yaml,
 )
-from tricc_oo.converters.static_functions import StaticContext, TriccStaticError, fold_expression, fold_text
+from tricc_oo.converters.static_functions import (
+    STATIC_FUNCTIONS,
+    StaticContext,
+    TriccStaticError,
+    contains_static_call,
+    fold_expression,
+    fold_text,
+)
 from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
 from tricc_oo.models.base import TriccNull, TriccOperation, TriccStatic
 from tricc_oo.models.decision_table import DecisionTableError, decode_table, encode_table, read_table
@@ -55,7 +62,11 @@ def statement(package: str) -> ResolvedStatement:
     return resolve_statement(f"@tricc/capabilities-{package}", STATEMENTS)
 
 
-def table(rules, inputs=({"name": "output", "type": "string"},), **extra):
+#: the binding of a table input to the output key (feature/20261224-dmn-dispatch.md, 2026-12-27)
+BY_OUTPUT = {"outputStrategy": "OutputStrategy()"}
+
+
+def table(rules, inputs=({"name": "outputStrategy", "type": "string"},), **extra):
     doc = {
         "id": extra.pop("id", "variant"),
         "hit_policy": extra.pop("hit_policy", "first"),
@@ -134,7 +145,7 @@ class TestDispatchTable:
 
     def test_unique_overlap_is_still_checked(self):
         text = yaml.safe_dump({
-            "id": "variant", "hit_policy": "unique", "inputs": [{"name": "output", "type": "string"}],
+            "id": "variant", "hit_policy": "unique", "inputs": [{"name": "outputStrategy", "type": "string"}],
             "outputs": [{"name": "target", "type": "activity"}], "rules": [["'cht'", "a"], ["-", "b"]],
         })
         with pytest.raises(DecisionTableError, match="E_DMN_OVERLAP"):
@@ -150,7 +161,7 @@ class TestDispatchTable:
             ("registration", {"site": "'chw'"}), ("registration-fhir", {"site": "'hf'"}),
         ]
         assert (t.rule_target(["-"]), t.rule_args(["-"])) == (None, {"site": None})  # a short row
-        rows = resolve_dispatch(t, ["Output()"], ctx(), "here")
+        rows = resolve_dispatch(t, ["OutputStrategy()"], ctx(), "here")
         assert rows[0].args == {"site": "'chw'"}
 
     def test_runtime_abstract_parsed_and_args_columns_refused(self):
@@ -164,7 +175,7 @@ class TestDispatchTable:
 
     def test_runtime_abstract_not_an_abstract_block(self):
         t = table([["'cht'", "registration"]], id="registration_variant", runtime_abstract="registration")
-        entry = {"process": "registration", "dispatch": "registration_variant", "inputs": {"output": "Output()"}}
+        entry = {"process": "registration", "dispatch": "registration_variant", "inputs": dict(BY_OUTPUT)}
         with pytest.raises(TriccSegmentError, match="E_DISPATCH_KIND"):
             plan_segments(intervention([entry]), activities(), {t.id: t}, ctx(), False)
 
@@ -182,7 +193,7 @@ class TestDispatchTable:
     def test_a_null_target_builds_no_segment(self, cell):
         t = table([["-", cell]])
         plan = plan_segments(intervention([{"process": "registration", "dispatch": "variant",
-                                            "inputs": {"output": "Output()"}}]), activities(), {t.id: t}, ctx(), False)
+                                            "inputs": dict(BY_OUTPUT)}]), activities(), {t.id: t}, ctx(), False)
         assert plan.pages == []
 
     def test_a_target_names_an_activity_by_id_only(self, tmp_path):
@@ -192,7 +203,7 @@ class TestDispatchTable:
             "id": "blk-id", "nodes": [{"id": "b", "type": "block_start", "name": "blk_name"}], "edges": [],
         }))
         acts = {**activities(), **scan_activity_files([("YamlStrategy", [str(block)])])}
-        entry = {"process": "registration", "dispatch": "variant", "inputs": {"output": "Output()"}}
+        entry = {"process": "registration", "dispatch": "variant", "inputs": dict(BY_OUTPUT)}
         with pytest.raises(TriccSegmentError, match="E_DISPATCH_TARGET_UNKNOWN"):
             plan_segments(intervention([entry]), acts, {"variant": table([["-", "blk_name"]])}, ctx(), False)
         plan = plan_segments(intervention([entry]), acts, {"variant": table([["-", "blk-id"]])}, ctx(), False)
@@ -226,34 +237,35 @@ class TestBindings:
         [["true", "'cht'", "registration"], ["-", "-", "registration-fhir"]],
         inputs=[
             {"name": "registry", "type": "boolean", "concept": "has_registry"},
-            {"name": "output", "type": "string"},
+            {"name": "outputStrategy", "type": "string"},
         ],
     )
 
     def test_by_name(self):
-        assert bind_dispatch_inputs(self.T, {"output": "Output()", "registry": "true"}, "here") == ["true", "Output()"]
+        bound = bind_dispatch_inputs(self.T, {"outputStrategy": "OutputStrategy()", "registry": "true"}, "here")
+        assert bound == ["true", "OutputStrategy()"]
 
     def test_names_are_case_sensitive(self):
         # C11
         with pytest.raises(TriccSegmentError, match="E_CALL_ARG_UNKNOWN"):
-            bind_dispatch_inputs(self.T, {"OUTPUT": "Output()"}, "here")
+            bind_dispatch_inputs(self.T, {"OUTPUTSTRATEGY": "OutputStrategy()"}, "here")
 
     def test_unbound_input_reads_its_concept(self):
-        assert bind_dispatch_inputs(self.T, {"output": "Output()"}, "here")[0] == '"has_registry"'
+        assert bind_dispatch_inputs(self.T, dict(BY_OUTPUT), "here")[0] == '"has_registry"'
 
     def test_unbound_input_without_concept_is_an_error(self):
         # C7
         with pytest.raises(TriccSegmentError, match="E_DISPATCH_INPUT_UNBOUND") as raised:
             bind_dispatch_inputs(self.T, {"registry": "true"}, "here")
-        assert "'output'" in str(raised.value) and "'variant'" in str(raised.value)
+        assert "'outputStrategy'" in str(raised.value) and "'variant'" in str(raised.value)
 
     def test_explicit_null_is_a_bound_null(self):
         # C7: inputs: {output: null}
-        assert bind_dispatch_inputs(self.T, {"output": None}, "here")[1] == "null"
+        assert bind_dispatch_inputs(self.T, {"outputStrategy": None}, "here")[1] == "null"
 
     def test_unknown_name(self):
         with pytest.raises(TriccSegmentError, match="E_CALL_ARG_UNKNOWN"):
-            bind_dispatch_inputs(self.T, {"outptu": "Output()"}, "here")
+            bind_dispatch_inputs(self.T, {"outptuStrategy": "OutputStrategy()"}, "here")
 
 
 # ---------------------------------------------------------------- per-row arguments (§2.2)
@@ -275,9 +287,12 @@ class TestRowArgs:
         ]
         assert two.expected() == {"kind": "switch", "targets": ["reg", "reg"], "rows": [1, 2]}
 
-    def test_without_runtime_dispatch_the_first_row_and_its_args(self):
-        first = self.resolve([["'f'", "reg", "A"], ["'m'", "reg", "B"]], runtime=False)
-        assert (first.kind, [(t.target, t.args) for t in first.targets]) == ("first", [("reg", {"site": "A"})])
+    def test_without_runtime_dispatch_every_args_set_is_inlined(self):
+        # 2026-12-27: inline, not the first row: a target per set of arguments, each under its row condition
+        got = self.resolve([["'f'", "reg", "A"], ["'m'", "reg", "B"]], runtime=False)
+        assert (got.kind, [(t.target, t.args, t.row) for t in got.targets]) == (
+            "inline", [("reg", {"site": "A"}, 1), ("reg", {"site": "B"}, 2)])
+        assert [t.condition for t in got.targets] == ["""(("sex") = 'f')""", """(("sex") = 'm')"""]
 
     def test_a_row_without_the_argument_is_its_own_target(self):
         got = self.resolve([["'f'", "reg", "A"], ["'m'", "other", "B"], ["'x'", "reg", ""], ["'y'", "reg", "A"]])
@@ -305,7 +320,8 @@ class TestRowArgs:
 
     def test_a_choice_folded_at_export_takes_the_args_of_its_row(self):
         rules = [["'fhir'", "reg", "A"], ["'cht'", "reg", "B"]]
-        one = self.resolve(rules, inputs=({"name": "output", "type": "string"},), entry_inputs={"output": "Output()"})
+        one = self.resolve(rules, inputs=({"name": "outputStrategy", "type": "string"},),
+                           entry_inputs=dict(BY_OUTPUT))
         assert (one.kind, one.targets[0].args) == ("static", {"site": "B"})
 
     @pytest.mark.parametrize("cell", ["", "-", "null", " - ", None])
@@ -321,7 +337,7 @@ class TestRowArgs:
 
     def test_an_empty_args_cell_keeps_the_argument_of_the_entry(self):
         t = table([["-", "weight-measurement", "-"]], id="v", outputs=self.OUTS)
-        entry = {"process": "triage", "dispatch": "v", "inputs": {"output": "Output()"}, "args": {"site": "north"}}
+        entry = {"process": "triage", "dispatch": "v", "inputs": dict(BY_OUTPUT), "args": {"site": "north"}}
         plan = plan_segments(intervention([entry]), activities(), {"v": t}, ctx(), False)
         assert plan.pages[0].args == {"site": "north"}
 
@@ -338,10 +354,10 @@ class TestStaticFunctions:
         ("OpenSRPStrategy", "opensrp", "opensrp"),
     ])
     def test_output_per_statement(self, strategy, package, key):
-        assert fold_text("Output()", ctx(strategy, package)) == TriccStatic(value=key)
+        assert fold_text("OutputStrategy()", ctx(strategy, package)) == TriccStatic(value=key)
 
     def test_output_without_statement_uses_the_builtin_key(self):
-        assert fold_text("Output()", ctx("XLSFormCHTHFStrategy", None)).value == "cht_hf"
+        assert fold_text("OutputStrategy()", ctx("XLSFormCHTHFStrategy", None)).value == "cht_hf"
 
     def test_each_builtin_strategy_declares_the_key_of_its_statement(self):
         from tricc_oo.converters.capabilities import declared_statement, registered_output_key
@@ -367,14 +383,14 @@ class TestStaticFunctions:
 
         monkeypatch.setitem(OUTPUT_STRATEGIES, "MyPluginStrategy", MyPluginStrategy)
         monkeypatch.setitem(OUTPUT_STRATEGIES, "MyOtherStrategy", MyOtherStrategy)
-        assert fold_text("Output()", ctx("MyPluginStrategy", None)).value == "mine"
+        assert fold_text("OutputStrategy()", ctx("MyPluginStrategy", None)).value == "mine"
         assert fold_text("OutputOption('x')", ctx("MyPluginStrategy", None, {"mine": {"x": 1}})).value == 1
-        assert fold_text("Output()", ctx("MyOtherStrategy", None)).value == "MyOtherStrategy"
+        assert fold_text("OutputStrategy()", ctx("MyOtherStrategy", None)).value == "MyOtherStrategy"
         # a plugin's declaration is its statement (2026-12-27): HasCapability() folds without a project statement
         assert fold_text("HasCapability('repeat')", ctx("MyPluginStrategy", None)).value is False
         with pytest.raises(TriccStaticError, match="E_STATIC_UNRESOLVED"):
             fold_text("HasCapability('repeat')", ctx("MyOtherStrategy", None))
-        assert fold_text("Output()", ctx("UnregisteredStrategy", None)).value == "UnregisteredStrategy"
+        assert fold_text("OutputStrategy()", ctx("UnregisteredStrategy", None)).value == "UnregisteredStrategy"
 
     def test_has_capability_features_and_contexts(self):
         fhir = ctx("FHIRStrategy", "fhir")
@@ -422,12 +438,12 @@ class TestStaticFunctions:
             fold_text('HasCapability("some_question")', ctx("FHIRStrategy", "fhir"))
 
     def test_folded_in_an_ordinary_condition(self):
-        expr = transform_cql_to_operation("Output() = 'cht' and \"fever\" = true")
+        expr = transform_cql_to_operation("OutputStrategy() = 'cht' and \"fever\" = true")
         folded = fold_expression(expr, ctx())
         assert isinstance(folded, TriccOperation)
         assert "native" not in repr(folded).lower()
-        assert fold_text("Output() = 'cht'", ctx()).value is True
-        assert fold_text("Output() = 'cht'", ctx("FHIRStrategy", "fhir")).value is False
+        assert fold_text("OutputStrategy() = 'cht'", ctx()).value is True
+        assert fold_text("OutputStrategy() = 'cht'", ctx("FHIRStrategy", "fhir")).value is False
 
     def test_untouched_without_static_call(self):
         expr = transform_cql_to_operation('"fever" = true')
@@ -435,8 +451,24 @@ class TestStaticFunctions:
 
     def test_in_the_catalogue(self):
         names = {e["name"]: e for e in load_lang_json("functions.json")["functions"]}
-        for name in ("Output", "HasCapability", "OutputOption"):
+        for name in ("OutputStrategy", "HasCapability", "OutputOption"):
             assert names[name]["static"] is True and names[name]["reads"] == "none"
+        assert "Output" not in names
+
+    def test_output_strategy(self):
+        assert fold_text("OutputStrategy()", ctx("FHIRStrategy", "fhir")).value == "fhir"
+        assert fold_text("OutputStrategy() = 'cht'", ctx()).value is True
+
+    def test_output_is_not_a_static_function(self):
+        # 2026-12-27: Output() was renamed OutputStrategy(), with no alias: it is an unknown function
+        assert "Output" not in STATIC_FUNCTIONS
+        expr = transform_cql_to_operation("Output() = 'fhir'")
+        assert not contains_static_call(expr)
+        assert fold_expression(expr, ctx("FHIRStrategy", "fhir")) is expr
+
+    def test_output_strategy_takes_no_argument(self):
+        with pytest.raises(TriccStaticError, match="OutputStrategy\\(\\) takes no argument"):
+            fold_text("OutputStrategy('x')", ctx())
 
 
 # ---------------------------------------------------------------- tricc.yaml (§2.1)
@@ -449,7 +481,7 @@ class TestSegmentEntries:
         child = config.interventions[0]
         assert child.has_segments() and child.activity == []
         assert child.segments[0].dispatch == "registration_variant"
-        assert child.segments[0].inputs == {"output": "Output()"}
+        assert child.segments[0].inputs == dict(BY_OUTPUT)
 
     @pytest.mark.parametrize("entry", [
         {"process": "registration", "activity": "a", "applicability": "true"},
@@ -538,7 +570,7 @@ class TestSegmentPlan:
 
     # -------------------------------------------------- dispatch entries
 
-    REG = {"process": "registration", "dispatch": "registration_variant", "inputs": {"output": "Output()"}}
+    REG = {"process": "registration", "dispatch": "registration_variant", "inputs": dict(BY_OUTPUT)}
 
     def test_dispatch_one_row_per_output(self):
         assert self.plan([self.REG]).pages[0].activity == "registration"
@@ -555,12 +587,12 @@ class TestSegmentPlan:
     def test_dispatch_unknown_target(self):
         t = table([["'cht'", "registration"], ["-", "registration-fhr"]], id="v")
         with pytest.raises(TriccSegmentError, match="E_DISPATCH_TARGET_UNKNOWN"):
-            entry = {"process": "registration", "dispatch": "v", "inputs": {"output": "Output()"}}
+            entry = {"process": "registration", "dispatch": "v", "inputs": dict(BY_OUTPUT)}
             plan_segments(intervention([entry]), activities(), {"v": t}, ctx(), False)
 
     def _one(self, rules, output="XLSFormCHTStrategy", package="xlsform-cht", runtime=False, **extra):
         t = table(rules, id="v", **extra)
-        entry = {"process": "registration", "dispatch": "v", "inputs": {"output": "Output()"}}
+        entry = {"process": "registration", "dispatch": "v", "inputs": dict(BY_OUTPUT)}
         return plan_segments(intervention([entry]), activities(), {"v": t}, ctx(output, package), runtime,
                              output=output)
 
@@ -588,14 +620,12 @@ class TestSegmentPlan:
         # C1: one target or nothing is an on / off: its row condition starts the segment in every output
         plan = self.plan([self.WHEN])
         assert [(p.activity, p.relevance) for p in plan.pages] == [("symptoms-child", '(("danger_sign") = true)')]
-        assert not any(code == "W_DISPATCH_FIRST" for code, _ in plan.messages)
         page = yaml.safe_load(segment_pages_yaml(plan.pages))
         assert page["nodes"][0]["relevance"] == '(("danger_sign") = true)'
 
     def test_runtime_rows_with_the_feature(self):
         plan = self.plan([self.WHEN], "FHIRStrategy", "fhir", runtime=True)
         assert [(p.activity, p.relevance) for p in plan.pages] == [("symptoms-child", '(("danger_sign") = true)')]
-        assert not any(code == "W_DISPATCH_FIRST" for code, _ in plan.messages)
 
     def test_several_runtime_targets_are_exclusive_and_report_their_concepts(self):
         t = table(
@@ -612,10 +642,16 @@ class TestSegmentPlan:
         assert plan.pages[1].relevance == 'not Coalesce((("danger_sign") = true), false)'
         provides = [msg for code, msg in plan.messages if code == "W_DISPATCH_PROVIDES"]
         assert provides and "weight-measurement: cough_days, temperature" in provides[0]
-        # without the feature: the first row only
-        first = plan_segments(intervention([entry]), activities(), {"v": t}, ctx(), False)
-        assert [(p.activity, p.relevance) for p in first.pages] == [("symptoms-child", None)]
-        assert any(code == "W_DISPATCH_FIRST" for code, _ in first.messages)
+        # without the feature: inline, the same pages and exclusive relevances (2026-12-27)
+        inline = plan_segments(intervention([entry]), activities(), {"v": t}, ctx(), False, output="XLSFormStrategy")
+        assert [(p.id, p.relevance) for p in inline.pages] == [(p.id, p.relevance) for p in plan.pages]
+        assert "fever-check" in inline.activities and "weight-measurement" in inline.activities
+        assert any(code == "W_DISPATCH_PROVIDES" for code, _ in inline.messages)
+        assert not any("not built" in msg for _, msg in inline.messages)
+        # the second target page keeps its own instance of what it reaches
+        assert [p.instance_scope for p in inline.pages] == [None, 801]
+        docs = list(yaml.safe_load_all(segment_pages_yaml(inline.pages)))
+        assert "x-tricc-instance-scope" not in docs[0] and docs[1]["x-tricc-instance-scope"] == 801
 
     def test_two_targets_with_the_same_page_id_are_an_error(self):
         acts = {i: ActivityFile(i, f"{i}.yaml", "YamlStrategy") for i in ("a.b", "a_b", "a-b")}
@@ -629,7 +665,8 @@ class TestSegmentPlan:
         with pytest.raises(TriccSegmentError, match="E_SEGMENT_ENTRY.*'a.b' and 'a_b'.*child__100_triage__a_b"):
             plan("a_b")
         assert [p.id for p in plan("a-b").pages] == ["child__100_triage__a_b", "child__100_triage__a-b"]
-        assert len(plan("a_b", runtime=False).pages) == 1  # one page: nothing to tell apart
+        with pytest.raises(TriccSegmentError, match="E_SEGMENT_ENTRY"):  # inline builds both pages too
+            plan("a_b", runtime=False)
 
     def test_one_activity_with_different_args_gives_a_page_per_args_with_its_row(self):
         acts = {
@@ -665,7 +702,7 @@ class TestSegmentPlan:
         # item 6: as for an activity entry, a target whose applicability folds to false is dropped
         path = tmp_path / "only-cht.activity.yaml"
         path.write_text(yaml.safe_dump({
-            "id": "only-cht", "labels": ["registration"], "applicability": "Output() = 'cht'",
+            "id": "only-cht", "labels": ["registration"], "applicability": "OutputStrategy() = 'cht'",
             "nodes": [{"id": "s", "type": "activity_start"}, {"id": "e", "type": "activity_end"}],
             "edges": [{"source": "s", "target": "e"}],
         }))
@@ -690,7 +727,7 @@ class TestSegmentPlan:
         }))
         acts = {**activities(), **scan_activity_files([("YamlStrategy", [str(path)])])}
         outputs = [{"name": "target", "type": "activity"}, {"name": "args.site", "type": "string"}]
-        entry = {"process": "registration", "dispatch": "v", "inputs": {"output": "Output()"}}
+        entry = {"process": "registration", "dispatch": "v", "inputs": dict(BY_OUTPUT)}
         good = table([["'cht'", "site-reg", "north"], ["-", "registration-fhir", "-"]], id="v", outputs=outputs)
         plan = plan_segments(intervention([entry]), acts, {"v": good}, ctx(), False)
         assert plan.pages[0].args == {"site": "north"}
@@ -701,7 +738,7 @@ class TestSegmentPlan:
     def test_dispatch_without_process_takes_the_label_its_targets_share(self):
         # C6
         t = table([["'cht'", "registration"], ["-", "registration-fhir"]], id="v")
-        entry = {"dispatch": "v", "inputs": {"output": "Output()"}}
+        entry = {"dispatch": "v", "inputs": dict(BY_OUTPUT)}
         assert plan_segments(intervention([entry]), activities(), {"v": t}, ctx(), False).pages[0].process == \
             "registration"
         mixed = table([["'cht'", "registration"], ["-", "weight-measurement"]], id="v")
@@ -714,7 +751,7 @@ class TestSegmentPlan:
     @pytest.mark.parametrize("entry,code", [
         ({"activity": "nope"}, "E_SEGMENT_ENTRY.*no activity 'nope' in the project"),
         ({"dispatch": "nope"}, "E_DISPATCH_TABLE_UNKNOWN.*'nope'"),
-        ({"dispatch": "v", "inputs": {"output": "Output()"}}, "E_DISPATCH_TARGET_UNKNOWN.*'nope'"),
+        ({"dispatch": "v", "inputs": dict(BY_OUTPUT)}, "E_DISPATCH_TARGET_UNKNOWN.*'nope'"),
     ])
     def test_an_unknown_name_is_reported_before_the_missing_process(self, entry, code):
         t = table([["'cht'", "nope"], ["-", "null"]], id="v")
@@ -727,7 +764,7 @@ class TestSegmentPlan:
     def test_runtime_abstract_is_e_dispatch_kind(self):
         # C10
         t = table([["-", "registration"]], id="v", runtime_abstract="registration-kind")
-        entry = {"process": "registration", "dispatch": "v", "inputs": {"output": "Output()"}}
+        entry = {"process": "registration", "dispatch": "v", "inputs": dict(BY_OUTPUT)}
         with pytest.raises(TriccSegmentError, match="E_DISPATCH_KIND"):
             plan_segments(intervention([entry]), activities(), {"v": t}, ctx("FHIRStrategy", "fhir"), True)
 
@@ -811,7 +848,7 @@ class TestSegmentPlan:
 
     def test_reached_only_from_a_left_out_target_is_not_built(self):
         t = table([["'cht'", "weight-measurement"], ["-", "symptoms-child"]], id="v")
-        entry = {"process": "history-and-physical", "dispatch": "v", "inputs": {"output": "Output()"}}
+        entry = {"process": "history-and-physical", "dispatch": "v", "inputs": dict(BY_OUTPUT)}
         plan = plan_segments(intervention([entry]), activities(), {"v": t}, ctx(), False, output="cht")
         assert plan.activities == ["weight-measurement"]
         assert any("fever-check" in msg for code, msg in plan.messages if code == "I_DISPATCH_RESOLVED")
@@ -819,7 +856,7 @@ class TestSegmentPlan:
     def test_applicability_false_for_the_output_drops_the_segment(self, tmp_path):
         path = tmp_path / "only-fhir.activity.yaml"
         path.write_text(yaml.safe_dump({
-            "id": "only-fhir", "labels": ["registration"], "applicability": "Output() = 'fhir'",
+            "id": "only-fhir", "labels": ["registration"], "applicability": "OutputStrategy() = 'fhir'",
             "nodes": [{"id": "s", "type": "activity_start"}, {"id": "e", "type": "activity_end"}],
             "edges": [{"source": "s", "target": "e"}],
         }))
@@ -828,7 +865,8 @@ class TestSegmentPlan:
         fhir = plan_segments(intervention([{"activity": "only-fhir"}]), acts, {}, ctx("FHIRStrategy", "fhir"), True)
         assert cht.pages == [] and [p.activity for p in fhir.pages] == ["only-fhir"]
 
-    @pytest.mark.parametrize("text", ["Output() = ", '"weight" as Quantity', 'HasCapability("weight")', "false"])
+    @pytest.mark.parametrize(
+        "text", ["OutputStrategy() = ", '"weight" as Quantity', 'HasCapability("weight")', "false"])
     def test_an_applicability_that_does_not_fold_keeps_the_segment(self, text):
         # wrong CQL is reported when the activity is read; a false without a static function is the page's own
         acts = activities()
@@ -844,7 +882,7 @@ class TestSegmentPlan:
 
         monkeypatch.setattr(static_functions, "fold_expression", broken)
         acts = activities()
-        acts["weight-measurement"].applicability = "Output() = 'cht'"
+        acts["weight-measurement"].applicability = "OutputStrategy() = 'cht'"
         with pytest.raises(AttributeError, match="bug"):
             plan_segments(intervention([{"activity": "weight-measurement"}]), acts, {}, ctx(), False)
 
@@ -854,7 +892,7 @@ class TestSegmentPlan:
 CODES = (
     "E_SEGMENT_ENTRY", "E_SEGMENT_PROCESS", "E_SEGMENT_MIXED", "E_SEGMENT_PROCESS_FULL", "E_DISPATCH_TABLE_UNKNOWN",
     "E_DISPATCH_TARGET_UNKNOWN", "E_DISPATCH_TABLE_IN_EXPRESSION", "E_DISPATCH_HIT_POLICY", "E_DISPATCH_NO_MATCH",
-    "E_DISPATCH_KIND", "E_DISPATCH_ARGS", "E_STATIC_UNRESOLVED", "E_DISPATCH_NODE_UNSUPPORTED", "W_DISPATCH_FIRST",
+    "E_DISPATCH_KIND", "E_DISPATCH_ARGS", "E_STATIC_UNRESOLVED", "E_DISPATCH_NODE_UNSUPPORTED",
     "W_DISPATCH_PROVIDES", "I_DISPATCH_RESOLVED", "E_DISPATCH_INPUT_UNBOUND", "W_ACTIVITY_ID_DUPLICATE",
 )
 

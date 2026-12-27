@@ -21,7 +21,7 @@ interventions:
       - process: registration
         dispatch: patient_registration
         inputs:
-          output: Output()
+          outputStrategy: OutputStrategy()
           hasPatientRecord: HasCapability('patient')
       - { process: history-and-physical, activity: symptoms }
       - { process: dispense-medications, activity: classify }
@@ -36,6 +36,6 @@ interventions:
       - process: registration
         dispatch: patient_registration
         inputs:
-          output: Output()
+          outputStrategy: OutputStrategy()
           hasPatientRecord: HasCapability('patient')
       - { process: history-and-physical, activity: symptoms }

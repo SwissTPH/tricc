@@ -1,8 +1,8 @@
 """Builds of a project whose interventions list their segments (feature/20261224-dmn-dispatch.md §2, §6).
 
 ``tests/data/projects/segments_dispatch``: ``child`` picks its registration by output (a dispatch on
-``Output()``) and its symptoms from patient data (a run-time dispatch: FHIR writes it, the XLSForm outputs
-take the first row left); ``infant`` lists plain segments.
+``OutputStrategy()``) and its symptoms from patient data (a run-time dispatch: FHIR writes it, the XLSForm
+outputs inline every target); ``infant`` lists plain segments.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import glob
 import json
 import logging
 import os
+import re
 import shutil
 
 import pandas as pd
@@ -94,7 +95,7 @@ def test_segment_pages_written_and_stable(built, tmp_path):
 
 def test_on_off_dispatch_starts_the_segment_in_every_output(built):
     # C1: one target or nothing (when_danger: one conditional row, skip) is the segment's start condition,
-    # whether the output has runtime_segment_dispatch or not; no W_DISPATCH_FIRST
+    # whether the output has runtime_segment_dispatch or not
     for strategy in ("XLSFormStrategy", "XLSFormCHTStrategy", "FHIRStrategy", "OpenSRPStrategy"):
         pages = list(yaml.safe_load_all(open(os.path.join(str(built), ".tricc-segments", strategy,
                                                           "child.segments.yaml"))))
@@ -130,7 +131,7 @@ def test_e_segment_mixed_stops_the_build(tmp_path):
 
 def test_dispatch_no_match_stops_the_build(tmp_path):
     project = _segments_project(tmp_path, [{"process": "registration", "dispatch": "registration_variant",
-                                            "inputs": {"output": "'none'"}}])
+                                            "inputs": {"outputStrategy": "'none'"}}])
     (project / "tables" / "registration_variant.yaml").write_text(
         (project / "tables" / "registration_variant.yaml").read_text().replace('["-",               registration-fhir]',
                                                                                '["\'x\'", registration-fhir]'))
@@ -328,7 +329,7 @@ def test_outputs_interventions_plans_only_the_interventions_built(tmp_path):
     config = yaml.safe_load((project / "tricc.yaml").read_text())
     config["capabilities"] = _statement_chain(project, "xlsform-cht")
     config["outputs"] = {"cht": {"interventions": ["infant"]}}
-    config["interventions"][0]["segments"][0]["inputs"] = {"output": "'none'"}
+    config["interventions"][0]["segments"][0]["inputs"] = {"outputStrategy": "'none'"}
     (project / "tricc.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
     (project / "tables" / "registration_variant.yaml").write_text(
         (project / "tables" / "registration_variant.yaml").read_text().replace(
@@ -369,11 +370,14 @@ def test_first_table_with_several_conditional_rows_on_fhir(tmp_path):
     assert "danger_sign" in json.dumps(history["symptoms_child"])
     advice_gate = json.dumps(history["advice"])
     assert "weight_kg" in advice_gate and "danger_sign" in advice_gate  # exclusive: not the earlier row
-    # without the feature: the first row, with W_DISPATCH_FIRST
+    # without the feature: inline (2026-12-27), both targets with the same exclusive relevances
     assert build(str(project), tmp_path / "cht", "XLSFormCHTStrategy") == 0
     cht = list(yaml.safe_load_all(open(os.path.join(str(tmp_path / "cht"), ".tricc-segments", "XLSFormCHTStrategy",
                                                     "visit.segments.yaml"))))
-    assert [p["nodes"][1]["link"] for p in cht][-1] == "symptoms-child" and "relevance" not in cht[-1]["nodes"][0]
+    assert [(p["id"], p["nodes"][0].get("relevance")) for p in cht][-2:] == [
+        (p["id"], p["nodes"][0].get("relevance")) for p in pages[-2:]]
+    names = set(survey(tmp_path / "cht", "XLSFormCHTStrategy", "visit")["name"])
+    assert {"cough_days", "temperature", "advice_given"} <= names
 
 
 DRAWIO_ACTIVITY = """<mxfile host="tricc-tests">
@@ -442,12 +446,13 @@ def test_listed_start_page_that_an_entry_runs(tmp_path):
 def test_table_with_an_empty_target_calls_nothing(tmp_path, cell):
     # C9: an empty cell, null or - is null: CHT builds no registration, FHIR still builds its own
     project = _segments_project(tmp_path, [
-        {"process": "registration", "dispatch": "registration_variant", "inputs": {"output": "Output()"}},
+        {"process": "registration", "dispatch": "registration_variant",
+         "inputs": {"outputStrategy": "OutputStrategy()"}},
         {"activity": "weight-measurement"},
     ])
     (project / "tables" / "registration_variant.yaml").write_text(yaml.safe_dump({
         "id": "registration_variant", "hit_policy": "first",
-        "inputs": [{"name": "output", "type": "string"}], "outputs": [{"name": "target", "type": "activity"}],
+        "inputs": [{"name": "outputStrategy", "type": "string"}], "outputs": [{"name": "target", "type": "activity"}],
         "rules": [["'cht'", cell], ["-", "registration-fhir"]],
     }, sort_keys=False))
     out = tmp_path / "out"
@@ -505,3 +510,112 @@ def test_duplicate_activity_id_is_reported(tmp_path, caplog):
     assert run_project_build(str(project), str(tmp_path / "out"), cli_output_strategy="XLSFormStrategy") == 0
     warned = [r.getMessage() for r in caplog.records if "W_ACTIVITY_ID_DUPLICATE" in r.getMessage()]
     assert warned and "copy.yaml" in warned[0] and "weight-measurement.activity.yaml" in warned[0]
+
+
+# ---------------------------------------------------------------- inline dispatch (2026-12-27)
+
+RECORD_CHECK = {
+    "id": "record-check", "name": "record_check", "title": "Record", "labels": ["registration"],
+    "nodes": [{"id": "rc_start", "type": "activity_start", "name": "record_check", "label": "Record"},
+              {"id": "rc_q", "type": "select_yesno", "name": "has_record", "label": "Has a record?",
+               "options": [{"id": "rc_yes", "name": "yes", "label": "Yes"},
+                           {"id": "rc_no", "name": "no", "label": "No"}]},
+              {"id": "rc_end", "type": "activity_end"}],
+    "edges": [{"id": "record_check_e1", "source": "rc_start", "target": "rc_q"},
+              {"id": "record_check_e2", "source": "rc_q", "target": "rc_end", "value": "follow"}],
+}
+
+
+def _target(activity_id, question):
+    """A target activity that asks ``question`` and then calls fever-check (reached from both targets)."""
+    name = activity_id.replace("-", "_")
+    return {
+        "id": activity_id, "name": name, "title": activity_id, "labels": ["history-and-physical"],
+        "nodes": [{"id": f"{name}_start", "type": "activity_start", "name": name, "label": activity_id},
+                  {"id": f"{name}_q", "type": "text", "name": question, "label": question},
+                  {"id": f"{name}_goto", "type": "goto", "link": "fever-check"},
+                  {"id": f"{name}_end", "type": "activity_end"}],
+        "edges": [{"id": f"{name}_e1", "source": f"{name}_start", "target": f"{name}_q"},
+                  {"id": f"{name}_e2", "source": f"{name}_q", "target": f"{name}_goto"},
+                  {"id": f"{name}_e3", "source": f"{name}_goto", "target": f"{name}_end"}],
+    }
+
+
+@pytest.fixture(scope="module")
+def runtime_question(tmp_path_factory):
+    """A dispatch on a question asked in an earlier segment (``has_record``), built for XLSForm (inline: both
+    targets, each started by its exclusive row condition) and FHIR (switch, unchanged)."""
+    tmp_path = tmp_path_factory.mktemp("runtime_question")
+    project = _segments_project(tmp_path, [
+        {"activity": "record-check"},
+        {"process": "history-and-physical", "dispatch": "follow_up",
+         "inputs": {"hasRecord": '"has_record" is true'}},
+    ])
+    (project / "tables" / "follow_up.yaml").write_text(yaml.safe_dump({
+        "id": "follow_up", "hit_policy": "first", "on_no_match": "skip",
+        "inputs": [{"name": "hasRecord", "type": "boolean"}],
+        "outputs": [{"name": "target", "type": "activity"}],
+        "rules": [[True, "follow-up"], ["-", "new-visit"]],
+    }, sort_keys=False))
+    _write(project, "record-check.activity.yaml", RECORD_CHECK)
+    _write(project, "follow-up.activity.yaml", _target("follow-up", "follow_up_note"))
+    _write(project, "new-visit.activity.yaml", _target("new-visit", "visit_reason"))
+    out = tmp_path / "out"
+    for strategy in ("XLSFormStrategy", "FHIRStrategy"):
+        assert build(str(project), out, strategy) == 0, strategy
+    return out
+
+
+def _pages(out, strategy):
+    return list(yaml.safe_load_all(open(os.path.join(str(out), ".tricc-segments", strategy, "visit.segments.yaml"))))
+
+
+FIRST_ROW = '(("has_record" is true) = true)'
+NOT_FIRST_ROW = 'not Coalesce((("has_record" is true) = true), false)'
+
+
+def test_inline_dispatch_builds_every_target_with_its_exclusive_relevance(runtime_question):
+    pages = _pages(runtime_question, "XLSFormStrategy")
+    assert [(p["id"], p["nodes"][1]["link"], p["nodes"][0].get("relevance")) for p in pages][-2:] == [
+        ("visit__400_history-and-physical__follow-up", "follow-up", FIRST_ROW),
+        ("visit__400_history-and-physical__new-visit", "new-visit", NOT_FIRST_ROW),
+    ]
+    (form,) = glob.glob(os.path.join(str(runtime_question), "XLSFormStrategy", "visit", "*.xlsx"))
+    df = pd.read_excel(form, sheet_name="survey", dtype=str).fillna("")
+    questions = df[df["type"].str.split().str[0].isin(QUESTION_TYPES)]
+    names = list(questions["name"])
+    assert {"has_record", "follow_up_note", "visit_reason"} <= set(names)
+    # fever-check is reached from both targets: one instance per target page, names kept unique
+    assert len([n for n in names if n.startswith("temperature")]) == 2
+    assert len(names) == len(set(names))
+    # each target's questions are gated by has_record, the second by its negation
+    follow = df.loc[df["name"] == "follow_up_note"].index[0]
+    visit = df.loc[df["name"] == "visit_reason"].index[0]
+
+    calculations = dict(zip(df["name"], df["calculation"]))
+
+    def gate(index):
+        """Every relevance on the question and the groups that hold it, the group calculates they read
+        replaced by their calculation."""
+        rows, depth = [df.loc[index, "relevance"]], 0
+        for i in range(index - 1, -1, -1):
+            kind = df.loc[i, "type"]
+            if kind == "end group":
+                depth += 1
+            elif kind == "begin group":
+                if depth:
+                    depth -= 1
+                else:
+                    rows.append(df.loc[i, "relevance"])
+        return re.sub(r"\$\{(\w+)\}", lambda m: calculations.get(m.group(1)) or m.group(0), " ".join(rows))
+
+    assert "has_record" in gate(follow) and "has_record" in gate(visit)
+    assert "not(" not in gate(follow) and "not(" in gate(visit)
+
+
+def test_switch_unchanged_on_fhir(runtime_question):
+    pages = _pages(runtime_question, "FHIRStrategy")
+    assert [(p["nodes"][1]["link"], p["nodes"][0].get("relevance")) for p in pages][-2:] == [
+        ("follow-up", FIRST_ROW), ("new-visit", NOT_FIRST_ROW)]
+    history = _items(_questionnaires(runtime_question)["history-and-physical"])
+    assert "has_record" in json.dumps(history["follow_up"]) and "has_record" in json.dumps(history["new_visit"])

@@ -1,5 +1,5 @@
 # flake8: noqa
-# tricc-lang 1.6.0 (tricc_oo/lang/VERSION)
+# tricc-lang 1.7.0 (tricc_oo/lang/VERSION)
 # Generated from cql.g4 by ANTLR 4.13.2
 # encoding: utf-8
 from antlr4 import *

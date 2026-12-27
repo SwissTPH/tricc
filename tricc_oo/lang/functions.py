@@ -38,7 +38,7 @@ CATALOGUE_DESCRIPTION = (
     "as written, a native call). reads: none | patient | encounter | history | context "
     "(feature/20261111-block-params-and-start-node.md §18.5); a function that reads stored data may not be called "
     "in a block. foldable: constant_eval may run it at build (feature/20261119-python-constant-eval.md). static: "
-    "an export setting, one value per output (Output, HasCapability, OutputOption; "
+    "an export setting, one value per output (OutputStrategy, HasCapability, OutputOption; "
     "feature/20261224-dmn-dispatch.md §1.3), folded at load wherever it appears. Functions declared external in a "
     "project library are added per project with the same fields. doc: the translation key of the function's "
     "description, its English text in texts/en.json (feature/20261226-function-registry.md §4)."
@@ -472,7 +472,7 @@ _function("GetFacilityValue", _CODE, reads="context")
 # ---- static functions: export settings, folded at load (feature/20261224-dmn-dispatch.md §1.3)
 
 _function(
-    "Output", returns="String", static=True,
+    "OutputStrategy", returns="String", static=True,
     doc="The key of the output being built (xlsform, cdss, cht, cht_hf, fhir, opensrp, …: the options key of "
         "its capability statement). Known at export: each output's form holds its own value.",
 )
