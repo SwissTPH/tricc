@@ -1,4 +1,15 @@
 {
+  "capability.context.custom": "A value read by an expression the project writes itself, one per output language.",
+  "capability.context.encounter": "Values recorded earlier in the current visit.",
+  "capability.context.facility": "The health facility where the form is filled in.",
+  "capability.context.history": "Values recorded in the patient's earlier visits.",
+  "capability.context.location": "The place the patient or the visit belongs to.",
+  "capability.context.patient": "The patient's record: date of birth, sex, values kept about them.",
+  "capability.context.practitioner": "The health worker filling in the form.",
+  "capability.feature.decision_table_calls": "The output calls a decision table where it is used (a lookup in the form or a library) instead of writing its rows into each expression, so large tables stay readable.",
+  "capability.feature.function_bodies": "The output writes a project calculate function once and calls it, instead of repeating its body at each call.",
+  "capability.feature.repeat": "The output writes repeated groups: a question asked once per item of a list.",
+  "capability.feature.runtime_segment_dispatch": "The output chooses between intervention segments when the form is filled in, when patient data leaves a dispatch open at export.",
   "cql_function.AgeInDays.docs": "The patient's age in whole days, from their date of birth, where the output reads it (see the output's note). It reads patient data, so a block cannot call it.",
   "cql_function.AgeInDays.docs.cdss": "From the date of birth in the form's question named birthday (or the field given as argument) to today(): whole days; months are days / 30.25 and years days / 365.25, rounded down.",
   "cql_function.AgeInDays.docs.cht": "From the patient's date of birth that the CHT app hands to the form (inputs/contact/date_of_birth, as patient_dob), or the field given as argument, to today(): whole days; months are days / 30.25 and years days / 365.25, rounded down.",
@@ -20,5 +31,15 @@
   "cql_function.Output.docs": "The key of the output being built (xlsform, cdss, cht, cht_hf, fhir, opensrp, …: the options key of its capability statement). Known at export: each output's form holds its own value.",
   "cql_function.OutputOption.docs": "The value of a setting of the output being built: the path in its tricc.yaml outputs.<key> block, after the defaults of its capability statement; null when it is not set. Known at export: each output's form holds its own value.",
   "cql_function.ToDate.docs": "The value as a date: a text YYYY-MM-DD, or a number of days since 1970-01-01.",
-  "cql_function.Today.docs": "Today's date on the device, when the form is filled in; never computed at export."
+  "cql_function.Today.docs": "Today's date on the device, when the form is filled in; never computed at export.",
+  "output.cdss.description": "XLSForm CDSS forms (ages, diagnoses).",
+  "output.cht.description": "CHT app forms.",
+  "output.cht_hf.description": "CHT health-facility forms.",
+  "output.dhis2.description": "DHIS2 programs.",
+  "output.fhir.description": "FHIR SDC Questionnaire with CQL libraries; inline = FHIRPath, library = CQL.",
+  "output.html.description": "Static HTML form preview.",
+  "output.openmrs.description": "OpenMRS forms.",
+  "output.opensrp.description": "OpenSRP / FHIR-Core bundles.",
+  "output.opensrp.option.app_id": "The app id(s) the bundles are tagged for: one id, a comma-separated list, or a list (letters, digits, '.', '_', '-').",
+  "output.xlsform.description": "XLSForm (ODK) forms."
 }

@@ -11,6 +11,7 @@ from tricc_oo.models.base import (
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
 from tricc_oo.strategies.output.xls_form import XLSFormStrategy
 from tricc_oo.strategies.registry import register_output_strategy
+from tricc_oo.strategies.output.capabilities import Capabilities
 from tricc_oo.strategies.output.registry import implements
 from tricc_oo.models.lang import SingletonLangClass
 
@@ -45,6 +46,9 @@ AGE_DOC = (
 
 @register_output_strategy("XLSFormCDSSStrategy")
 class XLSFormCDSSStrategy(XLSFormStrategy):
+    capabilities = Capabilities(
+        key="cdss", package="xlsform-cdss", description="XLSForm CDSS forms (ages, diagnoses).",
+    )
 
     def process_export(self, start_pages, **kwargs):
         self.activity_export(start_pages[self.processes[0]], **kwargs)

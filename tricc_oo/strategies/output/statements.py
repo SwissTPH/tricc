@@ -187,6 +187,155 @@ def generate_statement(
     return _ordered(out, KEY_ORDER)
 
 
+# ---------------------------------------------------------------- flattened statements (statements-from-code §2)
+
+#: the npm scope of the built-in statements
+SCOPE = "@tricc"
+
+
+def package_id(package: str) -> str:
+    """``@tricc/capabilities-<package>``; a package that names its scope (``@acme/x``) is kept."""
+    return package if package.startswith("@") else f"{SCOPE}/capabilities-{package}"
+
+
+def package_dir(package: str) -> str:
+    """The folder of a statement package: ``<package>``, or the name after the scope."""
+    return package.split("/", 1)[1] if package.startswith("@") else package
+
+
+def _major_range(version: str) -> str:
+    return f"^{int(version.split('.')[0])}.0.0"
+
+
+def flattened_statement(cls: type, versions: Dict[str, str], docs: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The statement of a strategy with a declaration, flattened: every field after its parents' declarations,
+    no ``add`` / ``remove``; ``extends`` only says where it comes from (§2, §4).
+
+    Args:
+        cls: The strategy class (it or a parent has ``capabilities``).
+        versions: ``{package id: version}``: the versions are never generated, they are kept from the
+            committed files (a new package starts at ``1.0.0``).
+        docs: ``function_docs`` by package id; None: computed from ``cls`` alone.
+    """
+    from tricc_oo.converters.lang_data import lang_version
+    from tricc_oo.strategies.output.capabilities import resolve_capabilities
+
+    resolved = resolve_capabilities(cls)
+    if resolved is None:
+        raise ValueError(f"{cls.__name__} declares no capabilities")
+    package = package_id(resolved.package)
+    out: Dict[str, Any] = {
+        "$schema": "../statement.schema.json",
+        "id": package,
+        "version": versions.get(package, "1.0.0"),
+        "strategy": resolved.strategy,
+        "description": resolved.description,
+        "description_key": f"output.{resolved.key}.description",
+        "lang": _major_range(lang_version()),
+    }
+    if resolved.parent is not None:
+        parent = package_id(resolve_capabilities(resolved.parent).package)
+        out["extends"] = {"package": parent, "version": _major_range(versions.get(parent, "1.0.0"))}
+    out["contexts"] = list(getattr(cls, "expression_contexts", ("form",)))
+    out.update(generated_lists(cls))
+    entries = (docs or {}).get(package) if docs is not None else None
+    if docs is None:
+        by_text: Dict[str, List[str]] = {}
+        for name, text in sorted(output_texts(cls).items()):
+            by_text.setdefault(text, []).append(name)
+        entries = [{"key": doc_key(names[0], resolved.key), "functions": names} for names in by_text.values()] or None
+    if entries:
+        out["function_docs"] = entries
+    out["retrieval_contexts"] = [c.value for c in resolved.retrieval_contexts]
+    out["populate_contexts"] = [c.value for c in resolved.populate_contexts]
+    out["data_types"] = list(resolved.data_types)
+    out["features"] = [f.value for f in resolved.features]
+    if resolved.limits:
+        out["limits"] = dict(resolved.limits)
+    options: Dict[str, Any] = {
+        "key": resolved.key,
+        "description": f"Settings of the {resolved.strategy} output (tricc.yaml outputs.{resolved.key}).",
+    }
+    schema = resolved.options.own_schema()
+    if schema:
+        options["schema"] = _with_keys(schema, f"output.{resolved.key}.option.")
+    out["options"] = options
+    return out
+
+
+def _with_keys(schema: Dict[str, Any], prefix: str) -> Dict[str, Any]:
+    """The options schema with a ``description_key`` after each property's description (§3)."""
+    out = dict(schema)
+    if "properties" in schema:
+        properties = {}
+        for name, prop in schema["properties"].items():
+            prop = _with_keys(prop, f"{prefix}{name}.")
+            if "description" in prop:
+                items = list(prop.items())
+                at = [k for k, _ in items].index("description") + 1
+                prop = dict(items[:at] + [("description_key", f"{prefix}{name}")] + items[at:])
+            properties[name] = prop
+        out["properties"] = properties
+    return out
+
+
+def package_json(statement: Dict[str, Any], package: str) -> Dict[str, Any]:
+    """The npm manifest of a statement package (its version is the statement's)."""
+    data: Dict[str, Any] = {
+        "name": statement["id"],
+        "version": statement["version"],
+        "description": f"TRICC capability statement: {statement['description']}",
+        "license": "MPL-2.0",
+        "repository": {
+            "type": "git",
+            "url": "https://github.com/SwissTPH/tricc.git",
+            "directory": f"capabilities/{package_dir(package)}",
+        },
+        "main": "statement.json",
+        "files": ["statement.json", "CHANGELOG.md"],
+        "keywords": ["tricc", "capability-statement", statement["strategy"]],
+    }
+    if statement.get("extends"):
+        data["dependencies"] = {statement["extends"]["package"]: statement["extends"]["version"]}
+    return data
+
+
+def flattened_files(
+    root: str = CAPABILITIES_DIR, builtin: Optional[str] = BUILTIN_DIR, classes: Optional[List[type]] = None
+) -> Dict[str, str]:
+    """``{path: content}``: for each strategy with its own declaration, ``<root>/<dir>/statement.json``, its
+    ``package.json`` and the copy ``<builtin>/<dir>.json``; the versions kept from the files under ``root``.
+
+    Args:
+        classes: The strategies to write; None: every registered strategy with its own declaration.
+    """
+    from tricc_oo.strategies.output.capabilities import declared_classes, resolve_capabilities
+
+    versions = {package: data["version"] for package, data in _builtin().items()}
+    if os.path.isdir(root):
+        versions.update({package: data["version"] for package, (_, data) in _load(root).items()})
+    every = declared_classes()
+    classes = every if classes is None else classes
+    # the docs are grouped over every output (a plugin's text may be the same as a built-in one)
+    statements = {}
+    for cls in every:
+        statement = flattened_statement(cls, versions, docs={})
+        statements[statement["id"]] = statement
+    docs = function_docs(statements)[0]
+    files: Dict[str, str] = {}
+    for cls in classes:
+        resolved = resolve_capabilities(cls)
+        statement = flattened_statement(cls, versions, docs=docs)
+        folder = os.path.join(root, package_dir(resolved.package))
+        content = dump_statement(statement)
+        files[os.path.join(folder, "statement.json")] = content
+        files[os.path.join(folder, "package.json")] = json.dumps(
+            package_json(statement, resolved.package), indent=2, ensure_ascii=False) + "\n"
+        if builtin:
+            files[os.path.join(builtin, f"{package_dir(resolved.package)}.json")] = content
+    return files
+
+
 # ---------------------------------------------------------------- the file layout
 
 
@@ -248,7 +397,11 @@ def _load(root: str) -> Dict[str, Tuple[str, Dict[str, Any]]]:
 
 
 def generated_files(root: str = CAPABILITIES_DIR, builtin: Optional[str] = BUILTIN_DIR) -> Dict[str, str]:
-    """``{path: content}``: each ``<root>/<dir>/statement.json`` and its copy ``<builtin>/<dir>.json``."""
+    """``{path: content}``: each ``<root>/<dir>/statement.json`` written with ``add`` / ``remove`` (a statement
+    without a declaration, #209's path) and its copy ``<builtin>/<dir>.json``; a flattened statement is
+    left to :func:`flattened_files`."""
+    from tricc_oo.converters.capabilities import _is_delta
+
     loaded = _load(root)
     # parents: the built-in statements (a plugin's statement may extend one), then those of ``root``
     statements = {package: data for package, data in _builtin().items()}
@@ -256,6 +409,8 @@ def generated_files(root: str = CAPABILITIES_DIR, builtin: Optional[str] = BUILT
     docs = function_docs(statements)[0]
     files = {}
     for package, (name, data) in loaded.items():
+        if data.get("extends") and not _is_delta(data):
+            continue
         content = dump_statement(generate_statement(data, statements, docs))
         files[os.path.join(root, name, "statement.json")] = content
         if builtin:
@@ -264,11 +419,48 @@ def generated_files(root: str = CAPABILITIES_DIR, builtin: Optional[str] = BUILT
 
 
 def texts(root: str = CAPABILITIES_DIR) -> Dict[str, str]:
-    """``{translation key: English text}`` of the outputs' own texts (for ``tricc_oo/lang/texts/en.json``)."""
-    statements = dict(_builtin())
+    """``{translation key: English text}`` for ``tricc_oo/lang/texts/en.json``: the outputs' own function
+    texts (#209 §4) and the capability texts (statements-from-code §3)."""
+    from tricc_oo.strategies.output.capabilities import capability_texts, declared_classes
+
+    classes = declared_classes()
+    versions = {package: data["version"] for package, data in _builtin().items()}
+    statements = {}
+    for cls in classes:
+        statement = flattened_statement(cls, versions, docs={})
+        statements[statement["id"]] = statement
+    # a project statement without a declaration (written by hand, #209's path)
     if os.path.isdir(root):
-        statements.update({package: data for package, (_, data) in _load(root).items()})
-    return function_docs(statements)[1]
+        for package, (_, data) in _load(root).items():
+            statements.setdefault(package, data)
+    out = dict(function_docs(statements)[1])
+    out.update(capability_texts(classes))
+    return out
+
+
+def all_files(
+    root: str = CAPABILITIES_DIR, builtin: Optional[str] = BUILTIN_DIR, classes: Optional[List[type]] = None
+) -> Dict[str, str]:
+    """Every generated file: the flattened statements of the declared strategies with their ``package.json``,
+    the schema copy (built-in root only), and, for a statement under ``root`` that no declaration
+    writes, #209's generated lists (:func:`generated_files`).
+
+    Args:
+        classes: The declared strategies to write; None: the built-in ones under the built-in root, none
+            elsewhere (a plugin names its own).
+    """
+    from tricc_oo.lang.generate import statement_schema
+
+    builtin_root = os.path.abspath(root) == os.path.abspath(CAPABILITIES_DIR)
+    if classes is None and not builtin_root:
+        classes = []
+    files = flattened_files(root, builtin, classes)
+    if os.path.isdir(root):
+        for path, content in generated_files(root, builtin).items():
+            files.setdefault(path, content)
+    if builtin_root:
+        files[os.path.join(root, "statement.schema.json")] = statement_schema()
+    return files
 
 
 def _builtin() -> Dict[str, Dict[str, Any]]:
@@ -289,17 +481,22 @@ def _read(path: str) -> Optional[str]:
         return file.read()
 
 
-def write(root: str = CAPABILITIES_DIR, builtin: Optional[str] = BUILTIN_DIR) -> List[str]:
+def write(
+    root: str = CAPABILITIES_DIR, builtin: Optional[str] = BUILTIN_DIR, classes: Optional[List[type]] = None
+) -> List[str]:
     """Write the generated statements; the paths whose content changed."""
     changed = []
-    for path, content in generated_files(root, builtin).items():
+    for path, content in all_files(root, builtin, classes).items():
         if _read(path) != content:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8", newline="\n") as file:
                 file.write(content)
             changed.append(path)
     return changed
 
 
-def stale(root: str = CAPABILITIES_DIR, builtin: Optional[str] = BUILTIN_DIR) -> List[str]:
-    """The generated statements that are missing or differ from the code."""
-    return [path for path, content in generated_files(root, builtin).items() if _read(path) != content]
+def stale(
+    root: str = CAPABILITIES_DIR, builtin: Optional[str] = BUILTIN_DIR, classes: Optional[List[type]] = None
+) -> List[str]:
+    """The generated files that are missing or differ from the code."""
+    return [path for path, content in all_files(root, builtin, classes).items() if _read(path) != content]

@@ -9,6 +9,7 @@ holds the English texts behind its translation keys and those of the outputs' ow
 from __future__ import annotations
 
 import os
+import re
 from typing import Dict, List
 
 import json
@@ -33,11 +34,34 @@ def english_texts() -> Dict[str, str]:
     return dict(sorted(out.items()))
 
 
+#: the capability statement schema (copied to ``capabilities/statement.schema.json`` by gen-capabilities)
+SCHEMA_FILE = "statement.schema.json"
+
+
+def _enum(text: str, name: str, values: List[str]) -> str:
+    pattern = re.compile(r'(\n    "' + name + r'": \{\n(?:      [^\n]*\n)*?      "items": \{ "enum": )\[[^\]]*\]')
+    if not pattern.search(text):
+        raise ValueError(f"{SCHEMA_FILE}: $defs.{name} enum not found")
+    return pattern.sub(lambda m: m.group(1) + json.dumps(values), text, count=1)
+
+
+def statement_schema() -> str:
+    """``statement.schema.json`` with the ``$defs.contexts`` and ``$defs.features`` enums written from the
+    Python enums, which own the names (feature/20261226-statements-from-code.md, Decisions)."""
+    from tricc_oo.strategies.output.capabilities import Context, Feature
+
+    with open(os.path.join(LANG_DIR, SCHEMA_FILE), encoding="utf-8", newline="") as file:
+        text = file.read()
+    text = _enum(text, "contexts", [c.value for c in Context])
+    return _enum(text, "features", [f.value for f in Feature])
+
+
 def generated_files() -> Dict[str, str]:
     """``{path relative to tricc_oo/lang: content}`` of every generated file."""
     return {
         "functions.json": dump_catalogue(),
         TEXTS_FILE: json.dumps(english_texts(), indent=2, ensure_ascii=False) + "\n",
+        SCHEMA_FILE: statement_schema(),
     }
 
 

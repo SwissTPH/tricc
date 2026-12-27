@@ -1,8 +1,9 @@
 name: lang-drift
 
 # The generated parsers must match tricc_oo/lang/ (feature/20261125-expression-languages.md §1.9);
-# functions.json, texts/en.json and the capability statements must match the code they are generated
-# from (feature/20261226-function-registry.md §3).
+# functions.json, texts/en.json, statement.schema.json and the capability statements (flattened, with
+# their package.json) must match the code they are generated from (feature/20261226-function-registry.md
+# §3, feature/20261226-statements-from-code.md §2).
 on:
   pull_request:
     paths:
@@ -48,7 +49,7 @@ jobs:
           cache: pip
       - name: Install tricc_oo
         run: pip install -e .
-      - name: functions.json and texts/en.json are the registry's
+      - name: functions.json, texts/en.json and the schema enums are the code's
         run: python scripts/gen-lang.py --check
       - name: the capability statements are the strategies'
         run: python scripts/gen-capabilities.py --check

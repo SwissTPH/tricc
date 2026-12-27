@@ -1,9 +1,10 @@
 {
   "$schema": "../statement.schema.json",
   "id": "@tricc/capabilities-fhir",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "strategy": "FHIRStrategy",
   "description": "FHIR SDC Questionnaire with CQL libraries; inline = FHIRPath, library = CQL.",
+  "description_key": "output.fhir.description",
   "lang": "^1.0.0",
   "contexts": ["inline", "library"],
   "operators": {

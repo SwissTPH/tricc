@@ -58,6 +58,7 @@ from tricc_oo.serializers.xls_form import (
 )
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic
 from tricc_oo.strategies.registry import register_output_strategy
+from tricc_oo.strategies.output.capabilities import Capabilities
 from tricc_oo.strategies.output.registry import implements
 
 logger = logging.getLogger("default")
@@ -101,6 +102,15 @@ OPERATOR_COALESCE_FALLBACK = {
 
 @register_output_strategy("XLSFormStrategy")
 class XLSFormStrategy(BaseOutPutStrategy):
+    # what this output supports (feature/20261226-statements-from-code.md): @tricc/capabilities-xlsform
+    capabilities = Capabilities(
+        key="xlsform",
+        description="XLSForm (ODK) forms.",
+        retrieval_contexts=("custom",),
+        populate_contexts=(),
+        data_types=("note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date"),
+        features=("decision_table_calls",),
+    )
     # keep decision table calls (DMN_CALL): large tables are read from an instance
     decision_table_calls = True
     # keep calculate function calls (FUNCTION_CALL), written inline, so a body this output

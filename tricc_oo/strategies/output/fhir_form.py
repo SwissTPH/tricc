@@ -170,6 +170,7 @@ from tricc_oo.visitors.utils import END_OF_INTERVENTION_ORDER, PROCESS_ORDER, pr
 from tricc_oo.models.tricc import TriccNodeMainStart
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic
 from tricc_oo.strategies.registry import register_output_strategy
+from tricc_oo.strategies.output.capabilities import Capabilities
 from tricc_oo.strategies.output.registry import implements, not_implemented
 from tricc_oo.visitors.tricc import (
     get_applicability_expression,
@@ -424,6 +425,16 @@ class FHIRStrategy(BaseOutPutStrategy):
         valuesets: Dict mapping list_name → ValueSet resource dict.
         binaries: List of Binary resource dicts (images).
     """
+    capabilities = Capabilities(
+        key="fhir",
+        description="FHIR SDC Questionnaire with CQL libraries; inline = FHIRPath, library = CQL.",
+        retrieval_contexts=("patient", "facility", "practitioner", "location", "encounter", "history", "custom"),
+        populate_contexts=("patient", "facility", "practitioner", "location", "encounter", "history"),
+        data_types=("note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date",
+                    "quantity"),
+        features=("decision_table_calls", "runtime_segment_dispatch"),
+        limits={"inline_decision_table_rows": 50},
+    )
 
     processes = ["main"]
     # FHIRPath (Questionnaire extensions) and CQL (the libraries); an @implements without context is CQL

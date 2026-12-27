@@ -15,6 +15,7 @@ from tricc_oo.converters.tricc_to_xls_form import get_export_name
 import datetime
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, InlineDecisionTables
 from tricc_oo.strategies.registry import register_output_strategy
+from tricc_oo.strategies.output.capabilities import Capabilities
 from tricc_oo.strategies.output.registry import implements
 from tricc_oo.models.base import (
     TriccOperator,
@@ -47,6 +48,14 @@ YESNO_FALSE_NAMES = {"false", "no", "0", "n"}
 
 @register_output_strategy("DHIS2Strategy")
 class DHIS2Strategy(InlineDecisionTables, BaseOutPutStrategy):
+    capabilities = Capabilities(
+        key="dhis2",
+        description="DHIS2 programs.",
+        retrieval_contexts=(),
+        populate_contexts=(),
+        data_types=("note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date"),
+        features=(),
+    )
     processes = ["main"]
     # program rule expressions have no null literal: null is written false
     null_values = False

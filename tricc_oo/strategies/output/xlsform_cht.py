@@ -24,6 +24,7 @@ from tricc_oo.serializers.xls_form import (
 from tricc_oo.strategies.output.xlsform_cdss import XLSFormCDSSStrategy
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.strategies.output.xls_form import XLSFormStrategy
+from tricc_oo.strategies.output.capabilities import Capabilities, CapabilityPart
 from tricc_oo.strategies.output.registry import implements
 from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
 from tricc_oo.converters.duration import to_days
@@ -60,6 +61,15 @@ AGE_DOC = (
 
 @register_output_strategy("XLSFormCHTStrategy")
 class XLSFormCHTStrategy(XLSFormCDSSStrategy):
+    capabilities = Capabilities(
+        key="cht",
+        package="xlsform-cht",
+        description="CHT app forms.",
+        add=CapabilityPart(
+            retrieval_contexts=("patient", "facility", "practitioner", "location", "encounter", "history"),
+            populate_contexts=("patient", "facility", "practitioner", "location", "encounter", "history"),
+        ),
+    )
     # decision table calls stay calls: cht:extension-lib('dmn-<project>.js', …), the library
     # written next to the forms (feature/20261123-decision-tables.md)
     decision_table_calls = True
