@@ -847,8 +847,9 @@ once, nested with **one child `action` per non-empty process**
   after every process) when reached; `MaxEnd()` is the highest End value of the visit's completed
   QuestionnaireResponses, read by the Helper through `[VisitEncounter -> QuestionnaireResponse]`
   (`encounterid` required; without it the condition holds). In the forms, an item of a later
-  activity is gated by "End > its process order is not true". See
-  `feature/20261210-fhir-session-cql-and-intervention-skip.md`.
+  activity is gated by "End > its process order is not true"; an activity called after an End
+  in the same segment is gated too, as the XLSForm groups (`fix/20261227-fhir-end-node-process-skip.md`).
+  See `feature/20261210-fhir-session-cql-and-intervention-skip.md` and `docs/nodes/end.md`.
 - **No** contained Task ActivityDefinition / **no** `transform` on the Start-care path
 
 Follow-up interventions (`start.on: event`) append a nested action with
