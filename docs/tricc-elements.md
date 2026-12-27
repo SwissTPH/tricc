@@ -10,7 +10,7 @@ This page documents TRICC modeling elements and their meaning based on:
 - `start`: main process entry node.
 - `activity_start`: page/activity entry node.
 - `activity_end`: closes an activity.
-- `end`: closes a process path.
+- `end`: closes a process path. Export contract: [nodes/end.md](nodes/end.md).
 
 ## Question/input elements
 
@@ -65,8 +65,11 @@ This page documents TRICC modeling elements and their meaning based on:
   offered only while that measurement is empty. A single box: its text is the one choice
   (stored as `1`), with no question text. Or draw it like `select_one`: header text is the
   question title, stacked `select_option` rows are the reasons (`name` on each row is the
-  stored code). ODK/CHT only.
-  See `feature/20260902-not-available-title-options.md`, `fix/20261204-not-available-single-option.md`.
+  stored code). A leading `[…]` in a single box's text is the question title
+  (`[Weight] cannot be measured`). `"x" is true` means an option is chosen.
+  Per-strategy export contract: [nodes/not_available.md](nodes/not_available.md).
+  See `feature/20260902-not-available-title-options.md`, `fix/20261204-not-available-single-option.md`,
+  `fix/20261227-not-available-without-options.md`.
 
 ## Logic and computation elements
 

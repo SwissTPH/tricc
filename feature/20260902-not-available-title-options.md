@@ -3,7 +3,7 @@
 | Field | Value |
 |-------|-------|
 | **Status** | Implemented |
-| **Related** | `docs/tricc-elements.md` (`not_available`) |
+| **Related** | `docs/tricc-elements.md` (`not_available`), `docs/nodes/not_available.md`; boxes without rows: `fix/20261204-not-available-single-option.md`, `fix/20261227-not-available-without-options.md` |
 | **Strategy** | Authoring + ODK/CHT export (`XLSFormStrategy` / `XLSFormCHTStrategy`). Other strategies unchanged. |
 | **Approval** | Approved 2026-09-02 |
 
