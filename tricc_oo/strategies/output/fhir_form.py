@@ -432,7 +432,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         populate_contexts=("patient", "facility", "practitioner", "location", "encounter", "history"),
         data_types=("note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date",
                     "quantity"),
-        features=("decision_table_calls", "runtime_segment_dispatch"),
+        features=("decision_table_calls", "function_bodies", "runtime_segment_dispatch"),
         limits={"inline_decision_table_rows": 50},
     )
 
@@ -443,9 +443,9 @@ class FHIRStrategy(BaseOutPutStrategy):
     operation_prefixes = {"inline": "tricc_operation_fhirpath_", "library": "tricc_operation_"}
     # catalogue functions with no operator that the Helper library defines (feature/20261226-function-registry.md)
     library_functions = HELPER_LIBRARY_FUNCTIONS
-    # calculate functions are kept as FUNCTION_CALL: FHIRPath writes the body inline, CQL calls
-    # a ``define function`` written once in the Helper library (feature/20261125-calculate-functions.md)
-    function_calls = True
+    # Feature.FUNCTION_BODIES: a calculate function call stays a FUNCTION_CALL: FHIRPath writes the body
+    # inline, CQL calls a ``define function`` written once in the Helper library
+    # (feature/20261125-calculate-functions.md, feature/20261227-function-bodies.md)
     # Feature.DECISION_TABLE_CALLS: decision table calls are kept as DMN_CALL: CQL writes the table
     # inline, FHIRPath reads a large table from a Parameters contained in the Questionnaire
     # (fix/20261209-fhir-decision-table-contained-lookup.md)

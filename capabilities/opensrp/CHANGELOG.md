@@ -1,5 +1,9 @@
 # @tricc/capabilities-opensrp changelog
 
+## 1.4.0 (2026-12-27)
+
+- `features` lists `function_bodies`, inherited from `FHIRStrategy` (`@tricc/capabilities-fhir` 1.5.0, feature/20261227-function-bodies.md): a project calculate function is written once in the Helper library and called.
+
 ## 1.3.0 (2026-12-26)
 
 - Generated from `OpenSRPStrategy`'s `capabilities` declaration (feature/20261226-statements-from-code.md, SwissTPH/tricc#210) by `scripts/gen-capabilities.py`, with its `package.json`; CI fails when it is not up to date.

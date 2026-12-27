@@ -112,9 +112,6 @@ class XLSFormStrategy(BaseOutPutStrategy):
         features=("decision_table_calls",),
     )
     # Feature.DECISION_TABLE_CALLS keeps decision table calls (DMN_CALL): large tables are read from an instance
-    # keep calculate function calls (FUNCTION_CALL), written inline, so a body this output
-    # cannot write is reported with the function named (E_FUNCTION_NOT_EXPORTABLE)
-    function_calls = True
     # XPath has no null: an empty answer makes a test false
     null_values = False
     # the node whose `calculation` cell is being written (see value_owner); None elsewhere
@@ -632,7 +629,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
         if getattr(operation, "operator", None) == TriccOperator.DMN_CALL:
             return self.table_call_expression(operation)
         if getattr(operation, "operator", None) == TriccOperator.FUNCTION_CALL:
-            # a calculate function: its body, inline (feature/20261125-calculate-functions.md §3)
+            # a calculate function's hidden calculate: its body (feature/20261227-function-bodies.md)
             return inline_function_call(operation, self.get_tricc_operation_expression, type(self).__name__)
 
         operator = getattr(operation, "operator", "")

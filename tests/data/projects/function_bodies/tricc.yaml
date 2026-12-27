@@ -1,0 +1,15 @@
+# One calculate per distinct function call for an output without function bodies
+# (feature/20261227-function-bodies.md): Ratio called twice with the same arguments, once with
+# others, and inside a branch.
+title: Function bodies
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+libraries:
+  - libraries/*.cql
+interventions:
+  - id: fnbodies
+    name: fnbodies
+    title: Function bodies
+    activity:
+      - activities/main.activity.yaml

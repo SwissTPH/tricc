@@ -154,8 +154,8 @@ imported but never registered before).
   reported as unknown at runtime usually means that import is missing). Declare its
   `capabilities` (below): a registered output strategy without its own declaration logs
   `W_OUTPUT_NO_CAPABILITIES` and has no capability statement. The declared features
-  `decision_table_calls` and `runtime_segment_dispatch` (`capabilities.declares_feature`) and the class
-  attribute `function_calls` change how the runner loads the project (`runner.run_grouped_export`).
+  `decision_table_calls`, `function_bodies` and `runtime_segment_dispatch` (`capabilities.declares_feature`)
+  change how the runner loads the project (`runner.run_grouped_export`).
   The key of the class's own `capabilities` names the `tricc.yaml` `outputs.<key>` block the static
   functions (`OutputStrategy()`, `OutputOption()`) read when no capability statement gives an
   `options.key`; a subclass that declares none does not inherit it

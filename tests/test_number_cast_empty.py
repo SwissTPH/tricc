@@ -103,10 +103,15 @@ def _calculations(project, out, strategy, form):
 @pytest.mark.parametrize("strategy", ["XLSFormStrategy", "XLSFormCHTStrategy"])
 def test_function_call_with_a_number_is_not_cast(tmp_path, strategy):
     calc = _calculations(FUNCTIONS, tmp_path, strategy, "functions.xlsx")
-    assert calc["bmi"] == "coalesce(${weight},'') div (${bmi_bmi_height}*${bmi_bmi_height})"
-    assert calc["bmi_record"] == "${r_last_weight} div (1.7*1.7)"
+    # each call is a hidden calculate (feature/20261227-function-bodies.md): neither it nor its reader
+    # is cast when the function returns a number
+    assert calc["fn_bmi_3"] == "coalesce(${weight},'') div (${bmi_bmi_height}*${bmi_bmi_height})"
+    assert calc["bmi"] == "${fn_bmi_3}"
+    assert calc["fn_bmi_1"] == "${r_last_weight} div (1.7*1.7)"
+    assert calc["bmi_record"] == "${fn_bmi_1}"
     # a boolean is cast whatever it is: number() of a boolean is 0 or 1, never NaN
-    assert calc["is_adult_Vv_1"] == "number(coalesce(${age_estimated},-2147483648)>=18)"
+    assert calc["fn_isadult_1"] == "number(coalesce(${age_estimated},-2147483648)>=18)"
+    assert calc["is_adult_Vv_1"] == "number(${fn_isadult_1})"
 
 
 @pytest.mark.parametrize("strategy", ["XLSFormStrategy", "XLSFormCHTStrategy"])
