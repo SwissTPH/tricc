@@ -662,7 +662,36 @@ def _test_operation(test: CellTest, value: Any) -> Any:
     return TriccOperation(operator, [value, TriccStatic(value=test.value)])
 
 
-def _expansion(table: DecisionTable, values: List[Any], out_at: int, policy: str) -> Any:
+@dataclass
+class TableRow:
+    """A row of a table that can hold for the inputs given to :func:`possible_rows`.
+
+    Attributes:
+        index: The row's index in the table (0-based).
+        condition: The row's cell tests on the inputs not known at export, as one operation; None
+            when the row always holds.
+        outputs: The row's output cells, as written.
+    """
+
+    index: int
+    condition: Optional[Any]
+    outputs: List[Any]
+
+
+def possible_rows(table: DecisionTable, values: List[Any], stop_at_always: bool = True) -> List[TableRow]:
+    """The rows of ``table`` that can hold for these inputs, in row order.
+
+    Shared by the expansion of a call (:func:`expand_bound_call`) and the resolution of a dispatch entry
+    (``converters/segments/dispatch.py``). A literal input (``TriccStatic``, ``TriccQuantity``, or
+    :data:`NULL`) is tested at export, after ``convert_input`` (unit, whole number): a row whose test fails
+    on it is dropped, a test that holds is removed. Any other input is an expression the row's condition
+    tests (an ``integer`` column reads it rounded down, ``FLOOR``).
+
+    Args:
+        table: The table.
+        values: One per input, in input order: a literal, :data:`NULL` or an expression.
+        stop_at_always: Drop the rows after the first one that always holds (hit policy ``first``).
+    """
     compiled = compile_table(table)
     operands = []
     for i, column in enumerate(table.inputs):
@@ -674,8 +703,8 @@ def _expansion(table: DecisionTable, values: List[Any], out_at: int, policy: str
         else:
             operands.append((False, values[i]))
 
-    rows: List[Tuple[Optional[Any], Any]] = []  # (condition or None when it always holds, output)
-    for row in compiled.rows:
+    rows: List[TableRow] = []
+    for r, row in enumerate(compiled.rows):
         if not row.valid:
             continue
         conditions = []
@@ -691,18 +720,29 @@ def _expansion(table: DecisionTable, values: List[Any], out_at: int, policy: str
                 continue
             conditions.append(_test_operation(test, operand))
         if possible:
-            rows.append((_and(conditions) if conditions else None, TriccStatic(value=row.outputs[out_at])))
+            rows.append(TableRow(r, _and(conditions) if conditions else None, list(row.outputs)))
+            if not conditions and stop_at_always:
+                break
+    return rows
 
+
+def _expansion(table: DecisionTable, values: List[Any], out_at: int, policy: str) -> Any:
+    rows = possible_rows(table, values, stop_at_always=policy != "rule_order")
     if policy == "rule_order":
         if not rows:
             logger.warning(f"decision table {table.id!r}: no row can match these arguments")
-        items = [[cond, value] if cond is not None else value for cond, value in rows]
+        items = [
+            [row.condition, TriccStatic(value=row.outputs[out_at])] if row.condition is not None
+            else TriccStatic(value=row.outputs[out_at])
+            for row in rows
+        ]
         return TriccOperation(TriccOperator.LIST_IF, items)
     pairs = []
-    for cond, value in rows:
-        if cond is None:
+    for row in rows:
+        value = TriccStatic(value=row.outputs[out_at])
+        if row.condition is None:
             return TriccOperation(TriccOperator.IFS, [*pairs, value]) if pairs else value
-        pairs.append([cond, value])
+        pairs.append([row.condition, value])
     if not pairs:
         logger.warning(f"decision table {table.id!r}: no row can match these arguments")
         return TriccStatic(value="")

@@ -19,6 +19,7 @@ from tricc_oo.converters.segments import (
     TriccSegmentError,
     bind_dispatch_inputs,
     check_targets,
+    exclusive_conditions,
     merge_activities,
     plan_segments,
     resolve_dispatch,
@@ -35,7 +36,8 @@ from tricc_oo.converters.static_functions import (
     fold_text,
 )
 from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
-from tricc_oo.models.base import TriccNull, TriccOperation, TriccStatic
+from tricc_oo.converters.segments.pages import RELEVANCE_KEY, decode_operation
+from tricc_oo.models.base import TriccNull, TriccOperation, TriccOperator, TriccReference, TriccStatic
 from tricc_oo.models.decision_table import DecisionTableError, decode_table, encode_table, read_table
 from tricc_oo.models.project_config import TriccInterventionConfig, TriccProjectConfig
 
@@ -56,6 +58,29 @@ def _statements():
 
 
 STATEMENTS = _statements()
+
+
+def _canonical(expr):
+    """``expr`` without parentheses, the operands of ``and`` / ``or`` in one order (the CQL parser orders
+    them), so that two equivalent conditions compare equal."""
+    if isinstance(expr, TriccOperation):
+        if expr.operator == TriccOperator.PARENTHESIS:
+            return _canonical(expr.reference[0])
+        operands = [_canonical(r) for r in expr.reference]
+        if expr.operator in (TriccOperator.AND, TriccOperator.OR):
+            operands.sort(key=repr)
+        return TriccOperation(expr.operator, operands)
+    return expr
+
+
+def cql(text):
+    """A CQL condition as the operation a dispatch condition holds (:func:`_canonical`)."""
+    return _canonical(transform_cql_to_operation(text))
+
+
+def same(condition, text):
+    """Whether a dispatch condition (an operation) is the CQL condition ``text``."""
+    return _canonical(condition) == cql(text)
 
 
 def statement(package: str) -> ResolvedStatement:
@@ -268,6 +293,94 @@ class TestBindings:
             bind_dispatch_inputs(self.T, {"outptuStrategy": "OutputStrategy()"}, "here")
 
 
+# ---------------------------------------------------------------- shared with the decision tables (PR #208)
+
+
+class TestSharedEvaluation:
+    """A dispatch table is evaluated by the regular decision-table code (``possible_rows``)."""
+
+    T = table(
+        [["true", "-", "symptoms-child"], ["-", "> 20", "weight-measurement"], ["-", "-", "null"]],
+        inputs=[{"name": "danger", "type": "boolean"}, {"name": "weight", "type": "decimal"}],
+    )
+
+    def test_row_conditions_are_those_of_a_dmn_call(self):
+        from tricc_oo.converters.decision_table import possible_rows
+
+        inputs = {"danger": '"danger_sign"', "weight": '"weight_kg"'}
+        rows = resolve_dispatch(self.T, bind_dispatch_inputs(self.T, inputs, "here"), ctx(), "here")
+        expected = possible_rows(self.T, [TriccReference("danger_sign"), TriccReference("weight_kg")])
+        assert [(r.row, r.condition) for r in rows] == [(e.index, e.condition) for e in expected]
+        assert [r.target for r in rows] == ["symptoms-child", "weight-measurement", None]
+
+    def test_an_integer_input_is_read_rounded_down_as_in_a_dmn_call(self):
+        t = table([["> 2", "a"]], inputs=[{"name": "age", "type": "integer", "concept": "age"}])
+        (row,) = resolve_dispatch(t, ['"age"'], ctx(), "here")
+        assert row.condition == TriccOperation(
+            TriccOperator.MORE, [TriccOperation(TriccOperator.FLOOR, [TriccReference("age")]), TriccStatic(value=2)])
+
+    def test_a_folded_input_drops_the_rows_it_fails(self):
+        rows = resolve_dispatch(self.T, ["false", "25"], ctx(), "here")
+        assert [(r.target, r.condition) for r in rows] == [("weight-measurement", None)]
+
+    def test_exclusive_conditions_are_operations(self):
+        rows = resolve_dispatch(self.T, ['"danger_sign"', '"weight_kg"'], ctx(), "here")
+        first, second, third = exclusive_conditions(rows, "first")
+        assert first == rows[0].condition
+        assert same(second, '("weight_kg" > 20) and not Coalesce(("danger_sign" = true), false)')
+        assert third.operator == TriccOperator.AND and len(third.reference) == 2
+        assert exclusive_conditions(rows, "unique") == [r.condition for r in rows]
+
+    def test_binding_matches_the_case_of_a_name_only_for_dispatch(self):
+        from tricc_oo.converters.call_binding import CallError, bind_arguments
+
+        assert bind_arguments("f", ["outputStrategy"], [], [("E_CALL_ARG_UNKNOWN", "OUTPUTSTRATEGY", 1)]) == [1]
+        with pytest.raises(CallError, match="E_CALL_ARG_UNKNOWN"):
+            bind_arguments("f", ["outputStrategy"], [], [("E_CALL_ARG_UNKNOWN", "OUTPUTSTRATEGY", 1)], exact=True)
+
+
+class TestRelevanceData:
+    """A segment start's relevance is written as an operation tree and read back as it is."""
+
+    @pytest.mark.parametrize("text", [
+        '("danger_sign" = true) and not Coalesce(("weight_kg" > 20.5), false)',
+        '"age" is null or "sex" in {\'f\', \'m\'}',
+        'Floor("age") >= 2 and "weight" < 3',
+        'not ("flag" is true) or null',
+    ])
+    def test_round_trip(self, text):
+        from tricc_oo.converters.segments.pages import encode_operation
+
+        expr = transform_cql_to_operation(text)
+        data = encode_operation(expr)
+        assert yaml.safe_load(yaml.safe_dump(data)) == data
+        assert decode_operation(yaml.safe_load(yaml.safe_dump(data))) == expr
+
+    def test_quantity_and_stored_data(self):
+        from tricc_oo.converters.segments.pages import encode_operation
+        from tricc_oo.models.base import TriccQuantity
+
+        expr = TriccOperation(TriccOperator.LESS, [TriccReference("weight"), TriccQuantity(3, "kg")])
+        expr.retrieves_stored_data = True
+        back = decode_operation(encode_operation(expr))
+        assert back == expr and back.retrieves_stored_data and back.reference[1].unit == "kg"
+
+    def test_read_by_yaml_strategy_as_the_start_relevance(self, tmp_path):
+        from tricc_oo.converters.segments.pages import SegmentPage
+        from tricc_oo.strategies.input.yaml import YamlStrategy
+
+        condition = cql('("danger_sign" = true) and not Coalesce(("weight_kg" > 20), false)')
+        page = SegmentPage(id="child__400_x", number=400, process="history-and-physical", activity="a",
+                           relevance=condition)
+        path = tmp_path / "child.segments.yaml"
+        path.write_text(segment_pages_yaml([page]), encoding="utf-8")
+        strategy = YamlStrategy([str(path)])
+        project = strategy.new_project(TriccProjectConfig(title="t"), None)
+        strategy.load([path.read_text(encoding="utf-8")], str(tmp_path), project)
+        (activity,) = [a for a in project.pages.values() if a.id == "child__400_x"]
+        assert activity.root.relevance == condition
+
+
 # ---------------------------------------------------------------- per-row arguments (§2.2)
 
 
@@ -292,14 +405,14 @@ class TestRowArgs:
         got = self.resolve([["'f'", "reg", "A"], ["'m'", "reg", "B"]], runtime=False)
         assert (got.kind, [(t.target, t.args, t.row) for t in got.targets]) == (
             "inline", [("reg", {"site": "A"}, 1), ("reg", {"site": "B"}, 2)])
-        assert [t.condition for t in got.targets] == ["""(("sex") = 'f')""", """(("sex") = 'm')"""]
+        assert [_canonical(t.condition) for t in got.targets] == [cql("""("sex") = 'f'"""), cql("""("sex") = 'm'""")]
 
     def test_a_row_without_the_argument_is_its_own_target(self):
         got = self.resolve([["'f'", "reg", "A"], ["'m'", "other", "B"], ["'x'", "reg", ""], ["'y'", "reg", "A"]])
         assert [(t.target, t.args, t.row) for t in got.targets] == [
             ("reg", {"site": "A"}, 1), ("other", {"site": "B"}, None), ("reg", {}, 3),
         ]
-        assert got.targets[0].condition == """((("sex") = 'f')) or ((("sex") = 'y'))"""
+        assert same(got.targets[0].condition, """((("sex") = 'f')) or ((("sex") = 'y'))""")
 
     def test_same_args_and_one_target_per_args_are_fine(self):
         same = self.resolve([["'f'", "reg", "A"], ["'m'", "reg", "A"]])
@@ -307,16 +420,15 @@ class TestRowArgs:
         two = self.resolve([["'f'", "reg", "A"], ["'m'", "reg-2", "B"]])
         assert [(t.target, t.args) for t in two.targets] == [("reg", {"site": "A"}), ("reg-2", {"site": "B"})]
 
-    @pytest.mark.parametrize("cell,literal", [
-        ("0.0000001", "0.0000001"), ("0.00001234", "0.00001234"), ("2.5", "2.5"), ("3.0", "3"), ("-1.25", "-1.25"),
-        ("100000000000000000000.0", "100000000000000000000"),
-    ])
-    def test_a_decimal_is_written_without_an_exponent(self, cell, literal):
+    @pytest.mark.parametrize("cell", ["0.0000001", "0.00001234", "2.5", "3.0", "-1.25", "100000000000000000000.0"])
+    def test_a_decimal_is_tested_as_its_number(self, cell):
+        # the condition is an operation (the regular decision-table code), never CQL text: no literal to write
         t = table([[f"> {cell}", "reg", "A"]], inputs=({"name": "dose", "type": "decimal", "concept": "dose"},),
                   outputs=self.OUTS)
         condition = resolve_entry(t, {}, ctx(), True).targets[0].condition
-        assert condition == f'(("dose") > {literal})'
-        assert transform_cql_to_operation(condition) is not None
+        assert condition.operator == TriccOperator.MORE
+        assert condition.reference[0] == TriccReference("dose")
+        assert condition.reference[1].value == float(cell)
 
     def test_a_choice_folded_at_export_takes_the_args_of_its_row(self):
         rules = [["'fhir'", "reg", "A"], ["'cht'", "reg", "B"]]
@@ -619,13 +731,17 @@ class TestSegmentPlan:
     def test_on_off_without_the_feature(self):
         # C1: one target or nothing is an on / off: its row condition starts the segment in every output
         plan = self.plan([self.WHEN])
-        assert [(p.activity, p.relevance) for p in plan.pages] == [("symptoms-child", '(("danger_sign") = true)')]
+        assert [(p.activity, _canonical(p.relevance)) for p in plan.pages] == [
+            ("symptoms-child", cql('(("danger_sign") = true)'))]
         page = yaml.safe_load(segment_pages_yaml(plan.pages))
-        assert page["nodes"][0]["relevance"] == '(("danger_sign") = true)'
+        # written as an operation tree, read back as it is (never parsed as CQL)
+        assert "relevance" not in page["nodes"][0]
+        assert decode_operation(page["nodes"][0][RELEVANCE_KEY]) == plan.pages[0].relevance
 
     def test_runtime_rows_with_the_feature(self):
         plan = self.plan([self.WHEN], "FHIRStrategy", "fhir", runtime=True)
-        assert [(p.activity, p.relevance) for p in plan.pages] == [("symptoms-child", '(("danger_sign") = true)')]
+        assert [(p.activity, _canonical(p.relevance)) for p in plan.pages] == [
+            ("symptoms-child", cql('(("danger_sign") = true)'))]
 
     def test_several_runtime_targets_are_exclusive_and_report_their_concepts(self):
         t = table(
@@ -638,8 +754,8 @@ class TestSegmentPlan:
         assert [p.id for p in plan.pages] == [
             "child__400_history-and-physical__symptoms-child", "child__400_history-and-physical__weight-measurement",
         ]
-        assert plan.pages[0].relevance == '(("danger_sign") = true)'
-        assert plan.pages[1].relevance == 'not Coalesce((("danger_sign") = true), false)'
+        assert same(plan.pages[0].relevance, '(("danger_sign") = true)')
+        assert same(plan.pages[1].relevance, 'not Coalesce((("danger_sign") = true), false)')
         provides = [msg for code, msg in plan.messages if code == "W_DISPATCH_PROVIDES"]
         assert provides and "weight-measurement: cough_days, temperature" in provides[0]
         # without the feature: inline, the same pages and exclusive relevances (2026-12-27)
@@ -693,9 +809,10 @@ class TestSegmentPlan:
         entry = {"process": "history-and-physical", "dispatch": "v",
                  "inputs": {"danger": '"danger_sign"', "heavy": '"weight_kg" > 20'}}
         plan = plan_segments(intervention([entry]), activities(), {"v": t}, ctx("FHIRStrategy", "fhir"), True)
-        assert [(p.activity, p.relevance) for p in plan.pages] == [
-            ("symptoms-child", '(("danger_sign") = true)'),
-            ("weight-measurement", '(("weight_kg" > 20) = true) and not Coalesce((("danger_sign") = true), false)'),
+        assert [(p.activity, _canonical(p.relevance)) for p in plan.pages] == [
+            ("symptoms-child", cql('(("danger_sign") = true)')),
+            ("weight-measurement",
+             cql('(("weight_kg" > 20) = true) and not Coalesce((("danger_sign") = true), false)')),
         ]
 
     def test_dispatch_target_whose_applicability_is_false_calls_nothing(self, tmp_path):
