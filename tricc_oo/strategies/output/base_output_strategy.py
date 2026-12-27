@@ -3,6 +3,7 @@ from typing import List, Tuple
 import logging
 from tricc_oo.visitors.tricc import stashed_node_func
 import datetime
+from decimal import Decimal, InvalidOperation
 
 logger = logging.getLogger("default")
 
@@ -41,6 +42,56 @@ def bracket_arithmetic(ref_expressions, original_references=None):
             text = f"({text})"
         out.append(text)
     return out
+
+
+def round_precision(original_references):
+    """The literal precision of ``Round(x, precision)`` as an ``int``, ``None`` when it is not a literal.
+
+    A missing precision is 0. A computed one (a reference, an operation) gives ``None``.
+    """
+    from tricc_oo.models.base import TriccStatic
+
+    refs = list(original_references or [])
+    if len(refs) < 2:
+        return 0
+    value = refs[1].value if isinstance(refs[1], TriccStatic) else refs[1]
+    if isinstance(value, bool):
+        return None
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    return int(number) if number == number.to_integral_value() else None
+
+
+def scaled_round(ref_expressions, original_references, round_call, divide, power=None):
+    """``Round(x, precision)`` in a language whose round only gives a whole number.
+
+    Writes ``round(x * 10^p) <divide> 10^p`` (fix/20261227-round-precision.md): a literal ``p`` is
+    folded to its factor (``100``, ``0.1``), a computed one is ``power(10, p)``. No precision, or 0,
+    writes ``round(x)``.
+
+    Args:
+        ref_expressions: The written operands, ``[x]`` or ``[x, p]``.
+        original_references: The operands before writing.
+        round_call: Format of the language's whole-number round, e.g. ``"round({})"``.
+        divide: The division operator, e.g. ``" div "``.
+        power: Format of ``10^p`` for a computed ``p``, e.g. ``"pow(10, {})"``; ``None`` refuses it.
+
+    Raises:
+        NotImplementedError: The precision is computed and the language has no power function.
+    """
+    value = bracket_arithmetic(ref_expressions[:1], list(original_references or [])[:1])[0]
+    precision = round_precision(original_references)
+    if precision == 0:
+        return round_call.format(value)
+    if precision is None:
+        if power is None:
+            raise NotImplementedError("Round with a computed precision is not supported in this strategy")
+        factor = power.format(ref_expressions[1])
+    else:
+        factor = format(Decimal(1).scaleb(precision), "f")
+    return f"{round_call.format(f'{value} * {factor}')}{divide}{factor}"
 
 
 def _has_top_level_operator(text: str, operators) -> bool:

@@ -168,7 +168,9 @@ from tricc_oo.models.calculate import (
 )
 from tricc_oo.visitors.utils import END_OF_INTERVENTION_ORDER, PROCESS_ORDER, process_order
 from tricc_oo.models.tricc import TriccNodeMainStart
-from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic
+from tricc_oo.strategies.output.base_output_strategy import (
+    BaseOutPutStrategy, bracket_arithmetic, round_precision,
+)
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.visitors.tricc import (
     get_applicability_expression,
@@ -4891,7 +4893,11 @@ class FHIRStrategy(BaseOutPutStrategy):
         return f"Power({ref_expressions[0]}, {ref_expressions[1]})"
 
     def tricc_operation_round(self, ref_expressions, original_references=None):
-        return f"Round({ref_expressions[0]})"
+        if len(ref_expressions) < 2:
+            return f"Round({ref_expressions[0]})"
+        # CQL's precision is an Integer: a literal is written without a fraction
+        precision = round_precision(original_references)
+        return f"Round({ref_expressions[0]}, {ref_expressions[1] if precision is None else precision})"
 
     def tricc_operation_abs(self, ref_expressions, original_references=None):
         return f"Abs({ref_expressions[0]})"
@@ -5698,7 +5704,13 @@ class FHIRStrategy(BaseOutPutStrategy):
     def tricc_operation_fhirpath_round(self, ref_expressions, original_references=None):
         refs = list(original_references or [])
         operand = self._fhirpath_numeric_operand(ref_expressions[0], refs[0] if refs else None)
-        return self._fhirpath_single_value_call(operand, "round()")
+        if len(ref_expressions) < 2:
+            return self._fhirpath_single_value_call(operand, "round()")
+        # FHIRPath round(precision) takes an Integer (fix/20261227-round-precision.md)
+        precision = round_precision(refs)
+        if precision is None:
+            precision = f"({ref_expressions[1]}).toInteger()"
+        return self._fhirpath_single_value_call(operand, f"round({precision})")
 
     def tricc_operation_fhirpath_abs(self, ref_expressions, original_references=None):
         refs = list(original_references or [])

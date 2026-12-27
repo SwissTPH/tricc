@@ -57,7 +57,7 @@ from tricc_oo.serializers.xls_form import (
     get_export_group_required,
     start_group,
 )
-from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic
+from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic, scaled_round
 from tricc_oo.strategies.registry import register_output_strategy
 
 logger = logging.getLogger("default")
@@ -1135,7 +1135,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
         return f"decimal-date-time({ref_expressions[0]})"
 
     def tricc_operation_round(self, ref_expressions, original_references=None):
-        return f"round({ref_expressions[0]})"
+        return scaled_round(ref_expressions, original_references, "round({})", " div ", "pow(10, {})")
 
     def get_tricc_operation_operand(self, r, coalesce_fallback="''"):
         # function transform an object to XLSFORM value

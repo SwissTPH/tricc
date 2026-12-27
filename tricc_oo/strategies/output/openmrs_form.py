@@ -13,7 +13,7 @@ from tricc_oo.visitors.tricc import (
 )
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
 import datetime
-from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, InlineDecisionTables
+from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, InlineDecisionTables, scaled_round
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.models.base import (
     not_clean, TriccOperation,
@@ -788,7 +788,7 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
         return f"decimal-date-time({ref_expressions[0]})"
 
     def tricc_operation_round(self, ref_expressions, original_references=None):
-        return f"round({ref_expressions[0]})"
+        return scaled_round(ref_expressions, original_references, "Math.round({})", " / ", "Math.pow(10, {})")
 
     def tricc_operation_izscore(self, ref_expressions, original_references=None):
         return f"izscore({','.join(ref_expressions)})"
