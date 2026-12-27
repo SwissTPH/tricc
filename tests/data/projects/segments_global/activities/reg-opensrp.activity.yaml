@@ -1,0 +1,13 @@
+id: reg-opensrp
+name: reg_opensrp
+title: Registration (OpenSRP)
+labels: [registration]
+nodes:
+  - {id: ro_start, type: activity_start}
+  - {id: ro_q, type: integer, name: age_days, label: Age in days}
+  - {id: ro_shared, type: goto, link: shared}
+  - {id: ro_end, type: activity_end}
+edges:
+  - {id: ro_e1, source: ro_start, target: ro_q}
+  - {id: ro_e2, source: ro_q, target: ro_shared}
+  - {id: ro_e3, source: ro_shared, target: ro_end}

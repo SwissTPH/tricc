@@ -217,7 +217,8 @@ shared with the editor.
 
 An intervention may list its **segments** in `tricc.yaml`: which activity runs in which CPG
 process, in order. tricc_oo then builds the segment pages itself (a main start with the process, a
-Go to the activity, an activity end), with stable ids `<intervention>__<number>_<process>`; the
+Go to the activity, an activity end), with stable ids `<intervention>__<number>_<process>` (a switch
+adds `__<activity>`, and `__r<row>` when rows call one activity with different `args.*` values); the
 segment pages are written to `{ -o }/.tricc-segments/<strategy>/<intervention>.segments.yaml` and
 read first. Spec: `feature/20261224-dmn-dispatch.md` (RFC #207).
 

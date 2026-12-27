@@ -1213,11 +1213,11 @@ class XLSFormStrategy(BaseOutPutStrategy):
 
     @implements(TriccOperator.TODAY)
     def tricc_operation_today(self, ref_expressions, original_references=None):
-        return f"today()"
+        return "today()"
 
     @implements(TriccOperator.NOW)
     def tricc_operation_now(self, ref_expressions, original_references=None):
-        return f"now()"
+        return "now()"
 
     @implements(TriccOperator.CONTENT_VERSION)
     def tricc_operation_content_version(self, ref_expressions, original_references=None):
@@ -1239,14 +1239,6 @@ class XLSFormStrategy(BaseOutPutStrategy):
     @implements(TriccOperator.SUM)
     def tricc_operation_sum(self, ref_expressions, original_references=None):
         return f"sum({', '.join(map(str, ref_expressions))})"
-
-    @implements(TriccOperator.CONCATENATE)
-    def tricc_operation_concatenate(self, ref_expressions, original_references=None):
-        return f"concat({','.join(map(str, ref_expressions))})"
-
-    @implements(TriccOperator.DATETIME_TO_DECIMAL)
-    def tricc_operation_datetime_to_decimal(self, ref_expressions, original_references=None):
-        return f"decimal-date-time({ref_expressions[0]})"
 
     @implements(TriccOperator.CAST_DATE)
     def tricc_operation_cast_date(self, ref_expressions, original_references=None):
@@ -1316,7 +1308,9 @@ class XLSFormStrategy(BaseOutPutStrategy):
         refs = expression.get_references()
         parts = []
         for ref in refs:
-            if issubclass(ref.__class__, (TriccNodeDisplayCalculateBase, TriccNodeDisplayModel)) and not isinstance(ref, TriccNodeSelectOption):
+            if issubclass(ref.__class__, (TriccNodeDisplayCalculateBase, TriccNodeDisplayModel)) and not isinstance(
+                ref, TriccNodeSelectOption
+            ):
                 parts.append(f"${{{get_export_name(ref)}}}")
         return ",".join(parts)
 

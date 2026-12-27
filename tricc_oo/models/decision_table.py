@@ -42,6 +42,8 @@ TABLE_COLUMN_TYPES = ("string", "integer", "decimal", "boolean", "quantity", "ac
 DISPATCH_COLUMN_TYPE = "activity"
 DISPATCH_HIT_POLICIES = ("unique", "first")
 ON_NO_MATCH = ("error", "skip")
+#: a target or ``args.<param>`` cell of a dispatch table that holds nothing (C9)
+EMPTY_CELLS = ("", "null", "-")
 #: per-row block arguments of a dispatch table: output columns ``args.<param>`` (§3.3)
 ARGS_COLUMN_PREFIX = "args."
 #: the table functions; ``DMN`` uses the table's hit policy, the others force one
@@ -132,6 +134,19 @@ class DecisionTable:
             for i, c in enumerate(self.outputs)
             if c.name.startswith(ARGS_COLUMN_PREFIX) and len(c.name) > len(ARGS_COLUMN_PREFIX)
         }
+
+    def _output_cell(self, rule: Sequence[Any], index: int) -> Optional[Any]:
+        at = len(self.inputs) + index
+        return rule[at] if at < len(rule) else None
+
+    def rule_target(self, rule: Sequence[Any]) -> Optional[Any]:
+        """The ``activity`` cell of a row of ``rules``, as written; None without that column or cell."""
+        index = self.target_index()
+        return None if index is None else self._output_cell(rule, index)
+
+    def rule_args(self, rule: Sequence[Any]) -> Dict[str, Optional[Any]]:
+        """``{param: cell}`` of the ``args.<param>`` cells of a row of ``rules``, as written (None: no cell)."""
+        return {param: self._output_cell(rule, index) for param, index in self.args_columns().items()}
 
     def output_index(self, name: Optional[str]) -> Optional[int]:
         if not name:
@@ -565,7 +580,7 @@ def parse_output(text: str, column_type: str) -> CellValue:
     if column_type == DISPATCH_COLUMN_TYPE:
         # an activity, block or segment id; an empty cell, null or -: nothing is called
         # (feature/20261224-dmn-dispatch.md §1.1, C9)
-        return None if cell in ("", "null", "-") else cell
+        return None if cell in EMPTY_CELLS else cell
     if _is_numeric(column_type):
         if not _NUMBER.match(cell):
             raise DecisionTableError("E_DMN_TYPE", f'This output is {column_type}; "{text}" is not a number.')

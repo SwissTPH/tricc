@@ -1,0 +1,10 @@
+id: evaluation
+name: evaluation
+title: Evaluation
+nodes:
+  - {id: ev_start, type: activity_start}
+  - {id: ev_q, type: text, name: comment, label: Comment}
+  - {id: ev_end, type: activity_end}
+edges:
+  - {id: ev_e1, source: ev_start, target: ev_q}
+  - {id: ev_e2, source: ev_q, target: ev_end}

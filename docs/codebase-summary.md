@@ -153,7 +153,10 @@ imported but never registered before).
   `@register_output_strategy("Name")`, import the module in `strategies/__init__.py` (a name
   reported as unknown at runtime usually means that import is missing). Class attributes
   `decision_table_calls` and `function_calls` change how the runner loads the project
-  (`runner.run_grouped_export`).
+  (`runner.run_grouped_export`). The key of the class's own `capabilities` names the `tricc.yaml`
+  `outputs.<key>` block the static functions (`Output()`, `OutputOption()`) read when no
+  capability statement gives an `options.key`; a subclass that declares none does not inherit it
+  (`capabilities.strategy_output_key`).
 - **New input format**: subclass `BaseInputStrategy`, set `file_extensions`, implement `load` and
   `finalize`, decorate with `@register_input_strategy`.
 - **New operator / function**: add to `TriccOperator` (`models/base.py`), declare the function in

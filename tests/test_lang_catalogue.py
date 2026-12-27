@@ -64,7 +64,8 @@ STORED_BEFORE = {
     "GetHistoryObservation": "history", "GetHistoryObservationValue": "history",
     "GetHistoryObservationSince": "history", "GetHistoryObservationValueSince": "history",
     "GetHistoryObservationCodesSince": "history", "GetHistoryCondition": "history",
-    "GetHistoryConditionValue": "history", "Retrieve": "history", "GetPractitionerValue": "context", "GetLocationValue": "context",
+    "GetHistoryConditionValue": "history", "Retrieve": "history",
+    "GetPractitionerValue": "context", "GetLocationValue": "context",
     "GetFacilityValue": "context",
 }
 

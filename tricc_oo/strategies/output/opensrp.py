@@ -238,7 +238,6 @@ class OpenSRPStrategy(FHIRStrategy):
         composition: The top-level Composition resource dict (built at export time).
         process_chain: Ordered non-empty process names (graph discovery order).
     """
-
     capabilities = Capabilities(key="opensrp", description="OpenSRP / FHIR-Core bundles.", options=OpenSRPOptions)
 
     processes = ["main"]
@@ -874,10 +873,10 @@ class OpenSRPStrategy(FHIRStrategy):
         """A PlanDefinition action raising the Task of ``child_strategy``'s intervention.
 
         The action runs after this form (``relatedAction`` ``after-end``, offset ``due``), under
-        ``condition`` (a Helper define when ``identifier``, else CQL), visible for ``window``; its ActivityDefinition (``kind: Task``) names
-        the child Intervention PlanDefinition (``instantiatesCanonical``) and opens its first
-        Questionnaire (``focus``). ``key`` tells a Create task action from the rule's, so both
-        can exist for one child.
+        ``condition`` (a Helper define when ``identifier``, else CQL), visible for ``window``; its
+        ActivityDefinition (``kind: Task``) names the child Intervention PlanDefinition
+        (``instantiatesCanonical``) and opens its first Questionnaire (``focus``). ``key`` tells a Create task
+        action from the rule's, so both can exist for one child.
         """
         child_intervention = getattr(getattr(child_strategy, "project", None), "config", None)
         child_id = getattr(child_intervention, "id", None)
@@ -1089,7 +1088,7 @@ class OpenSRPStrategy(FHIRStrategy):
             "  src -> task.status = 'ready',",
             "         task.intent = 'plan',",
             f"         task.description = 'Complete {process_title}',",
-            f"         task.reasonReference = create('Reference') as ref,",
+            "         task.reasonReference = create('Reference') as ref,",
             f"           ref.reference = 'Questionnaire/{q_id}',",
             f"           ref.display = '{q_url}' \"r_this_task\";",
             "}",
@@ -1103,7 +1102,7 @@ class OpenSRPStrategy(FHIRStrategy):
                 "  src -> task.status = 'ready',",
                 "         task.intent = 'plan',",
                 f"         task.description = 'Complete {next_title} (after {process})',",
-                f"         task.reasonReference = create('Reference') as ref,",
+                "         task.reasonReference = create('Reference') as ref,",
                 f"           ref.reference = 'Questionnaire/{next_q_id}',",
                 f"           ref.display = '{next_q_url}' \"r_next_task\";",
                 "}",

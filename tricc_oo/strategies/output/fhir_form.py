@@ -1733,9 +1733,9 @@ class FHIRStrategy(BaseOutPutStrategy):
 
     def _process_rank(self, process) -> int:
         """Order of a process in the intervention (``PROCESS_ORDER``, or its tricc.yaml ``processes:``
-        number); a process neither in ``PROCESSES`` nor declared gets the next free slot after the known ones, the same everywhere in
-        this export (``process_order``), in the order the Questionnaires were created (the
-        process chain of the PlanDefinition)."""
+        number); a process neither in ``PROCESSES`` nor declared gets the next free slot after the known ones,
+        the same everywhere in this export (``process_order``), in the order the Questionnaires were created
+        (the process chain of the PlanDefinition)."""
         declared = getattr(getattr(self, "project", None), "process_numbers", None) or {}
         for name, number in declared.items():
             # tricc.yaml processes: numbered among the CPG processes (feature/20261224-dmn-dispatch.md §2.1)
@@ -3328,7 +3328,6 @@ class FHIRStrategy(BaseOutPutStrategy):
                         f.write(fml)
 
         logger.info(f"Exported FHIR resources to {base_path}")
-
 
     def get_tricc_operation_operand(self, r):
         if isinstance(r, TriccOperation):
@@ -5790,7 +5789,7 @@ class FHIRStrategy(BaseOutPutStrategy):
 
     @implements(TriccOperator.COUNT, context="inline")
     def tricc_operation_fhirpath_count(self, ref_expressions, original_references=None):
-        if len(ref_expressions)>1:
+        if len(ref_expressions) > 1:
             items = ", ".join(ref_expressions)
             return f"{{{items}}}.count()"
         else:

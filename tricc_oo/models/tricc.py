@@ -40,7 +40,7 @@ class TriccNodeCalculateBase(TriccNodeBaseModel):
         # input = {}
         # instance.input = input
         self.expression.copy() if self.expression is not None else None
-        
+
         if isinstance(self.expression_reference, (TriccOperation, TriccReference, TriccStatic, TriccNull)):
             instance.expression_reference = self.expression_reference.copy()
         if self.reference:
@@ -153,7 +153,11 @@ class TriccNodeActivity(TriccNodeBaseModel):
                     list(self.nodes.values()),
                 )
             ):
-                instance.update_nodes(node)
+                instance_node = instance.update_nodes(node)
+                # a bridge can be a dangling calculate too: the path injected for a rhombus that has no
+                # incoming edge, through which the walk enters a page whose start has no edge
+                if node in self.calculates and instance_node:
+                    instance.calculates.append(instance_node)
             for node in list(
                 filter(
                     lambda p_node: p_node != self.root
@@ -347,6 +351,7 @@ class TriccNodeDate(TriccNodeInputModel):
 
 class TriccNodeTrigger(TriccNodeInputModel):
     tricc_type: TriccNodeType = TriccNodeType.trigger
+
 
 class TriccNodeMainStart(TriccNodeBaseModel):
     tricc_type: TriccNodeType = TriccNodeType.start

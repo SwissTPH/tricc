@@ -1,0 +1,38 @@
+id: symptoms
+name: symptoms
+title: Symptoms
+labels: [history-and-physical]
+nodes:
+  - {id: sy_start, type: activity_start}
+  - id: sy_cough
+    type: select_one
+    name: cough
+    label: Cough?
+    options:
+      - {id: sy_cough_yes, name: cough_yes, label: "Yes"}
+      - id: sy_cough_long
+        name: cough_long
+        label: For more than 14 days
+        relevance:
+          intent: Only asked after the first two weeks of life.
+          expression: '"age_days" >= 14'
+      - {id: sy_cough_no, name: cough_no, label: "No"}
+  - id: sy_days
+    type: integer
+    name: cough_days
+    label: Since how many days?
+    relevance:
+      intent: When the child coughs.
+      expression: '"cough" = ''cough_yes'''
+    constraint:
+      intent: A cough lasts less than a year.
+      expression: $this < 365
+  - {id: sy_dx, type: proposed_diagnosis, name: dx_cough, label: Cough}
+  - {id: sy_shared, type: goto, link: shared}
+  - {id: sy_end, type: activity_end}
+edges:
+  - {id: sy_e1, source: sy_start, target: sy_cough}
+  - {id: sy_e2, source: sy_cough, target: sy_days, value: follow}
+  - {id: sy_e3, source: sy_days, target: sy_dx}
+  - {id: sy_e5, source: sy_dx, target: sy_shared}
+  - {id: sy_e4, source: sy_shared, target: sy_end}

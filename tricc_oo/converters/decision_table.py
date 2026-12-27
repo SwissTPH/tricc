@@ -826,8 +826,12 @@ def check_project_tables(project: Any) -> Set[str]:
         for table_id in sorted(set(tables) - before):  # a built-in table, added by its first call
             logger.warning(builtin_table_warning(node, table_id))
     _warn_builtin_sex_codes(nodes, set(tables) - set(declared))
+    # a dispatch of the intervention's segments: is resolved before the build (feature/20261224-dmn-dispatch.md
+    # §2.2): it is used, though no expression calls it
+    config = getattr(project, "config", None)
+    dispatched = {e.dispatch for e in getattr(config, "segments", None) or [] if getattr(e, "dispatch", None)}
     for table_id in declared:
-        if table_id not in used:
+        if table_id not in used and table_id not in dispatched:
             logger.warning(f"decision table {table_id!r} is not called by any expression")
     listed = {r: t for t in used for c in tables[t].inputs for r in c.retrievals}
     if listed:
