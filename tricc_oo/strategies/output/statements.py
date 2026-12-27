@@ -1,18 +1,21 @@
-"""The parts of the capability statements generated from the output strategies
-(feature/20261226-function-registry.md §3).
+"""The capability statements generated from the output strategy classes
+(feature/20261226-statements-from-code.md, feature/20261226-function-registry.md §3).
 
-For each output strategy with a statement (``capabilities/<dir>/statement.json``), its
-``operators`` (from ``@implements``, ``registry.supported_operators``) and ``functions`` (the
-catalogue functions whose operator it implements, and the retrievals its own library defines,
-``library_functions``) are generated; a statement that ``extends`` another gets them as the
-``add`` / ``remove`` against its parent. The other fields stay as written.
+Each output strategy with a ``capabilities`` declaration gets a flattened statement: its declared fields
+after its parents', its ``operators`` (from ``@implements``, ``registry.supported_operators``), its
+``functions`` (the catalogue functions whose operator it implements, and the retrievals its own library
+defines, ``library_functions``) and its ``function_docs``.
 
-``scripts/gen-capabilities.py`` writes them, and the copies tricc_oo ships
-(``tricc_oo/data/capabilities/<dir>.json``); with ``--check`` it fails on a difference.
+The runtime builds a strategy's statement from the code (:func:`code_statement`). ``scripts/gen-capabilities.py``
+writes the same statements as the published copies (``capabilities/<dir>/statement.json``, its
+``package.json``, and ``tricc_oo/data/capabilities/<dir>.json``); with ``--check`` it fails on a difference.
+A strategy without a declaration gets no statement: a plugin declares ``capabilities`` in code
+(:func:`undeclared_statements` names the hand-written statements left without one).
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 from typing import Any, Dict, List, Optional, Tuple
@@ -27,16 +30,6 @@ CAPABILITIES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
 #: the copies shipped with tricc_oo
 BUILTIN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
                            "capabilities")
-
-#: the order of a statement's keys
-KEY_ORDER = (
-    "$schema", "id", "version", "strategy", "description", "lang", "extends", "contexts", "operators", "functions",
-    "function_docs", "retrieval_contexts", "populate_contexts", "data_types", "features", "limits", "add", "remove",
-    "options",
-)
-#: the order of the keys of an ``add`` / ``remove`` part
-PART_ORDER = ("contexts", "operators", "functions", "retrieval_contexts", "populate_contexts", "data_types", "features")
-
 
 # ---------------------------------------------------------------- what a strategy writes
 
@@ -122,69 +115,6 @@ def function_docs(statements: Dict[str, Dict[str, Any]]) -> Tuple[Dict[str, List
         if entries:
             per_package[package] = sorted(entries, key=lambda e: e["functions"][0])
     return per_package, {key: text for text, key in keys.items()}
-
-
-def _delta(child: Dict[str, Any], parent: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """``(add, remove)`` taking the parent's lists to the child's."""
-    add: Dict[str, Any] = {}
-    remove: Dict[str, Any] = {}
-    ops_add = {}
-    ops_remove = {}
-    for op in sorted(set(child["operators"]) | set(parent["operators"])):
-        mine, theirs = child["operators"].get(op, []), parent["operators"].get(op, [])
-        more = [c for c in mine if c not in theirs]
-        less = [c for c in theirs if c not in mine]
-        if more:
-            ops_add[op] = more
-        if less:
-            ops_remove[op] = less
-    if ops_add:
-        add["operators"] = ops_add
-    if ops_remove:
-        remove["operators"] = ops_remove
-    more = sorted(set(child["functions"]) - set(parent["functions"]))
-    less = sorted(set(parent["functions"]) - set(child["functions"]))
-    if more:
-        add["functions"] = more
-    if less:
-        remove["functions"] = less
-    return add, remove
-
-
-def _ordered(data: Dict[str, Any], order: Tuple[str, ...]) -> Dict[str, Any]:
-    known = [k for k in order if k in data]
-    return {k: data[k] for k in known + [k for k in data if k not in order]}
-
-
-def generate_statement(
-    statement: Dict[str, Any], statements: Dict[str, Dict[str, Any]],
-    docs: Optional[Dict[str, List[Dict[str, Any]]]] = None,
-) -> Dict[str, Any]:
-    """The statement with its generated parts replaced.
-
-    Args:
-        statement: The committed statement (its other fields are kept).
-        statements: Every committed statement by package id (to find a parent's strategy).
-        docs: ``function_docs`` by package id (:func:`function_docs`); None: computed.
-    """
-    from tricc_oo.strategies.registry import get_output_strategy
-
-    docs = function_docs(statements)[0] if docs is None else docs
-    out = {k: v for k, v in statement.items() if k != "function_docs"}
-    if docs.get(statement["id"]):
-        # the output's own texts, in full (not add / remove): a reader needs no parent to show them
-        out["function_docs"] = docs[statement["id"]]
-    lists = generated_lists(get_output_strategy(statement["strategy"]))
-    parent = statement.get("extends")
-    if parent:
-        parent_lists = generated_lists(get_output_strategy(statements[parent["package"]]["strategy"]))
-        add, remove = _delta(lists, parent_lists)
-        for name, part in (("add", add), ("remove", remove)):
-            kept = {k: v for k, v in (statement.get(name) or {}).items() if k not in ("operators", "functions")}
-            out[name] = _ordered({**part, **kept}, PART_ORDER)
-    else:
-        out.update(lists)
-    return _ordered(out, KEY_ORDER)
 
 
 # ---------------------------------------------------------------- flattened statements (statements-from-code §2)
@@ -311,7 +241,7 @@ def flattened_files(
     """
     from tricc_oo.strategies.output.capabilities import declared_classes, resolve_capabilities
 
-    versions = {package: data["version"] for package, data in _builtin().items()}
+    versions = published_versions()
     if os.path.isdir(root):
         versions.update({package: data["version"] for package, (_, data) in _load(root).items()})
     every = declared_classes()
@@ -370,11 +300,6 @@ def dump_statement(data: Dict[str, Any]) -> str:
     for key, value in data.items():
         if key == "operators":
             text = _block(value, 2, one_per_line=True)
-        elif key in ("add", "remove") and isinstance(value, dict):
-            parts = [
-                f"    {json.dumps(k)}: {_block(v, 4, one_per_line=(k == 'operators'))}" for k, v in value.items()
-            ]
-            text = "{\n" + ",\n".join(parts) + "\n  }" if parts else "{}"
         else:
             text = _block(value, 2)
         rows.append(f"  {json.dumps(key)}: {text}")
@@ -396,82 +321,111 @@ def _load(root: str) -> Dict[str, Tuple[str, Dict[str, Any]]]:
     return out
 
 
-def generated_files(root: str = CAPABILITIES_DIR, builtin: Optional[str] = BUILTIN_DIR) -> Dict[str, str]:
-    """``{path: content}``: each ``<root>/<dir>/statement.json`` written with ``add`` / ``remove`` (a statement
-    without a declaration, #209's path) and its copy ``<builtin>/<dir>.json``; a flattened statement is
-    left to :func:`flattened_files`."""
-    from tricc_oo.converters.capabilities import _is_delta
-
-    loaded = _load(root)
-    # parents: the built-in statements (a plugin's statement may extend one), then those of ``root``
-    statements = {package: data for package, data in _builtin().items()}
-    statements.update({package: data for package, (_, data) in loaded.items()})
-    docs = function_docs(statements)[0]
-    files = {}
-    for package, (name, data) in loaded.items():
-        if data.get("extends") and not _is_delta(data):
-            continue
-        content = dump_statement(generate_statement(data, statements, docs))
-        files[os.path.join(root, name, "statement.json")] = content
-        if builtin:
-            files[os.path.join(builtin, f"{name}.json")] = content
-    return files
-
-
-def texts(root: str = CAPABILITIES_DIR) -> Dict[str, str]:
+def texts() -> Dict[str, str]:
     """``{translation key: English text}`` for ``tricc_oo/lang/texts/en.json``: the outputs' own function
-    texts (#209 §4) and the capability texts (statements-from-code §3)."""
+    texts (#209 §4) and the capability texts (statements-from-code §3), from the declared strategies."""
     from tricc_oo.strategies.output.capabilities import capability_texts, declared_classes
 
     classes = declared_classes()
-    versions = {package: data["version"] for package, data in _builtin().items()}
+    versions = published_versions()
     statements = {}
     for cls in classes:
         statement = flattened_statement(cls, versions, docs={})
         statements[statement["id"]] = statement
-    # a project statement without a declaration (written by hand, #209's path)
-    if os.path.isdir(root):
-        for package, (_, data) in _load(root).items():
-            statements.setdefault(package, data)
     out = dict(function_docs(statements)[1])
     out.update(capability_texts(classes))
     return out
+
+
+def undeclared_statements(root: str) -> List[str]:
+    """The ``<root>/<dir>/statement.json`` files that no registered strategy's declaration writes: hand-written
+    statements (#209 generated their lists as ``add`` / ``remove``), which a strategy must now declare in code."""
+    from tricc_oo.strategies.output.capabilities import declared_classes, resolve_capabilities
+
+    if not os.path.isdir(root):
+        return []
+    declared = {package_id(resolve_capabilities(cls).package) for cls in declared_classes()}
+    return [
+        os.path.join(root, name, "statement.json") for package, (name, _) in _load(root).items()
+        if package not in declared
+    ]
 
 
 def all_files(
     root: str = CAPABILITIES_DIR, builtin: Optional[str] = BUILTIN_DIR, classes: Optional[List[type]] = None
 ) -> Dict[str, str]:
     """Every generated file: the flattened statements of the declared strategies with their ``package.json``,
-    the schema copy (built-in root only), and, for a statement under ``root`` that no declaration
-    writes, #209's generated lists (:func:`generated_files`).
+    and the schema copy (built-in root only).
 
     Args:
         classes: The declared strategies to write; None: the built-in ones under the built-in root, none
             elsewhere (a plugin names its own).
+
+    Raises:
+        ValueError: A statement under ``root`` that no declaration writes (:func:`undeclared_statements`).
     """
     from tricc_oo.lang.generate import statement_schema
 
+    undeclared = undeclared_statements(root)
+    if undeclared:
+        raise ValueError(
+            "no output strategy declares the statement(s) " + ", ".join(undeclared) + ": declare `capabilities` "
+            "on the strategy class (feature/20261226-statements-from-code.md §1) and import its module "
+            "(gen-capabilities --import); hand-written statements are not generated"
+        )
     builtin_root = os.path.abspath(root) == os.path.abspath(CAPABILITIES_DIR)
     if classes is None and not builtin_root:
         classes = []
     files = flattened_files(root, builtin, classes)
-    if os.path.isdir(root):
-        for path, content in generated_files(root, builtin).items():
-            files.setdefault(path, content)
     if builtin_root:
         files[os.path.join(root, "statement.schema.json")] = statement_schema()
     return files
 
 
-def _builtin() -> Dict[str, Dict[str, Any]]:
-    out = {}
+# ---------------------------------------------------------------- the statements the runtime reads
+
+
+@functools.lru_cache(maxsize=1)
+def _published_versions() -> Tuple[Tuple[str, str], ...]:
+    out = []
     if os.path.isdir(BUILTIN_DIR):
         for name in sorted(os.listdir(BUILTIN_DIR)):
             if name.endswith(".json"):
                 with open(os.path.join(BUILTIN_DIR, name), encoding="utf-8") as file:
                     data = json.load(file)
-                out[data["id"]] = data
-    return out
+                out.append((data["id"], data["version"]))
+    return tuple(out)
+
+
+def published_versions() -> Dict[str, str]:
+    """``{package id: version}`` of the statements tricc_oo ships. A version is a release fact, not a
+    declaration: it is bumped in the published files with the CHANGELOG and never generated, so it is the
+    one field read from the published copies (the runtime takes everything else from the code)."""
+    return dict(_published_versions())
+
+
+def code_statement(strategy: str) -> Optional[Dict[str, Any]]:
+    """The flattened statement of the registered output strategy ``strategy``, built from its own ``capabilities``
+    and its registered writers (feature/20261226-statements-from-code.md, 2026-12-27): what the runtime reads in
+    place of the generated files. None when the strategy is not registered or has no declaration of its own.
+    The version is the published one (:func:`published_versions`; ``1.0.0`` for a plugin, whose published
+    files tricc_oo does not ship); ``function_docs`` is left out (no reader of a resolved statement needs it)."""
+    import tricc_oo.strategies  # noqa: F401 — the built-in strategies register on import
+    from tricc_oo.strategies.registry import OUTPUT_STRATEGIES
+
+    cls = OUTPUT_STRATEGIES.get(strategy)
+    if cls is None or "capabilities" not in vars(cls):
+        return None
+    return flattened_statement(cls, published_versions(), docs={})
+
+
+def code_statements() -> Dict[str, Dict[str, Any]]:
+    """``{package id: statement}``: :func:`code_statement` of every registered strategy with a declaration."""
+    from tricc_oo.strategies.output.capabilities import declared_classes
+
+    versions = published_versions()
+    statements = (flattened_statement(cls, versions, docs={}) for cls in declared_classes())
+    return {statement["id"]: statement for statement in statements}
 
 
 def _read(path: str) -> Optional[str]:

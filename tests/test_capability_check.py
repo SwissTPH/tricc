@@ -64,13 +64,17 @@ def test_bad_sha256_fails(tmp_path):
     assert exc.value.code == "E_CAPABILITY_FILE"
 
 
-def test_missing_parent_fails(tmp_path, caplog):
+def test_an_unloaded_builtin_parent_resolves_to_the_code(tmp_path, caplog):
+    """2026-12-27: the parent the project does not load is the statement the output declares in code (an unknown
+    package is still ``E_CAPABILITY_EXTENDS``: tests/test_capability_declarations.py)."""
     def drop_fhir(data):
         data["capabilities"] = [e for e in data["capabilities"] if e["package"] != "@tricc/capabilities-fhir"]
 
-    folder = _project(tmp_path, active={"@acme/capabilities-fhir-strict"}, edit=drop_fhir)
+    folder = _project(tmp_path, active={"@acme/capabilities-fhir-strict"}, outputs=("FHIRStrategy",), edit=drop_fhir)
     assert _build(folder, tmp_path, caplog) == 1
-    assert any("E_CAPABILITY_EXTENDS" in r.getMessage() for r in caplog.records)
+    assert not any("CAPABILITY_EXTENDS" in r.getMessage() for r in caplog.records)
+    errors = _codes(caplog, "E_OUTPUT_UNSUPPORTED:")
+    assert errors and all("@acme/capabilities-fhir-strict@1.0.0" in e for e in errors)
 
 
 def test_fhir_errors_and_limit_warning_per_active_statement(tmp_path, caplog):

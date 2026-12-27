@@ -283,9 +283,9 @@ A `dispatch` node in a page is not supported yet (`E_DISPATCH_NODE_UNSUPPORTED`)
 folded at load: `Output()` (the output key: `cht`, `cht_hf`, `fhir`, `opensrp`, …),
 `HasCapability(name)` (a feature, retrieval or prefill context of the output's capability statement),
 `OutputOption(path)` (`outputs.<key>.<path>` after the statement's defaults). Without `capabilities:`
-they read the statement TRICC ships for the output (`tricc_oo/data/capabilities/`). A non-literal
-argument, or `HasCapability` for an output with no statement at all (a plugin), is
-`E_STATIC_UNRESOLVED`.
+they read the statement the output strategy declares in code (its `capabilities`; the
+`capabilities/*/statement.json` files are its published copies). A non-literal argument, or
+`HasCapability` for an output that declares no `capabilities`, is `E_STATIC_UNRESOLVED`.
 
 ## Calculate functions
 

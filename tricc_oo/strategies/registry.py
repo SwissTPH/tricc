@@ -95,9 +95,22 @@ def register_output_strategy(name: str):
             )
         OUTPUT_STRATEGIES[name] = cls
         OUTPUT_STRATEGIES.setdefault(cls.__name__, cls)
+        if "capabilities" not in vars(cls):
+            logger.warning(undeclared_output_message(name))
         return cls
 
     return decorator
+
+
+def undeclared_output_message(name: str) -> str:
+    """The warning for an output strategy registered without ``capabilities`` of its own
+    (feature/20261226-statements-from-code.md, 2026-12-27: statements come from the code only)."""
+    return (
+        f"W_OUTPUT_NO_CAPABILITIES: output strategy '{name}' declares no `capabilities` of its own: no capability "
+        "statement is generated or resolved for it (HasCapability() is unresolved without a project statement, "
+        "Output() is its name). Declare `capabilities = Capabilities(...)` on the class "
+        "(tricc_oo/strategies/output/capabilities.py)."
+    )
 
 
 def register_test_strategy(name: str):

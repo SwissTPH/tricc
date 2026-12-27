@@ -164,10 +164,17 @@ def test_gen_capabilities_script_check_passes_on_the_repository():
 
 
 def test_a_plugin_strategy_generates_its_statement(tmp_path):
+    from tricc_oo.strategies.output.capabilities import Capabilities, CapabilityPart
+
     fhir = OUTPUT_STRATEGIES["FHIRStrategy"]
 
     @register_output_strategy("TestPluginStrategy")
     class _Plugin(fhir):
+        capabilities = Capabilities(
+            key="plugin", description="A plugin output.", package="@acme/capabilities-plugin",
+            add=CapabilityPart(features=("repeat",)),
+        )
+
         @implements(TriccOperator.MATCHES)
         def tricc_operation_matches(self, refs, original_references=None):
             return f"Matches({refs[0]}, {refs[1]})"
@@ -177,21 +184,58 @@ def test_a_plugin_strategy_generates_its_statement(tmp_path):
             raise NotImplementedError("no power")
 
     try:
-        folder = tmp_path / "plugin"
-        folder.mkdir()
-        skeleton = {
-            "$schema": "../statement.schema.json", "id": "@acme/capabilities-plugin", "version": "0.1.0",
-            "strategy": "TestPluginStrategy", "lang": "^1.0.0",
-            "extends": {"package": "@tricc/capabilities-fhir", "version": "^1.0.0"}, "add": {}, "remove": {},
-        }
-        (folder / "statement.json").write_text(json.dumps(skeleton), encoding="utf-8")
-        assert statements.write(str(tmp_path), None) == [str(folder / "statement.json")]
-        written = json.loads((folder / "statement.json").read_text(encoding="utf-8"))
-        assert written["add"] == {"operators": {"MATCHES": ["library"]}, "functions": ["Matches"]}
-        assert written["remove"] == {"operators": {"POWER": ["library"]}}
-        assert statements.stale(str(tmp_path), None) == []
+        path = tmp_path / "capabilities-plugin" / "statement.json"
+        assert str(path) in statements.write(str(tmp_path), None, [_Plugin])
+        written = json.loads(path.read_text(encoding="utf-8"))
+        assert "add" not in written and "remove" not in written  # flattened (statements-from-code §2)
+        assert written["extends"] == {"package": "@tricc/capabilities-fhir", "version": "^1.0.0"}
+        assert "MATCHES" in written["operators"] and "Matches" in written["functions"]
+        assert "library" not in written["operators"].get("POWER", [])
+        assert "repeat" in written["features"]
+        assert statements.stale(str(tmp_path), None, [_Plugin]) == []
     finally:
         OUTPUT_STRATEGIES.pop("TestPluginStrategy", None)
+        OUTPUT_STRATEGIES.pop("_Plugin", None)
+
+
+def test_a_hand_written_statement_is_not_generated(tmp_path):
+    """2026-12-27: statements come from code; a statement under the root no strategy declares is an error, not
+    #209's generated ``add`` / ``remove``."""
+    folder = tmp_path / "plugin"
+    folder.mkdir()
+    skeleton = {
+        "$schema": "../statement.schema.json", "id": "@acme/capabilities-plugin", "version": "0.1.0",
+        "strategy": "FHIRStrategy", "lang": "^1.0.0",
+        "extends": {"package": "@tricc/capabilities-fhir", "version": "^1.0.0"}, "add": {}, "remove": {},
+    }
+    (folder / "statement.json").write_text(json.dumps(skeleton), encoding="utf-8")
+    assert statements.undeclared_statements(str(tmp_path)) == [str(folder / "statement.json")]
+    with pytest.raises(ValueError, match="no output strategy declares"):
+        statements.stale(str(tmp_path), None)
+    result = subprocess.run(
+        [sys.executable, os.path.join(ROOT, "scripts", "gen-capabilities.py"), "--check", "--root", str(tmp_path),
+         "--no-builtin-copies"], capture_output=True, text=True, cwd=ROOT,
+    )
+    assert result.returncode == 1 and "no output strategy declares" in result.stderr
+
+
+def test_gen_capabilities_refuses_a_plugin_strategy_without_capabilities(tmp_path):
+    (tmp_path / "undeclared_plugin.py").write_text(
+        "from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy\n"
+        "from tricc_oo.strategies.registry import register_output_strategy\n\n\n"
+        "@register_output_strategy('UndeclaredPluginStrategy')\n"
+        "class UndeclaredPluginStrategy(BaseOutPutStrategy):\n"
+        "    pass\n",
+        encoding="utf-8",
+    )
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(tmp_path), ROOT, os.environ.get("PYTHONPATH", "")])}
+    result = subprocess.run(
+        [sys.executable, os.path.join(ROOT, "scripts", "gen-capabilities.py"), "--import", "undeclared_plugin",
+         "--root", str(tmp_path / "capabilities"), "--no-builtin-copies"],
+        capture_output=True, text=True, cwd=ROOT, env=env,
+    )
+    assert result.returncode == 1
+    assert "W_OUTPUT_NO_CAPABILITIES: output strategy 'UndeclaredPluginStrategy'" in result.stderr
 
 
 # ---------------------------------------------------------------- docs (§4)

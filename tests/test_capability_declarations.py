@@ -144,8 +144,75 @@ def test_a_project_statement_with_add_and_remove_is_still_resolved_against_its_p
     assert resolved.features == expected.features | {"repeat"}
     assert resolved.retrieval_contexts == expected.retrieval_contexts - {"history"}
     assert resolved.operators == expected.operators
-    with pytest.raises(TriccCapabilityError, match="not loaded"):
-        resolve_statement(child["id"], {child["id"]: child})
+
+
+def test_an_unloaded_builtin_parent_is_the_code_declaration(caplog):
+    """2026-12-27: a project statement's parent that the project does not load resolves to the statement this
+    TRICC declares in code for that package; a version outside the range is a warning, an unknown package an
+    error."""
+    from tricc_oo.converters.capabilities import declared_statement
+
+    child = {
+        "id": "@acme/capabilities-forms", "version": "1.0.0", "strategy": "AcmeStrategy", "lang": "^1.0.0",
+        "extends": {"package": "@tricc/capabilities-xlsform-cht", "version": "^1.0.0"},
+        "add": {"features": ["repeat"]},
+    }
+    code = declared_statement("XLSFormCHTStrategy")
+    resolved = resolve_statement(child["id"], {child["id"]: child})
+    assert resolved.features == code.features | {"repeat"}
+    assert resolved.operators == code.operators
+    assert resolved.chain == [child["id"] + "@1.0.0", code.label]
+    assert "W_CAPABILITY_EXTENDS" not in caplog.text
+
+    resolve_statement(child["id"], {child["id"]: {**child, "extends": {**child["extends"], "version": "^9.0.0"}}})
+    assert "W_CAPABILITY_EXTENDS" in caplog.text and code.version in caplog.text
+
+    unknown = {**child, "extends": {"package": "@acme/capabilities-other", "version": "^1.0.0"}}
+    with pytest.raises(TriccCapabilityError, match="E_CAPABILITY_EXTENDS.*not loaded in this project nor declared"):
+        resolve_statement(child["id"], {child["id"]: unknown})
+
+
+def test_a_loaded_parent_out_of_range_is_still_an_error():
+    committed = _committed()
+    parent = committed["@tricc/capabilities-xlsform-cht"]
+    child = {
+        "id": "@acme/capabilities-forms", "version": "1.0.0", "strategy": "AcmeStrategy", "lang": "^1.0.0",
+        "extends": {"package": parent["id"], "version": "^9.0.0"}, "add": {},
+    }
+    with pytest.raises(TriccCapabilityError, match="the project has"):
+        resolve_statement(child["id"], {parent["id"]: parent, child["id"]: child})
+
+
+def test_the_declared_statement_is_the_published_one():
+    """The runtime reads the code (2026-12-27); the generated copies are the published form of the same thing."""
+    from tricc_oo.converters.capabilities import declared_statement
+
+    committed = _committed()
+    for cls in declared_classes():
+        resolved = resolve_capabilities(cls)
+        code = declared_statement(resolved.strategy)
+        package = gen.package_id(resolved.package)
+        published = resolve_statement(package, committed)
+        assert code.as_dict() == published.as_dict(), package
+        assert (code.id, code.version, code.lang, code.options) == (
+            published.id, published.version, published.lang, published.options), package
+
+
+def test_a_subclass_without_its_own_declaration_has_no_declared_statement(caplog):
+    from tricc_oo.converters.capabilities import declared_statement
+    from tricc_oo.strategies.registry import register_output_strategy
+
+    saved = dict(OUTPUT_STRATEGIES)
+    try:
+        @register_output_strategy("TestUndeclaredStrategy")
+        class _Undeclared(OUTPUT_STRATEGIES["FHIRStrategy"]):
+            pass
+
+        assert "W_OUTPUT_NO_CAPABILITIES: output strategy 'TestUndeclaredStrategy'" in caplog.text
+        assert declared_statement("TestUndeclaredStrategy") is None
+    finally:
+        OUTPUT_STRATEGIES.clear()
+        OUTPUT_STRATEGIES.update(saved)
 
 
 def test_the_options_model_is_the_declared_one():

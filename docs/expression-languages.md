@@ -67,7 +67,8 @@ decision-table call, retrieval and prefill node is checked against each **active
 | `W_OUTPUT_LIMIT`        | over a limit the output has a fallback for (a long table written inline)  |
 | `W_OUTPUT_NO_STATEMENT` | an output to build has no active statement: it is built unchecked         |
 | `E_CAPABILITY_FILE`     | a listed file is missing, fails the schema or its `sha256`                |
-| `E_CAPABILITY_EXTENDS`  | the parent statement is not loaded or its version is out of range         |
+| `E_CAPABILITY_EXTENDS`  | the parent statement is neither loaded nor declared by an output of this TRICC, or a loaded parent's version is out of range |
+| `W_CAPABILITY_EXTENDS`  | the parent is not loaded, so the statement its output declares in code is used, and that version is out of range |
 | `W_CAPABILITY_LANG`     | the statement names a `@tricc/lang` range that excludes this TRICC        |
 
 For FHIR, a condition is checked in the `inline` context (FHIRPath; without the operator the export

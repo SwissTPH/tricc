@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The runtime builds each output's capability statement from its code declaration (`capabilities`), not
+  from the generated `statement.json` copies, which stay as the published form (#210). A project
+  statement that `extends` a package it does not load resolves against the statement this TRICC declares
+  for it (`W_CAPABILITY_EXTENDS` when the version is out of range; it was `E_CAPABILITY_EXTENDS`). Plugins
+  declare `capabilities` in code: a registered output strategy without one logs
+  `W_OUTPUT_NO_CAPABILITIES`, and `gen-capabilities.py` no longer generates `add` / `remove` for a
+  hand-written statement (it fails on it).
 - Output strategies dispatch operators through the `@implements` registry. A writer found only by its
   name `tricc_operation_<operator>` still works, with a `DeprecationWarning`; the base strategy's stubs that
   only raised `NotImplementedError` are gone (an unregistered operator raises the same). The generated

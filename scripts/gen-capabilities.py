@@ -8,8 +8,10 @@ flattened, from each strategy's ``capabilities`` declaration and its registered 
     python scripts/gen-capabilities.py --check   # fails (exit 1) when a committed file is not up to date
 
 The versions are never generated: bump package.json (it is kept) and the CHANGELOG when a statement
-changes (scripts/check-npm-packages.mjs). A plugin strategy generates its own statement the same way:
-import the module that registers it and point at the folder for ``<dir>/statement.json``:
+changes (scripts/check-npm-packages.mjs). A plugin strategy declares ``capabilities`` in code and generates its
+own statement the same way: import the module that registers it and point at the folder for
+``<dir>/statement.json``. A plugin strategy without its own declaration, or a statement under ``--root`` that
+no declaration writes (hand-written), is an error: statements are generated from the code only.
 
     python scripts/gen-capabilities.py --import my_plugin.strategies --root path/to/capabilities --no-builtin-copies
 
@@ -26,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tricc_oo.strategies  # noqa: E402,F401  (registers the built-in strategies)
 from tricc_oo.strategies.output import statements  # noqa: E402
 from tricc_oo.strategies.output.capabilities import declared_classes  # noqa: E402
+from tricc_oo.strategies.registry import OUTPUT_STRATEGIES, undeclared_output_message  # noqa: E402
 
 
 def main(argv=None) -> int:
@@ -46,6 +49,24 @@ def main(argv=None) -> int:
             k for k in declared_classes()
             if any(k.__module__ == m or k.__module__.startswith(m + ".") for m in args.modules)
         ]
+    if args.modules:  # a plugin's strategy without its own declaration gets no statement (2026-12-27)
+        undeclared = [
+            name for name, k in OUTPUT_STRATEGIES.items()
+            if "capabilities" not in vars(k) and name == k.__name__
+            and any(k.__module__ == m or k.__module__.startswith(m + ".") for m in args.modules)
+        ]
+        for name in undeclared:
+            print(f"error: {undeclared_output_message(name)}", file=sys.stderr)
+        if undeclared:
+            return 1
+    try:
+        return _run(args, builtin, classes)
+    except ValueError as error:  # a statement no declaration writes
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+
+
+def _run(args, builtin, classes) -> int:
     if args.check:
         stale = statements.stale(args.root, builtin, classes)
         for path in stale:

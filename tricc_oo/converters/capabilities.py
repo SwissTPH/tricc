@@ -13,7 +13,7 @@ A statement's ``options`` describe the ``tricc.yaml`` ``outputs.<key>`` block it
 (feature/20261217-output-options.md); :func:`check_output_options` checks the blocks of the outputs
 being built against them, merged with the options every output has (``$defs.output_options``).
 
-Codes: ``E_CAPABILITY_FILE``, ``E_CAPABILITY_EXTENDS``, ``W_CAPABILITY_LANG``,
+Codes: ``E_CAPABILITY_FILE``, ``E_CAPABILITY_EXTENDS``, ``W_CAPABILITY_EXTENDS``, ``W_CAPABILITY_LANG``,
 ``E_OUTPUT_UNSUPPORTED``, ``W_OUTPUT_LIMIT``, ``W_OUTPUT_NO_STATEMENT``, ``E_OUTPUT_OPTIONS``,
 ``I_OUTPUT_OPTIONS_UNUSED``.
 """
@@ -241,6 +241,31 @@ def _is_delta(statement: Dict[str, Any]) -> bool:
     return "add" in statement or "remove" in statement or "operators" not in statement
 
 
+def _declared_parent(current: Dict[str, Any], parent: Dict[str, str]) -> Dict[str, Any]:
+    """The parent of a project statement that the project does not load: the statement a registered strategy of
+    this TRICC declares in code for that package (2026-12-27). Its version outside the range is a warning: the
+    code is what this TRICC writes, whatever version the project statement was written against.
+
+    Raises:
+        TriccCapabilityError: ``E_CAPABILITY_EXTENDS`` when no registered strategy declares the package.
+    """
+    from tricc_oo.strategies.output.statements import code_statements
+
+    declared = code_statements().get(parent["package"])
+    if declared is None:
+        raise TriccCapabilityError(
+            "E_CAPABILITY_EXTENDS",
+            f"{current['id']}@{current['version']} extends {parent['package']} {parent['version']}, which is not "
+            "loaded in this project nor declared by an output strategy of this TRICC",
+        )
+    if not satisfies(declared["version"], parent["version"]):
+        logger.warning(
+            f"W_CAPABILITY_EXTENDS: {current['id']}@{current['version']} extends {parent['package']} "
+            f"{parent['version']}; this TRICC declares {declared['version']}, which it resolves against"
+        )
+    return declared
+
+
 def resolve_statement(statement_id: str, statements: Dict[str, Dict[str, Any]]) -> ResolvedStatement:
     """Apply the ``extends`` chain of a statement.
 
@@ -253,8 +278,8 @@ def resolve_statement(statement_id: str, statements: Dict[str, Dict[str, Any]]) 
         statements: The loaded statements by package name (parents included).
 
     Raises:
-        TriccCapabilityError: ``E_CAPABILITY_EXTENDS`` when a parent is not loaded, its version
-            is outside the range, or the chain loops.
+        TriccCapabilityError: ``E_CAPABILITY_EXTENDS`` when a parent is neither loaded nor declared in code
+            (:func:`_declared_parent`), a loaded parent's version is outside the range, or the chain loops.
     """
     chain: List[Dict[str, Any]] = []
     current = statements[statement_id]
@@ -267,12 +292,8 @@ def resolve_statement(statement_id: str, statements: Dict[str, Dict[str, Any]]) 
             raise TriccCapabilityError("E_CAPABILITY_EXTENDS", f"{statement_id}: extends loops at {parent['package']}")
         loaded = statements.get(parent["package"])
         if loaded is None:
-            raise TriccCapabilityError(
-                "E_CAPABILITY_EXTENDS",
-                f"{current['id']}@{current['version']} extends {parent['package']} {parent['version']}, which is not "
-                "loaded in this project",
-            )
-        if not satisfies(loaded["version"], parent["version"]):
+            loaded = _declared_parent(current, parent)
+        elif not satisfies(loaded["version"], parent["version"]):
             raise TriccCapabilityError(
                 "E_CAPABILITY_EXTENDS",
                 f"{current['id']}@{current['version']} extends {parent['package']} {parent['version']}; "
@@ -295,35 +316,22 @@ def resolve_statement(statement_id: str, statements: Dict[str, Dict[str, Any]]) 
     return resolved
 
 
-# ---------------------------------------------------------------- the built-in statements
-
-#: copies of ``capabilities/<package>/statement.json`` shipped with tricc_oo (``tests/test_dmn_dispatch.py``
-#: checks they are the same)
-BUILTIN_STATEMENTS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "capabilities")
+# ---------------------------------------------------------------- the statements declared in code
 
 
-@functools.lru_cache(maxsize=1)
-def _builtin_statements() -> Dict[str, Dict[str, Any]]:
-    out: Dict[str, Dict[str, Any]] = {}
-    if not os.path.isdir(BUILTIN_STATEMENTS_DIR):
-        return out
-    for name in sorted(os.listdir(BUILTIN_STATEMENTS_DIR)):
-        if name.endswith(".json"):
-            with open(os.path.join(BUILTIN_STATEMENTS_DIR, name), encoding="utf-8") as file:
-                data = json.load(file)
-            out[data["id"]] = data
-    return out
+def declared_statement(strategy: str) -> Optional[ResolvedStatement]:
+    """The statement the registered output strategy ``strategy`` declares in code, resolved: built from its own
+    ``capabilities`` and its registered writers (feature/20261226-statements-from-code.md, 2026-12-27), not read
+    from the generated ``statement.json`` copies, which are only the published form. Read by the static functions
+    when the project loads no statement for the output (feature/20261224-dmn-dispatch.md §1.3, C14).
 
+    None for a strategy that is not registered or has no declaration of its own (a subclass that declares
+    none does not take its parent's statement, as it does not take its key).
+    """
+    from tricc_oo.strategies.output.statements import code_statement
 
-def builtin_statement(strategy: str) -> Optional[ResolvedStatement]:
-    """The built-in statement of an output strategy, resolved (``extends`` within the built-in ones); None for a
-    strategy TRICC ships no statement for. Read by the static functions when the project loads no statement for
-    the output (feature/20261224-dmn-dispatch.md §1.3, C14)."""
-    statements = _builtin_statements()
-    for package, data in statements.items():
-        if data.get("strategy") == strategy:
-            return resolve_statement(package, statements)
-    return None
+    data = code_statement(strategy)
+    return resolve_statement(data["id"], {data["id"]: data}) if data is not None else None
 
 
 # ---------------------------------------------------------------- the project's statements

@@ -151,9 +151,11 @@ imported but never registered before).
 - **New output format**: subclass `BaseOutPutStrategy`, implement `generate_base`,
   `generate_relevance`, `generate_calculate`, `generate_export`, `export`, `validate`, decorate with
   `@register_output_strategy("Name")`, import the module in `strategies/__init__.py` (a name
-  reported as unknown at runtime usually means that import is missing). Class attributes
-  `decision_table_calls` and `function_calls` change how the runner loads the project
-  (`runner.run_grouped_export`). The key of the class's own `capabilities` names the `tricc.yaml`
+  reported as unknown at runtime usually means that import is missing). Declare its
+  `capabilities` (below): a registered output strategy without its own declaration logs
+  `W_OUTPUT_NO_CAPABILITIES` and has no capability statement. The declared features
+  `decision_table_calls` and `runtime_segment_dispatch` (`capabilities.declares_feature`) and the class
+  attribute `function_calls` change how the runner loads the project (`runner.run_grouped_export`). The key of the class's own `capabilities` names the `tricc.yaml`
   `outputs.<key>` block the static functions (`Output()`, `OutputOption()`) read when no
   capability statement gives an `options.key`; a subclass that declares none does not inherit it
   (`capabilities.strategy_output_key`).
@@ -169,8 +171,12 @@ imported but never registered before).
 - **New node type**: `TriccNodeType` + model in `models/`, mapping in `converters/drawio_type_map.py`.
 - **Output capabilities**: a strategy declares them with a `capabilities = Capabilities(...)` class
   attribute (`strategies/output/capabilities.py`; options as a pydantic `OutputOptions` model it reads
-  its `tricc.yaml` block through); `scripts/gen-capabilities.py` writes the flattened
-  `capabilities/<dir>/statement.json` and `package.json` (feature/20261226-statements-from-code.md).
+  its `tricc.yaml` block through). The runtime builds the statement from the code
+  (`converters.capabilities.declared_statement`, `strategies/output/statements.code_statement`);
+  `scripts/gen-capabilities.py` writes the same statement, flattened, as the published copies
+  (`capabilities/<dir>/statement.json`, `package.json`, `tricc_oo/data/capabilities/`), and fails on a
+  hand-written statement no class declares (feature/20261226-statements-from-code.md). A plugin declares
+  the same way.
   Statements are validated against `lang/statement.schema.json` (`converters/capabilities.py`).
 - **Test strategies**: `@register_test_strategy` + `BaseTestStrategy`.
 

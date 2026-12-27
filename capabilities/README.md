@@ -48,16 +48,26 @@ everything, after its parent's declaration. `extends` only says where it comes f
 - Translation keys: `description_key` (`output.<key>.description`), a `description_key` on each option
   (`output.<key>.option.<path>`), and the context and feature names (`capability.context.<name>`,
   `capability.feature.<name>`); English texts in `@tricc/lang` `texts/en.json`.
+- These files are the **published (exported) form** only: tricc_oo builds each strategy's statement from
+  its code at run time (`converters.capabilities.declared_statement`) and reads nothing else from these
+  files, nor from the copies it ships, but the version.
 - The script also writes the copies tricc_oo ships (`tricc_oo/data/capabilities/`) and this folder's
   `statement.schema.json` (from `tricc_oo/lang/`); `--check` fails when a file is stale (CI
   `lang-drift`). The version is never generated: bump `version` in the statement (the script carries it
   into `package.json`) and add a `CHANGELOG.md` entry when its content changes; CI
   (`npm-packages`) generates first and checks the generated files.
-- A plugin strategy declares the same way and writes its own statement:
+- A plugin strategy **must** declare `capabilities` the same way (a registered output strategy without
+  its own declaration logs `W_OUTPUT_NO_CAPABILITIES`: it has no statement, so `HasCapability()` cannot
+  be folded for it) and writes its own statement:
   `python scripts/gen-capabilities.py --import my_plugin.strategies --root path/to/capabilities --no-builtin-copies`.
+  The script fails on a plugin strategy without a declaration, and on a `statement.json` under `--root`
+  that no declaration writes: hand-written statements are not generated.
 
 A statement a project writes itself (`tricc.yaml` `capabilities:`) may still list only what it `add`s
-and `remove`s against its `extends` parent; tricc_oo resolves it.
+and `remove`s against its `extends` parent; tricc_oo resolves it. A parent the project loads is used as
+loaded (a version outside the range is `E_CAPABILITY_EXTENDS`); a parent it does not load is the
+statement an output of this TRICC declares in code for that package (a version outside the range is
+`W_CAPABILITY_EXTENDS`); any other parent is `E_CAPABILITY_EXTENDS`.
 
 Publishing: `.github/workflows/publish-capabilities.yml` publishes every package whose version is
 not on npmjs yet, parents first, on a push to `develop` that touches `capabilities/` (or by hand,
