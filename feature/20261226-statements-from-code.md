@@ -72,6 +72,7 @@ None.
 - 2026-12-27: the generated JSON statements are for export only. The runtime resolves a strategy's statement from its code declaration (`capabilities`, `resolve_capabilities`, its `@implements` writers), never from `capabilities/*/statement.json` or `tricc_oo/data/capabilities/*.json`; those stay as the published copies, drift-checked by `gen-capabilities`. The version, a release fact that is never generated, is the one field still read from the shipped copy (@delcroip).
 - 2026-12-27: a project statement's `extends` (package + version range) resolves to the parent the project loads when it loads one (a version outside the range stays `E_CAPABILITY_EXTENDS`); otherwise to the statement an output strategy of this TRICC declares in code for that package, a version outside the range being the warning `W_CAPABILITY_EXTENDS`; any other package is `E_CAPABILITY_EXTENDS` (@delcroip).
 - 2026-12-27: plugins declare `capabilities` in code; no hand-written statement is generated. #209's `add` / `remove` generation path (`statements.generate_statement`, `_delta`, `generated_files`) is removed; a registered output strategy without its own declaration logs `W_OUTPUT_NO_CAPABILITIES`, and `gen-capabilities` fails on it (`--import`) or on a `statement.json` under `--root` that no declaration writes (@delcroip).
+- 2026-12-27: the capability and output messages (`E_OUTPUT_UNSUPPORTED`, `W_OUTPUT_LIMIT`, `E_CAPABILITY_FILE`, `E_CAPABILITY_EXTENDS`, `W_CAPABILITY_EXTENDS`, `W_CAPABILITY_LANG`, `E_OUTPUT_UNKNOWN`) are defined once in `@tricc/lang` `errors.json` and rendered from there by tricc_oo and DrawTRICC; `W_OUTPUT_NO_CAPABILITIES` and `W_OUTPUT_NO_STATEMENT` stay tricc_oo-only (Shared messages, below) (@delcroip).
 
 ### Implementation (2026-12-26)
 
@@ -140,3 +141,24 @@ None.
   (`undeclared_statements`), and `gen-capabilities.py` reports it, and a plugin strategy without a
   declaration, as an error (exit 1). `dump_statement` no longer writes `add` / `remove` parts, and
   `texts()` reads only the declared strategies.
+
+### Shared messages (2026-12-27)
+
+The capability and output codes are written once, in `@tricc/lang` 1.8.0 `errors.json` `messages` (with
+`message_cases` for the export and editor surfaces), so tricc_oo and DrawTRICC show the same text:
+`E_OUTPUT_UNSUPPORTED`, `W_OUTPUT_LIMIT`, `E_CAPABILITY_FILE`, `E_CAPABILITY_EXTENDS`, `W_CAPABILITY_EXTENDS`,
+`W_CAPABILITY_LANG` and `E_OUTPUT_UNKNOWN` (a block's `outputs`, feature/20261111-block-params-and-start-node.md).
+
+- tricc_oo renders them with `lang_data.render_message(code, "export", …)`: `converters.capabilities`
+  (`capability_message`, `file_error`, `extends_error`, `_unsupported`, the limit check, `load_project_statements`,
+  `_declared_parent`), `runner.resolve_capability_statements`, and `models.params.output_unknown_message`
+  (`Template.check_outputs`, `drawio_params._outputs`). The log keeps the `CODE: ` prefix and the same facts;
+  an operator the output writes in only some contexts reads `Max in inline expressions`.
+- Values: `E_OUTPUT_UNSUPPORTED` node, construct, strategy, statement; `W_OUTPUT_LIMIT` node, table, rows,
+  strategy, limit, statement; `E_CAPABILITY_FILE` file, reason; `E_CAPABILITY_EXTENDS` statement, parent, range,
+  reason; `W_CAPABILITY_EXTENDS` statement, parent, range, declared; `W_CAPABILITY_LANG` statement, range, lang;
+  `E_OUTPUT_UNKNOWN` where, reason. A `reason` is the side's own text (a value, not shared).
+- Not shared: `W_OUTPUT_NO_CAPABILITIES` and `W_OUTPUT_NO_STATEMENT` (plugin developers, export only).
+  `E_TEXT_REFERENCE_UNKNOWN` (SwissTPH/tricc#217) is not part of this change.
+- Tests: `tests/test_capability_declarations.py` (each shared code has both surfaces; the logged and raised texts
+  equal `render_message`), and every `message_cases` entry through `tests/test_builtin_tables_lang.py`.

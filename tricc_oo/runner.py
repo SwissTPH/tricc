@@ -298,7 +298,9 @@ def resolve_capability_statements(in_filepath: str, project_config: TriccProject
         return []
     project_root = find_project_root(in_filepath)
     if not project_root:
-        raise TriccCapabilityError("E_CAPABILITY_FILE", "tricc.yaml capabilities require a local project folder")
+        from tricc_oo.converters.capabilities import file_error
+
+        raise file_error("tricc.yaml", "its capabilities require a local project folder")
     return load_project_statements(project_root, project_config.capabilities)
 
 

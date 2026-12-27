@@ -49,6 +49,25 @@ TABLE_OPERATORS = ("DMN", "TUPLE", "ZSCORE", "IZSCORE", "DMN_CALL")
 INLINE_ATTRIBUTES = ("relevance", "applicability", "trigger")
 
 
+def capability_message(code: str, **values: Any) -> str:
+    """The ``errors.json`` message of a capability or output code, for the export surface (without the code)."""
+    from tricc_oo.converters.lang_data import render_message
+
+    return render_message(code, "export", **values)
+
+
+def file_error(file: str, reason: str) -> "TriccCapabilityError":
+    """``E_CAPABILITY_FILE`` for a statement file (or ``tricc.yaml``) that cannot be used."""
+    return TriccCapabilityError("E_CAPABILITY_FILE", capability_message("E_CAPABILITY_FILE", file=file, reason=reason))
+
+
+def extends_error(statement: str, parent: Dict[str, str], reason: str) -> "TriccCapabilityError":
+    """``E_CAPABILITY_EXTENDS``: ``statement`` (label) cannot be resolved against ``parent`` (``extends``)."""
+    return TriccCapabilityError("E_CAPABILITY_EXTENDS", capability_message(
+        "E_CAPABILITY_EXTENDS", statement=statement, parent=parent["package"], range=parent["version"], reason=reason,
+    ))
+
+
 class TriccCapabilityError(ValueError):
     """A statement cannot be used (``E_CAPABILITY_FILE``, ``E_CAPABILITY_EXTENDS``), or the
     project uses constructs an active statement does not support (``E_OUTPUT_UNSUPPORTED``)."""
@@ -133,7 +152,7 @@ def validate_statement(data: Any, where: str = "statement") -> None:
     if errors:
         error = errors[0]
         path = "/".join(str(p) for p in error.absolute_path) or "(root)"
-        raise TriccCapabilityError("E_CAPABILITY_FILE", f"{where}: {path}: {error.message}")
+        raise file_error(where, f"{path}: {error.message}")
 
 
 def sha256_of(path: str) -> str:
@@ -153,14 +172,14 @@ def load_statement_file(path: str, sha256: Optional[str] = None) -> Dict[str, An
         TriccCapabilityError: ``E_CAPABILITY_FILE`` (missing, bad JSON, bad checksum, schema).
     """
     if not os.path.isfile(path):
-        raise TriccCapabilityError("E_CAPABILITY_FILE", f"{path}: file not found")
+        raise file_error(path, "file not found")
     if sha256 and sha256_of(path) != sha256.lower():
-        raise TriccCapabilityError("E_CAPABILITY_FILE", f"{path}: sha256 does not match tricc.yaml")
+        raise file_error(path, "sha256 does not match tricc.yaml")
     try:
         with open(path, encoding="utf-8") as file:
             data = json.load(file)
     except ValueError as exc:
-        raise TriccCapabilityError("E_CAPABILITY_FILE", f"{path}: not JSON ({exc})") from None
+        raise file_error(path, f"not JSON ({exc})") from None
     validate_statement(data, path)
     return data
 
@@ -253,16 +272,15 @@ def _declared_parent(current: Dict[str, Any], parent: Dict[str, str]) -> Dict[st
 
     declared = code_statements().get(parent["package"])
     if declared is None:
-        raise TriccCapabilityError(
-            "E_CAPABILITY_EXTENDS",
-            f"{current['id']}@{current['version']} extends {parent['package']} {parent['version']}, which is not "
-            "loaded in this project nor declared by an output strategy of this TRICC",
+        raise extends_error(
+            f"{current['id']}@{current['version']}", parent,
+            "it is not loaded in this project nor declared by an output strategy of this TRICC",
         )
     if not satisfies(declared["version"], parent["version"]):
-        logger.warning(
-            f"W_CAPABILITY_EXTENDS: {current['id']}@{current['version']} extends {parent['package']} "
-            f"{parent['version']}; this TRICC declares {declared['version']}, which it resolves against"
-        )
+        logger.warning("W_CAPABILITY_EXTENDS: " + capability_message(
+            "W_CAPABILITY_EXTENDS", statement=f"{current['id']}@{current['version']}", parent=parent["package"],
+            range=parent["version"], declared=declared["version"],
+        ))
     return declared
 
 
@@ -289,16 +307,14 @@ def resolve_statement(statement_id: str, statements: Dict[str, Dict[str, Any]]) 
         if not parent or not _is_delta(current):
             break
         if parent["package"] in [c["id"] for c in chain]:
-            raise TriccCapabilityError("E_CAPABILITY_EXTENDS", f"{statement_id}: extends loops at {parent['package']}")
+            raise extends_error(f"{current['id']}@{current['version']}", parent,
+                                f"the extends chain of {statement_id} loops at {parent['package']}")
         loaded = statements.get(parent["package"])
         if loaded is None:
             loaded = _declared_parent(current, parent)
         elif not satisfies(loaded["version"], parent["version"]):
-            raise TriccCapabilityError(
-                "E_CAPABILITY_EXTENDS",
-                f"{current['id']}@{current['version']} extends {parent['package']} {parent['version']}; "
-                f"the project has {loaded['version']}",
-            )
+            raise extends_error(f"{current['id']}@{current['version']}", parent,
+                                f"the project has {loaded['version']}")
         current = loaded
     top = chain[0]
     resolved = ResolvedStatement(
@@ -359,12 +375,11 @@ def load_project_statements(project_root: str, entries: Sequence[Any], lang: Opt
     for entry in entries:
         path = os.path.normpath(os.path.join(project_root, entry.file))
         if os.path.commonpath([os.path.abspath(path), os.path.abspath(project_root)]) != os.path.abspath(project_root):
-            raise TriccCapabilityError("E_CAPABILITY_FILE", f"{entry.file}: outside the project folder")
+            raise file_error(entry.file, "outside the project folder")
         data = load_statement_file(path, entry.sha256)
         if data["id"] != entry.package or data["version"] != entry.version:
-            raise TriccCapabilityError(
-                "E_CAPABILITY_FILE",
-                f"{entry.file} holds {data['id']}@{data['version']}, tricc.yaml says {entry.package}@{entry.version}",
+            raise file_error(
+                entry.file, f"it holds {data['id']}@{data['version']}, tricc.yaml says {entry.package}@{entry.version}",
             )
         statements[entry.package] = data
     resolved = []
@@ -373,10 +388,9 @@ def load_project_statements(project_root: str, entries: Sequence[Any], lang: Opt
             continue
         statement = resolve_statement(entry.package, statements)
         if not satisfies(lang, statement.lang):
-            logger.warning(
-                f"W_CAPABILITY_LANG: {statement.label} names operators and functions of @tricc/lang "
-                f"{statement.lang}; this TRICC uses {lang}"
-            )
+            logger.warning("W_CAPABILITY_LANG: " + capability_message(
+                "W_CAPABILITY_LANG", statement=statement.label, range=statement.lang, lang=lang,
+            ))
         resolved.append(statement)
     return resolved
 
@@ -400,9 +414,11 @@ class CapabilityIssue:
 
 
 def _unsupported(statement: ResolvedStatement, node: str, construct: str, what: str) -> CapabilityIssue:
+    """``E_OUTPUT_UNSUPPORTED``: ``node`` uses ``what`` (as an author reads it; ``construct`` is its key)."""
     return CapabilityIssue(
         "E_OUTPUT_UNSUPPORTED", statement.label, statement.strategy, node, construct,
-        f"{node} uses {what}, which the {statement.strategy} output ({statement.label}) cannot write",
+        capability_message("E_OUTPUT_UNSUPPORTED", node=node, construct=what, strategy=statement.strategy,
+                           statement=statement.label),
     )
 
 
@@ -436,8 +452,8 @@ def _check_expression(statement: ResolvedStatement, project: Any, node_label: st
             if limit is not None and rows > limit:
                 issues.append(CapabilityIssue(
                     "W_OUTPUT_LIMIT", statement.label, statement.strategy, node_label, f"DMN({table_id})",
-                    f"{node_label} calls decision table {table_id!r} ({rows} rows): the {statement.strategy} output "
-                    f"writes it inline, over its limit of {limit} rows",
+                    capability_message("W_OUTPUT_LIMIT", node=node_label, table=table_id, rows=rows,
+                                       strategy=statement.strategy, limit=limit, statement=statement.label),
                 ))
             continue
         if op.operator == TriccOperator.NATIVE:
@@ -446,13 +462,9 @@ def _check_expression(statement: ResolvedStatement, project: Any, node_label: st
                 issues.append(_unsupported(statement, node_label, function, f"{function}()"))
             continue
         if not statement.writes(name, context):
-            where = f" {context}" if context and len(statement.contexts) > 1 else ""
+            where = f" in {context} expressions" if context and len(statement.contexts) > 1 else ""
             label = name.replace("_", " ").title().replace(" ", "")
-            issues.append(CapabilityIssue(
-                "E_OUTPUT_UNSUPPORTED", statement.label, statement.strategy, node_label, name,
-                f"{node_label} uses {label}, which the {statement.strategy} output cannot write{where} "
-                f"({statement.label})",
-            ))
+            issues.append(_unsupported(statement, node_label, name, f"{label}{where}"))
     return issues
 
 
