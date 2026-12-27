@@ -2,7 +2,7 @@
 
 | Field             | Value |
 | ----------------- | ----- |
-| **Status**        | Approved (2026-12-24, RFC #207); phases 1–2 implemented on `feature/dmn-dispatch`, review fixes per the shared contract C1–C15 (2026-12-24) |
+| **Status**        | Approved (2026-12-24, RFC #207); phases 1–2 implemented on `feature/dmn-dispatch`, review fixes per the shared contract C1–C15 (2026-12-24); amended 2026-12-27 (`OutputStrategy()`, `inline` dispatch) on `feature/dispatch-amend` |
 | **Branch target** | `feature/dmn-dispatch` → `develop` |
 | **Scope**         | `tricc_oo/models` (`project_config`: interventions, decision tables), `strategies/input/yaml.py`, `strategies/input/drawio.py`, `converters/decision_table.py`, `converters/cql_to_operation.py` (static functions), the static evaluator (lib phase 6), the walkthrough, `strategies/output/base_output_strategy.py`, `capabilities/*` (`runtime_segment_dispatch` feature), `tricc_oo/lang/errors.json` |
 | **Related**       | `../tricc-frontend/feature/20260826-deduced-process-wrapper.md` (taken up in §2.1); `20261111-block-params-and-start-node.md` §7 (static evaluation and pruning, phase 6), §18 (closed blocks); `20261123-decision-tables.md` (tables, hit policies, IFS expansion); `20261123-dmn-named-overrides.md` (binding inputs by name); `20261217-output-options.md` (RFC #197, output options); `../RFC-block-kinds-draft.md` (abstract blocks, `kind`); `../tricc-frontend/feature/20261028-snippets-tab-and-params.md` §7 (Configuration choice, preview) |
@@ -56,10 +56,11 @@ most one row is chosen.
 ### What it looks like
 
 An implementer adds a table `registration_variant` and replaces the segment's Go to with a
-dispatch node that binds `registry` to `HasCapability('patient')` and `output` to `Output()`. On
+dispatch node that binds `registry` to `HasCapability('patient')` and `outputStrategy` to
+`OutputStrategy()`. On
 the canvas the node shows:
 
-| Has a patient registry | Output | Calls |
+| Has a patient registry | Output strategy | Calls |
 | --- | --- | --- |
 | yes | cht, cht_hf | Registration (CHT contact) |
 | yes | - | Registration (FHIR) |
@@ -95,7 +96,7 @@ runtime_abstract: null             # or the id of an abstract block (§4); any o
 on_no_match: error                 # error (default) or skip
 inputs:
   - { name: registry, type: boolean }
-  - { name: output,   type: string }
+  - { name: outputStrategy, type: string }
 outputs:
   - { name: target, type: activity }   # an activity, block or segment id of the project
   # - { name: args.site, type: string } # per-row block arguments (§3.3), only when runtime_abstract is null
@@ -126,22 +127,25 @@ input names exactly, case included (C11).
 ```yaml
 inputs:
   registry: "HasCapability('patient')"
-  output: "Output()"
+  outputStrategy: "OutputStrategy()"
 ```
 
 **1.3 Static functions.** Known at export, one value per output being built:
 
 | Function | Value |
 | --- | --- |
-| `Output()` | the key of the output's capability statement (`cht`, `cht_hf`, `fhir`, `opensrp`, …; RFC #197 §1.3) |
+| `OutputStrategy()` | the key of the output's capability statement (`cht`, `cht_hf`, `fhir`, `opensrp`, …; RFC #197 §1.3) |
 | `HasCapability(name)` | true when `name` is in the statement's `features`, `retrieval_contexts` or `populate_contexts` |
 | `OutputOption(path)` | the value of `outputs.<key>.<path>` after defaults (RFC #197), or null |
 
 They are static in the sense of lib §7.1, like a parameter (`{{p}}`), and **allowed in any
 expression**. When `tricc.yaml` has no `capabilities:` (or none for that output) they read the
 statement TRICC ships for the output (`tricc_oo/data/capabilities/`, copies of `capabilities/*`), so
-`HasCapability()` is never unresolved for a known output (C14). The static evaluator folds them wherever they appear (opportunistic folding, lib
-§7.3); a static decision (Configuration choice) or a static dispatch requires them to fold.
+`HasCapability()` is never unresolved for a known output (C14). `HasCapability()` is the main tool to
+choose by output; `OutputStrategy()` is the option when a capability does not say it. (It was called
+`Output()` until 2026-12-27, never released: an input called "output" next to the table's output
+column, `target`, confused authors. There is no alias; `Output()` is now an unknown function.) The
+static evaluator folds them wherever they appear (opportunistic folding, lib §7.3); a static decision (Configuration choice) or a static dispatch requires them to fold.
 
 ### 2. Segments in the intervention, and dispatch between them
 
@@ -154,7 +158,7 @@ interventions:
     segments:
       - process: registration
         dispatch: registration_variant
-        inputs: { registry: "HasCapability('patient')", output: "Output()" }
+        inputs: { registry: "HasCapability('patient')", outputStrategy: "OutputStrategy()" }
       - { process: registration, activity: follow-up-child }      # a 2nd segment of the same process
       - { process: registration, activity: danger-signs }
       - { process: history-and-physical, activity: weight-measurement }
@@ -249,17 +253,29 @@ interventions:
   - **On / off** (C1): exactly one real target left, and the alternative is nothing (the other rows
     left have a `null` target, or no row matches). It is not a switch: **every output** writes the
     target's row condition as the relevance of the generated segment page, which gates its call and
-    its end, so the rest of the process chain goes on when the segment is skipped. No
-    `W_DISPATCH_FIRST`. A table whose `on_no_match` is `error` but whose only row left holds under a
-    condition is an on / off too: a run-time no match cannot raise `E_DISPATCH_NO_MATCH`.
-  - **Switch**: two real targets or more. An output whose statement has the feature
-    `runtime_segment_dispatch` gets the entry as a dispatch (the remaining rows, their conditions and
-    targets) and writes the choice itself. It is not turned into one applicability per target: that
-    would hide the choice from the author and lose the exclusivity check. Any other output uses the
-    first row left (which may be `null`), with `W_DISPATCH_FIRST`.
+    its end, so the rest of the process chain goes on when the segment is skipped. A table whose
+    `on_no_match` is `error` but whose only row left holds under a condition is an on / off too: a
+    run-time no match cannot raise `E_DISPATCH_NO_MATCH`.
+  - **Switch**: two real targets or more, and the output's statement has the feature
+    `runtime_segment_dispatch` (FHIR, OpenSRP): it gets the entry as a dispatch (the remaining rows,
+    their conditions and targets) and writes the choice itself. It is not turned into one
+    applicability per target: that would hide the choice from the author and lose the exclusivity
+    check.
+  - **Inline** (2026-12-27, replaces the former `first` kind and `W_DISPATCH_FIRST`): two real
+    targets or more, on an output **without** `runtime_segment_dispatch` (ODK, CHT, …). Every target
+    is inlined as its own segment page, with its row's condition as the page's relevance, made
+    exclusive by the hit policy: under `first` a row's condition and not the earlier rows'
+    conditions (`exclusive_conditions(rows, "first")`), under `unique` the row's condition. This
+    generalises the on / off kind (one target, a relevance on every output) to several targets; the
+    choice stays visible in the table and the hit policy keeps it exclusive. Pages are named as
+    for a switch (`…__<activity>`, `__r<row>`). An activity reachable from several inlined targets
+    keeps one instance per target page, as two segments of the same process already do; its
+    question names stay unique in the form (the suffixes of repeated pages). Nothing reachable
+    from a target is left out: the targets are all built. `W_DISPATCH_PROVIDES` lists, per target,
+    the concepts the other targets ask and it does not, as for a switch.
 - **One algorithm** (C8). `resolve_entry` (`tricc_oo/converters/segments/dispatch.py`) is the reference;
   `tests/data/dispatch_vectors.json` holds cases `{name, table, entry_inputs, output,
-  statement_features, expected}` (`static`, `onoff`, `switch`, `first`, `error`) and a numbering
+  statement_features, expected}` (`static`, `onoff`, `switch`, `inline`, `error`) and a numbering
   section (custom processes, entries, numbers). tricc-frontend copies the file unchanged into its
   tests, and its preview uses the same algorithm.
 - Targets and arguments: every row target must exist (`E_DISPATCH_TARGET_UNKNOWN`), an `args.<p>`
@@ -271,9 +287,8 @@ interventions:
   `extends` FHIR). FHIR writes one Questionnaire per remaining target, each started by its
   row condition; a concept that only some targets ask is simply missing from the encounter when
   another target ran. The export lists those concepts per target (`W_DISPATCH_PROVIDES`). The
-  XLSForm outputs do not declare it: building every target into one form
-  would make their same-name concepts merge across targets (versions, inheritance), which is not
-  worth it here.
+  XLSForm outputs do not declare it: they inline every target (above), each target page with its
+  own instances, so same-name concepts of two targets do not merge.
 - **Applicability at export.** An activity whose applicability folds to `false` for an output is
   dropped from that output's build, with the activities reached only from it: a segment entry's
   activity, and a dispatch target (it counts as `null` for that output). **Not done yet**: an
@@ -291,7 +306,7 @@ ship first (phase 1).
 - id: n_registration
   type: dispatch
   table: registration_variant
-  inputs: { registry: "HasCapability('patient')", output: "Output()" }
+  inputs: { registry: "HasCapability('patient')", outputStrategy: "OutputStrategy()" }
   args: { }                        # block arguments for every row (optional)
   intent: Registration depends on where the form runs
 ```
@@ -362,7 +377,7 @@ and abstract blocks (block-kinds RFC).
 | `E_DISPATCH_TABLE_IN_EXPRESSION` | error | `DMN(…)` on a dispatch table |
 | `E_DISPATCH_HIT_POLICY` | error | the hit policy of a dispatch table is not `unique` or `first` (`collect` included) |
 | `E_DMN_OVERLAP` | error | (existing) two rows of a `unique` table can match together |
-| `E_CALL_ARG_UNKNOWN` | error | (existing) a binding names no input of the table (names match exactly, case included) |
+| `E_CALL_ARG_UNKNOWN` | error | (existing) a binding names no input of the table (names match exactly, case included), e.g. a segment row passing `outputStrategy` to a table without that input |
 | `E_DISPATCH_INPUT_UNBOUND` | error | an input the dispatch does not bind and whose column has no `concept` |
 | `E_STATIC_UNRESOLVED` | error | (lib §7.3) a binding of a static page dispatch does not fold |
 | `E_DISPATCH_NO_MATCH` | error | no row is left for an output, and `on_no_match` is `error` |
@@ -372,7 +387,6 @@ and abstract blocks (block-kinds RFC).
 | `E_SEGMENT_MIXED` | error | an intervention has `segments:` and also lists a page rooted by `start` that no entry runs |
 | `E_SEGMENT_ENTRY` | error | an entry has both or neither of `activity` and `dispatch`, or a field outside §2.1 (`applicability` included), names an activity the project does not have, or two targets of its switch give the same page id (`a.b`, `a_b`) |
 | `E_SEGMENT_PROCESS_FULL` | error | more than nine entries of one process in an intervention |
-| `W_DISPATCH_FIRST` | warning | intervention dispatch, 2+ real targets left, the output lacks `runtime_segment_dispatch` |
 | `W_ACTIVITY_ID_DUPLICATE` | warning | two different files define the same activity id (both named) |
 | `W_DISPATCH_PROVIDES` | warning | targets of a static dispatch, or the targets left in a runtime segment dispatch, do not produce the same concepts; lists them per target |
 | `W_STATIC_EMPTY_PATH` | warning | (lib §7.5) `on_no_match: skip` left no target in a page |
@@ -380,22 +394,26 @@ and abstract blocks (block-kinds RFC).
 
 Messages go to `tricc_oo/lang/errors.json` with `fix.export` / `fix.editor` and `message_cases`,
 shared with DrawTRICC: its pending messages (`pending-lang.ts`) are copied verbatim (same codes, same
-placeholders), so switching to `@tricc/lang` 1.4.0 changes nothing visible (C15).
+placeholders), so switching to `@tricc/lang` 1.5.0 changes nothing visible (C15).
 
 ### 6. Tests
 
 - Tables: no inputs, a `null` target, the `activity` column, `args.*` columns, `runtime_abstract`, `on_no_match`; a dispatch
   table used in `DMN(…)`.
 - Bindings: by name, unbound input from its concept, unknown name.
-- Static functions: `Output()`, `HasCapability()`, `OutputOption()` per statement, including
-  `extends` (CHT HF from CHT) and option defaults; folded in an ordinary condition.
+- Static functions: `OutputStrategy()`, `HasCapability()`, `OutputOption()` per statement, including
+  `extends` (CHT HF from CHT) and option defaults; folded in an ordinary condition; `Output()` is not a
+  static function (it does not fold).
 - Intervention segments: built segment pages (ids stable across builds, calls); two entries
   with the same process numbered 300, 301 in list order; custom processes (after X, without after); `process` from the activity's process label; an old `process` read as a label;
   a `start` root read as `activity_start`; the computed activity list; an intervention without
   `segments:` builds as today; `E_SEGMENT_*`; equivalence: Global with drawn segment pages and
   with entries gives the same forms.
 - Intervention dispatch: one row, no row (error / skip), several rows with and without
-  `runtime_segment_dispatch`; activities reached only from a left-out segment are not built; on / off
+  `runtime_segment_dispatch` (switch, inline); activities reached only from a left-out segment are not
+  built (a target left out at export; never under inline); a dispatch on a question of an earlier
+  segment built for XLSForm (both targets, each page with its exclusive relevance) and FHIR (switch);
+  a binding to an input the table does not declare (`E_CALL_ARG_UNKNOWN`); on / off
   built on CHT and FHIR (the segment skipped when its condition is false, the chain going on); a
   `first` table with several conditional rows on FHIR; `outputs.<key>.interventions` with segments;
   draw.io activities through segments; interventions with and without `segments:` in one project; a
@@ -515,6 +533,32 @@ None.
   (`W_DISPATCH_FIRST`). The row number is added only in this case: two different activities whose
   page ids coincide (`a.b`, `a_b`) stay `E_SEGMENT_ENTRY`. Replaces the 2026-12-26 `E_DISPATCH_ARGS`
   rule (review of #208, @delcroip).
+- 2026-12-27: rename the static function `Output()` to `OutputStrategy()` (the input column
+  authors write becomes e.g. `outputStrategy: OutputStrategy()`), with no deprecated alias and no
+  warning: `Output()` was never released or used, so it is simply an unknown function now. Reason:
+  an input called "output" next to the table's output column (`target`) confuses authors;
+  `HasCapability` is the main tool, `OutputStrategy()` an option (@delcroip).
+- 2026-12-27: a segment row passing an input the dispatch table does not declare stays an error
+  (`E_CALL_ARG_UNKNOWN`): no change; both repos agree and a test covers it (a shared vector)
+  (@delcroip).
+- 2026-12-27: live dispatch fallback: a dispatch whose inputs are only known on the device, on an
+  output without the feature `runtime_segment_dispatch` (ODK, CHT, …), no longer takes the first row
+  with `W_DISPATCH_FIRST`. Every target is inlined as its own segment page with its row's condition as
+  relevance, made exclusive per the hit policy (`first`: a row's condition and not the earlier rows'
+  conditions, as `exclusive_conditions(rows, "first")` computes; `unique`: the row's condition). This
+  generalises the `onoff` kind (one target, relevance on every output) to several targets; the kind is
+  `inline` (replaces `first`; `static`, `onoff`, `switch` stay). Outputs with
+  `runtime_segment_dispatch` (FHIR, OpenSRP) keep `switch`. Activities reachable from several inlined
+  targets: each target page keeps its own instance (as two segments of the same process already do);
+  question names stay unique in the XLSForm (suffixes as for repeated pages), and nothing reachable
+  from a target is dropped (the rule "activities reached only from targets left out are not built"
+  does not apply to inline). `W_DISPATCH_FIRST` is retired: removed from `errors.json` and its message
+  cases (no catalogue test requires a code to stay) (@delcroip).
+- 2026-12-27 (choices made while amending, closest to the decisions above): an `inline` vector's
+  `expected` has the shape of a `switch` one (`targets`, and `rows` when one activity has several sets
+  of `args.*`); an inline dispatch reports `W_DISPATCH_PROVIDES` as a switch does; `@tricc/lang` 1.5.0. The spec keeps its file
+  name (amendments on this branch, as the 2026-12-26 and 2026-12-27 review decisions, do not rename
+  it, so the many references in code, lang files and the editor stay valid).
 - 2026-12-26: an empty, `-` or `null` cell of an `args.<p>` column gives no argument, as a target cell
   gives no target (C9): the entry's own `args` value is kept (review of #208).
 - 2026-12-26: the names of every entry (activity, dispatch table, row targets) are checked before the
