@@ -68,6 +68,11 @@ decision-table call, retrieval and prefill node is checked against each **active
 | `E_CAPABILITY_EXTENDS`  | the parent statement is not loaded or its version is out of range         |
 | `W_CAPABILITY_LANG`     | the statement names a `@tricc/lang` range that excludes this TRICC        |
 
+`W_OUTPUT_LIMIT` reads the statement's `limits.inline_decision_table_rows` (FHIR declares 50; an
+output that declares none has no limit). It is checked where the output writes a table inline:
+every call when the output has no `decision_table_calls`; otherwise a call in CQL, a `DMNList`
+call, and a table of at most `decision_table_max_inline_rows` rows in FHIRPath.
+
 For FHIR, a condition is checked in the `inline` context (FHIRPath; without the operator the export
 only warns and drops the condition), a calculation in either context (the writer picks FHIRPath
 or CQL). The check does not know which calculations the export later prunes as unused.
