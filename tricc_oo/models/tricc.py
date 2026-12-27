@@ -85,6 +85,10 @@ class TriccNodeCalculateBase(TriccNodeBaseModel):
 
 class TriccNodeActivity(TriccNodeBaseModel):
     tricc_type: TriccNodeType = TriccNodeType.activity
+    # an instance scope (feature/20261224-dmn-dispatch.md §2.2, inline): the activities this one reaches
+    # through Go to calls of the default instance get this instance number, so a target page of an inline
+    # dispatch keeps its own instance of everything it reaches
+    instance_scope: Optional[int] = None
     # starting point of the activity
     root: TriccNodeBaseModel
     # edge list

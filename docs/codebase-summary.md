@@ -152,7 +152,7 @@ imported but never registered before).
   reported as unknown at runtime usually means that import is missing). Class attributes
   `decision_table_calls` and `function_calls` change how the runner loads the project
   (`runner.run_grouped_export`). `output_key` names the `tricc.yaml` `outputs.<key>` block the
-  static functions (`Output()`, `OutputOption()`) read when no capability statement gives an
+  static functions (`OutputStrategy()`, `OutputOption()`) read when no capability statement gives an
   `options.key`; each strategy sets its own, a subclass does not inherit it
   (`capabilities.strategy_output_key`).
 - **New input format**: subclass `BaseInputStrategy`, set `file_extensions`, implement `load` and

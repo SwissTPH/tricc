@@ -294,6 +294,9 @@ class YamlActivity(YamlModel):
     # (feature/20261125-requires-and-implied-retrievals.md §1); extension contract (§9): read, not used yet
     requires: List[Any] = Field(default_factory=list)
     extension: Optional[Dict[str, Any]] = None
+    # a segment page of an inline dispatch target (written by converters/segments, never by authors): the
+    # instance its call and the activities it reaches take (feature/20261224-dmn-dispatch.md §2.2)
+    instance_scope: Optional[int] = Field(default=None, alias="x-tricc-instance-scope")
 
     # whether ``title`` was written (it defaults to the id)
     _title_given: bool = PrivateAttr(default=False)
@@ -1045,6 +1048,7 @@ class YamlStrategy(BaseInputStrategy):
         # The model copied both collections on construction; hand it the complete ones.
         activity.nodes = nodes
         activity.edges = edges
+        activity.instance_scope = yaml_act.instance_scope
         nodes = activity.nodes
 
         # Wire root to activity

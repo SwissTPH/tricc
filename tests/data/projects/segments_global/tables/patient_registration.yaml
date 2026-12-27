@@ -1,7 +1,7 @@
 id: patient_registration
 hit_policy: first
 inputs:
-  - name: output
+  - name: outputStrategy
     type: string
   - name: hasPatientRecord
     type: boolean

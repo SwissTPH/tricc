@@ -294,6 +294,7 @@ class DrawioStrategy(BaseInputStrategy):
                 # them after inject — then edges exist but prev_nodes stay empty/stale
                 # (especially when the caller page is itself an activity instance).
                 clone = clone_activity_for_snippet(node, next_page)
+                clone.instance_scope = getattr(page, "instance_scope", None)
                 logger.debug(
                     "linking snippet page {0} before inject into {1} from {2}".format(
                         next_page.label, page.label, node.get_name()
@@ -329,8 +330,14 @@ class DrawioStrategy(BaseInputStrategy):
                     (1000 + node.activity.instance) if node.activity.instance > 1 else None
                 )
             else:
-                # return existing instance if any
-                next_page = next_page.make_instance(node.instance)
+                # return existing instance if any; a Go to of the default instance in an instance scope
+                # (a target page of an inline dispatch and what it reaches) takes the scope's instance
+                scope = getattr(page, "instance_scope", None)
+                if scope and node.instance == 1:
+                    next_page = next_page.make_instance(scope)
+                    next_page.instance_scope = scope
+                else:
+                    next_page = next_page.make_instance(node.instance)
             apply_goto_repeat_to_activity(node, next_page)
             apply_goto_page_to_activity(node, next_page)
             if next_page.id not in pages:

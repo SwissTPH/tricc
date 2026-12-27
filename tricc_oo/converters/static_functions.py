@@ -1,7 +1,7 @@
 """Static functions: export settings read in an expression (feature/20261224-dmn-dispatch.md §1.3).
 
 ========================  ==========================================================================
-``Output()``              the key of the output's capability statement (``cht``, ``fhir``, …)
+``OutputStrategy()``      the key of the output's capability statement (``cht``, ``fhir``, …)
 ``HasCapability(name)``   true when ``name`` is in the statement's ``features``, ``retrieval_contexts``
                           or ``populate_contexts``
 ``OutputOption(path)``    the value of ``outputs.<key>.<path>`` after the statement's defaults, or null
@@ -24,7 +24,7 @@ from tricc_oo.models.base import TriccNull, TriccOperation, TriccOperator, Tricc
 
 logger = logging.getLogger("default")
 
-STATIC_FUNCTIONS = ("Output", "HasCapability", "OutputOption")
+STATIC_FUNCTIONS = ("OutputStrategy", "HasCapability", "OutputOption")
 E_STATIC_UNRESOLVED = "E_STATIC_UNRESOLVED"
 
 
@@ -80,7 +80,7 @@ class StaticContext:
 
     Attributes:
         strategy: The output strategy name.
-        key: The output key (``Output()``).
+        key: The output key (``OutputStrategy()``).
         statement: The output's active capability statement (resolved), if the project loads one.
         options: The ``outputs.<key>`` block after the statement's defaults.
     """
@@ -147,9 +147,9 @@ class StaticContext:
         Raises:
             TriccStaticError: ``E_STATIC_UNRESOLVED``: wrong arguments, or no statement for ``HasCapability``.
         """
-        if name == "Output":
+        if name == "OutputStrategy":
             if args:
-                raise TriccStaticError(E_STATIC_UNRESOLVED, "Output() takes no argument.")
+                raise TriccStaticError(E_STATIC_UNRESOLVED, "OutputStrategy() takes no argument.")
             return self.output()
         if len(args) != 1 or not isinstance(args[0], str):
             raise TriccStaticError(E_STATIC_UNRESOLVED, f"{name}() takes one text literal, e.g. {name}('patient').")
@@ -162,7 +162,7 @@ class StaticContext:
 
 
 def static_call_name(op: Any) -> Optional[str]:
-    """``Output`` / ``HasCapability`` / ``OutputOption`` when ``op`` calls one, else None."""
+    """``OutputStrategy`` / ``HasCapability`` / ``OutputOption`` when ``op`` calls one, else None."""
     if not isinstance(op, TriccOperation) or op.operator != TriccOperator.NATIVE or not op.reference:
         return None
     head = op.reference[0]

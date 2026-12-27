@@ -16,7 +16,8 @@ output being built, before the input strategies read the files:
      condition as the relevance of the segment page (its call and its end);
    - ``switch``: two targets or more chosen by patient data, for an output with the feature
      ``runtime_segment_dispatch``: one segment page per target, each started by its row condition;
-   - ``first``: the same, for any other output: the first row left (``W_DISPATCH_FIRST``);
+   - ``inline``: the same, for any other output (ODK, CHT, …): one segment page per target too, each
+     started by its row condition made exclusive by the hit policy, so the form holds every target;
 4. one segment page per target is written (YAML, read by ``YamlStrategy``): a main start with the
    entry's process, a Go to the activity with the entry's ``args``, an activity end. Its id is
    ``<intervention>__<number>_<process>``, the same in every build;
@@ -28,8 +29,9 @@ from tricc_oo.converters.segments.dispatch import (
     DispatchResolution,
     DispatchRow,
     DispatchTarget,
-    FIRST,
+    INLINE,
     ONOFF,
+    PER_TARGET,
     STATIC,
     SWITCH,
     bind_dispatch_inputs,
@@ -77,10 +79,11 @@ __all__ = [
     "DispatchRow",
     "DispatchTarget",
     "DuplicateActivity",
-    "FIRST",
+    "INLINE",
     "MAX_ENTRIES_PER_PROCESS",
     "NumberedEntry",
     "ONOFF",
+    "PER_TARGET",
     "RUNTIME_SEGMENT_DISPATCH",
     "SEGMENT_MARK",
     "STATIC",

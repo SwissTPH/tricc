@@ -1,6 +1,6 @@
 """Segments and dispatch as the Global ALMANACH project writes them (feature/20261224-dmn-dispatch.md §2).
 
-``tests/data/projects/segments_global``: the registration is a dispatch on ``Output()`` and
+``tests/data/projects/segments_global``: the registration is a dispatch on ``OutputStrategy()`` and
 ``HasCapability('patient')`` (reg-record for CHT and FHIR, reg-plain for XLSForm, reg-opensrp for OpenSRP);
 ``infant`` lists no ``activity:``; ``shared`` is reached from the kept segment ``symptoms`` and from the
 left-out target ``reg-opensrp``; expressions are written as the editor writes them, ``{intent, expression}``;

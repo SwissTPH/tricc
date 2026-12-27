@@ -341,7 +341,7 @@ def load_input_project(
     for strategy, contents in strategies:
         logger.info("build the graph from strategy %s", type(strategy).__name__)
         strategy.load(list(contents), media_path, project)
-    # Output(), HasCapability(), OutputOption(): one value per output (feature/20261224-dmn-dispatch.md §1.3)
+    # OutputStrategy(), HasCapability(), OutputOption(): one value per output (feature/20261224-dmn-dispatch.md §1.3)
     fold_project(project, static_context)
     # every expression is checked before the walk (and the decision-table expansion)
     check_unknown_functions(project)

@@ -575,7 +575,7 @@ def registered_output_key(strategy: str) -> Optional[str]:
 
 
 def strategy_output_key(strategy: str, statement: Optional[ResolvedStatement] = None) -> str:
-    """The ``outputs`` key the static functions use for ``strategy`` (``Output()``,
+    """The ``outputs`` key the static functions use for ``strategy`` (``OutputStrategy()``,
     feature/20261224-dmn-dispatch.md §1.3): the ``options.key`` of ``statement`` (the project's or
     the built-in one), else the strategy's ``output_key``, else the strategy name."""
     key = statement.options.get("key") if statement is not None and statement.options else None
