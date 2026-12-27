@@ -337,6 +337,14 @@ nodes:
       - {id: o1, concept: fever_yes}                      # name fever_yes
 ```
 
+**Same graph as draw.io.** A YAML page reads into the graph a draw.io page with the same
+nodes and edges gives: `link_in` / `link_out`, `wait` and `bridge` are read, only a `start`
+page is a start page, every calculate-like node with no edge into it is a start point of its
+page's walk, and a `not_available` belongs to the node its first edge comes from. A `save`
+target missing from the project CodeSystems is added to the calculate dictionary, so a
+calculate that reads it before its question is walked waits for it
+(fix/20261227-yaml-reader-parity.md).
+
 See `tricc_oo/strategies/input/yaml.py` for the supported format and current
 limitations. The YAML strategy is intentionally a *supplement* to draw.io, not
 a replacement.
