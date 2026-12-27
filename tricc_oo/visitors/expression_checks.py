@@ -22,7 +22,8 @@ import logging
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from tricc_oo.converters.decision_table import EXPRESSION_ATTRIBUTES, iter_activity_nodes
-from tricc_oo.converters.lang import error_code, load_lang_json
+from tricc_oo.converters.lang import error_code
+from tricc_oo.converters.lang_data import catalogue
 from tricc_oo.models.base import (
     TriccNodeType,
     TriccOperation,
@@ -39,8 +40,8 @@ logger = logging.getLogger("default")
 
 
 def catalogue_names() -> Dict[str, Dict[str, Any]]:
-    """The catalogue functions by name."""
-    return {entry["name"]: entry for entry in load_lang_json("functions.json")["functions"]}
+    """The catalogue functions by name (from the function registry, :func:`lang_data.catalogue`)."""
+    return catalogue()
 
 
 def iter_operations(expr: Any) -> Iterator[TriccOperation]:
