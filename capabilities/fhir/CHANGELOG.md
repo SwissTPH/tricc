@@ -1,5 +1,9 @@
 # @tricc/capabilities-fhir changelog
 
+## 1.5.0 (2026-12-27)
+
+- `features` lists `function_bodies` (feature/20261227-function-bodies.md): FHIRStrategy writes a project calculate function once (a `define function` in the Helper library) and calls it. It is the switch the build reads (`declares_feature`), replacing the `function_calls` class flag; an output without it writes one hidden calculate per distinct call. `@tricc/capabilities-opensrp` inherits it.
+
 ## 1.4.0 (2026-12-26)
 
 - Generated from `FHIRStrategy`'s `capabilities` declaration (feature/20261226-statements-from-code.md, SwissTPH/tricc#210) by `scripts/gen-capabilities.py`, with its `package.json`; CI fails when it is not up to date.

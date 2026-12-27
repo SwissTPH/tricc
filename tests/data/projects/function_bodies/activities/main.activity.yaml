@@ -1,0 +1,36 @@
+# Ratio("weight", "height") twice (one calculate), Ratio("height", "weight") (another one): drawn
+# without arrows, read by the note; Ratio("extra", "weight") in the branch where extra is asked.
+id: main
+title: Main
+process: main
+nodes:
+  - {id: m_start, type: start, name: start_main, label: Main, form_id: fnbodies}
+  - {id: m_weight, type: decimal, name: weight, label: Weight}
+  - {id: m_height, type: decimal, name: height, label: Height}
+  - {id: m_c1, type: calculate, name: c_same_1, label: Same 1, calculate: "Ratio(\"weight\", \"height\")"}
+  - {id: m_c2, type: calculate, name: c_same_2, label: Same 2, calculate: "Ratio(\"weight\", \"height\") + 1"}
+  - {id: m_c3, type: calculate, name: c_other, label: Other, calculate: "Ratio(\"height\", \"weight\")"}
+  - {id: m_note, type: note, name: m_note, label: "${c_same_1} ${c_same_2} ${c_other}"}
+  - id: m_ask
+    type: select_yesno
+    name: ask_extra
+    label: "Extra?"
+    options:
+      - {id: m_ask_yes, name: "yes", label: "Yes"}
+      - {id: m_ask_no, name: "no", label: "No"}
+  - {id: m_rhombus, type: rhombus, label: "Extra?", reference: '"ask_extra" = true'}
+  - {id: m_extra, type: decimal, name: extra, label: Extra}
+  - {id: m_c4, type: calculate, name: c_branch, label: Branch, calculate: "Ratio(\"extra\", \"weight\")"}
+  - {id: m_note2, type: note, name: m_note2, label: "${c_branch}"}
+  - {id: m_end, type: end, name: end_main, label: End}
+edges:
+  - {id: e1, source: m_start, target: m_weight}
+  - {id: e2, source: m_weight, target: m_height}
+  - {id: e3, source: m_height, target: m_note}
+  - {id: e7, source: m_note, target: m_ask}
+  - {id: e8, source: m_ask, target: m_rhombus, value: follow}
+  - {id: e9, source: m_rhombus, target: m_extra, value: "yes"}
+  - {id: e10, source: m_extra, target: m_c4}
+  - {id: e11, source: m_c4, target: m_note2}
+  - {id: e12, source: m_note2, target: m_end}
+  - {id: e13, source: m_rhombus, target: m_end, value: "no"}

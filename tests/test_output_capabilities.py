@@ -218,9 +218,9 @@ def test_features_match_the_class(statement_id):
     assert ("runtime_segment_dispatch" in statement.features) == declares_feature(
         cls, "runtime_segment_dispatch"
     )  # feature/20261224-dmn-dispatch.md §2.2
-    for flag in ("decision_table_calls", "runtime_segment_dispatch"):
+    assert ("function_bodies" in statement.features) == declares_feature(cls, "function_bodies")
+    for flag in ("decision_table_calls", "runtime_segment_dispatch", "function_bodies", "function_calls"):
         assert flag not in vars(cls), f"{cls.__name__}.{flag}: declare the feature in capabilities instead"
-    assert "function_bodies" not in statement.features  # #101 adds them
     assert statement.data_types <= set(TriccNodeType.__members__)
 
 

@@ -312,7 +312,7 @@ def load_input_project(
     decision_tables: Sources = (),
     decision_table_calls: bool = False,
     required_concepts: Sequence[str] = (),
-    function_calls: bool = False,
+    function_bodies: bool = False,
     capability_statements: Sequence[ResolvedStatement] = (),
     required_derived: Optional[Dict[str, List[Any]]] = None,
     required_option_codes: Optional[Dict[str, Dict[str, str]]] = None,
@@ -334,8 +334,9 @@ def load_input_project(
     # calculates they compute without persisting (feature/20261204-requires-derived-calculates.md)
     project.required_derived = dict(required_derived or {})
     project.required_option_codes = dict(required_option_codes or {})
-    # the output strategy writes each calculate function once (FHIR Helper library)
-    project.function_calls = function_calls
+    # Feature.FUNCTION_BODIES: the output writes each calculate function once (FHIR Helper library);
+    # otherwise each distinct call is a hidden calculate (feature/20261227-function-bodies.md)
+    project.function_bodies = function_bodies
     BaseInputStrategy.load_terminology(project, terminology)
     BaseInputStrategy.load_libraries(project, libraries)
     BaseInputStrategy.load_decision_tables(project, decision_tables)
@@ -548,7 +549,7 @@ def run_grouped_export(
         decision_tables=decision_tables,
         decision_table_calls=declares_feature(OutputStrategyCls, Feature.DECISION_TABLE_CALLS),
         required_concepts=required_concepts,
-        function_calls=bool(getattr(OutputStrategyCls, "function_calls", False)),
+        function_bodies=declares_feature(OutputStrategyCls, Feature.FUNCTION_BODIES),
         capability_statements=capability_statements,
         required_derived=required_derived,
         required_option_codes=required_option_codes,

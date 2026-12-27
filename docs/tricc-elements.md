@@ -334,9 +334,13 @@ function (as written, read again here: a question collected again gives its newe
 first listed retrieval, else no value (`W_PARAM_NO_VALUE`). Two versions of a calculate calling
 the same function do not inherit from each other: the later call carries the arguments over.
 
-**Export.** XLSForm, CDSS and CHT write the body inline. FHIR writes it inline in FHIRPath when
+**Export.** An output that defines functions (the `function_bodies` feature of its capability
+statement: FHIR and OpenSRP) writes the function once. FHIR writes it inline in FHIRPath when
 an argument is an item of the Questionnaire, else the CQL calls `Helper."IsAdult"(…)`, a
-`define function` written once in the Helper library. A calculated argument used more than once
+`define function` written once in the Helper library. Every other output (XLSForm, CDSS, CHT,
+DHIS2, OpenMRS, HTML) writes one hidden calculate per distinct call, `fn_<function>_<n>`: the
+same function with the same arguments in the same group shares one, placed with the first call
+(after its inputs, before a calculate reading it); its readers reference it. A calculated argument used more than once
 by the body becomes its own calculate (an XLSForm row, a FHIR item); used once, it is injected.
 A function marked `@retrieve: false` called with constants folds to a constant. Each build that
 binds a call writes `<form>.data-needs.json` next to the output: per call, the function or

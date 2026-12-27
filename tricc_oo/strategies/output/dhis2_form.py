@@ -3,6 +3,7 @@ import os
 import json
 import uuid
 import string
+from tricc_oo.visitors.calls import inline_function_call
 from tricc_oo.visitors.tricc import (
     is_ready_to_process,
     process_reference,
@@ -249,6 +250,9 @@ class DHIS2Strategy(InlineDecisionTables, BaseOutPutStrategy):
         original_references = []
         if not hasattr(operation, "reference"):
             return self.get_tricc_operation_operand(operation)
+        if operation.operator == TriccOperator.FUNCTION_CALL:
+            # a calculate function's hidden calculate: its body (feature/20261227-function-bodies.md)
+            return inline_function_call(operation, self.get_tricc_operation_expression, type(self).__name__)
         for r in operation.reference:
             original_references.append(r)
             if isinstance(r, list):
