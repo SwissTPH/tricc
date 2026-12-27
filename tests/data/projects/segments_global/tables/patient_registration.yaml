@@ -1,0 +1,14 @@
+id: patient_registration
+hit_policy: first
+inputs:
+  - name: outputStrategy
+    type: string
+  - name: hasPatientRecord
+    type: boolean
+outputs:
+  - name: target
+    type: activity
+rules:
+  - ["'opensrp'", "-",     "reg-opensrp"]
+  - ["-",         "true",  "reg-record"]
+  - ["-",         "false", "reg-plain"]

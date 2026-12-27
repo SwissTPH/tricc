@@ -1,0 +1,19 @@
+# an old drawn segment page: its process is read as the label "registration", its start as
+# activity_start (the intervention has segments:)
+id: danger-signs
+name: danger_signs
+title: Danger signs
+process: registration
+nodes:
+  - {id: ds_start, type: start, label: Danger signs}
+  - id: ds_q
+    type: select_yesno
+    name: danger_sign
+    label: Any general danger sign?
+    options:
+      - {id: ds_yes, name: "yes", label: "Yes"}
+      - {id: ds_no, name: "no", label: "No"}
+  - {id: ds_end, type: activity_end}
+edges:
+  - {id: danger_signs_e1, source: ds_start, target: ds_q}
+  - {id: danger_signs_e2, source: ds_q, target: ds_end, value: follow}

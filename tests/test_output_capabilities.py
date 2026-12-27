@@ -1,8 +1,9 @@
 """Output capability statements against the writers (feature/20261125-output-capabilities.md §1, §4).
 
-Every ``TriccOperator`` and catalogue function is fed to each strategy's expression writer: a
-construct the writer handles must be in the strategy's resolved statement (after ``extends``),
-one it rejects must not. The retrieval contexts are probed the same way.
+The operators and functions of each resolved statement (after ``extends``) are the ones the
+strategy registers (``@implements``, feature/20261226-function-registry.md §2), and each registered
+writer is fed to the strategy: a writer registered as implementing must write, one registered as
+refusing (``@not_implemented``) must raise. The retrieval contexts are probed the same way.
 """
 
 import json
@@ -12,14 +13,17 @@ import pytest
 
 from tricc_oo.converters.capabilities import (
     SCHEMA_FILE,
-    TABLE_OPERATORS,
     TriccCapabilityError,
     resolve_statement,
     satisfies,
     validate_statement,
 )
-from tricc_oo.converters.lang import lang_version, load_lang_json
-from tricc_oo.models.base import TriccNodeType, TriccOperator, TriccStatic
+from tricc_oo.converters.lang import lang_version
+from tricc_oo.lang.functions import FUNCTIONS
+from tricc_oo.models.base import TriccNodeType, TriccStatic
+from tricc_oo.strategies.output.capabilities import declares_feature
+from tricc_oo.strategies.output.registry import implementations
+from tricc_oo.strategies.output.statements import strategy_functions, strategy_operators
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGES = os.path.join(ROOT, "capabilities")
@@ -63,20 +67,10 @@ def _call(method, n):
     return method(refs, [TriccStatic(f"x{i}") for i in range(n)])
 
 
-def writer_handles(cls, operator, context):
-    """Whether the strategy's writer writes ``operator`` in ``context``.
-
-    The writer dispatches on ``tricc_operation_<operator>`` (FHIRPath first tries
-    ``tricc_operation_fhirpath_<operator>``). A missing method or a ``NotImplementedError`` is a
-    rejection; a method that needs a real graph to finish still writes the operator.
-    """
-    instance = _bare_instance(cls)
-    prefixes = ["tricc_operation_fhirpath_", "tricc_operation_"] if context == "inline" else ["tricc_operation_"]
-    method = next(
-        (getattr(instance, f"{p}{operator.value}") for p in prefixes if hasattr(instance, f"{p}{operator.value}")), None
-    )
-    if method is None:
-        return False
+def writer_writes(cls, method_name):
+    """Whether the writer method writes: a ``NotImplementedError`` is a rejection; a method that needs a
+    real graph to finish still writes the operator."""
+    method = getattr(_bare_instance(cls), method_name)
     for n in (2, 3, 1, 4):
         try:
             _call(method, n)
@@ -88,10 +82,6 @@ def writer_handles(cls, operator, context):
     return True
 
 
-def writer_contexts(cls):
-    return ["inline", "library"] if hasattr(cls, "get_tricc_operation_expression_fhirpath") else ["form"]
-
-
 def helper_functions():
     """Functions the FHIR Helper library defines (the stored-data functions it writes)."""
     import inspect
@@ -101,23 +91,6 @@ def helper_functions():
 
     source = inspect.getsource(repeat_helper) + inspect.getsource(populate_helper)
     return set(re.findall(r"define function \"?(\w+)", source))
-
-
-def writer_functions(cls, handled_operators):
-    """Catalogue functions the strategy writes: through their operator, or (no operator) as a
-    function of the FHIR Helper library."""
-    helpers = helper_functions() if "inline" in writer_contexts(cls) else set()
-    functions = set()
-    for entry in load_lang_json("functions.json")["functions"]:
-        operator = entry["operator"]
-        if operator in TABLE_OPERATORS:
-            continue
-        if operator is None:
-            if entry["name"] in helpers:
-                functions.add(entry["name"])
-        elif operator in handled_operators:
-            functions.add(entry["name"])
-    return functions
 
 
 def writer_retrieval_contexts(cls):
@@ -149,17 +122,6 @@ def writer_populate_contexts(cls):
     from tricc_oo.converters.fhir.populate_helper import ALLOWED_CONTEXTS
 
     return set(ALLOWED_CONTEXTS) if hasattr(cls, "get_cht_input") or hasattr(cls, "_populate_reference") else set()
-
-
-def writer_operators(cls):
-    handled = {}
-    for operator in TriccOperator:
-        if operator.name in TABLE_OPERATORS:
-            continue
-        contexts = [c for c in writer_contexts(cls) if writer_handles(cls, operator, c)]
-        if contexts:
-            handled[operator.name] = set(contexts)
-    return handled
 
 
 def resolved(statement_id):
@@ -205,15 +167,38 @@ def test_shipped_schema_is_the_repository_schema():
 def test_operators_match_the_writer(statement_id):
     statement = resolved(statement_id)
     cls = _strategy_class(statement.strategy)
-    assert statement.contexts == set(writer_contexts(cls))
-    assert statement.operators == writer_operators(cls)
+    assert statement.contexts == set(cls.expression_contexts)
+    assert ("inline" in cls.expression_contexts) == hasattr(cls, "get_tricc_operation_expression_fhirpath")
+    assert statement.operators == {op: set(contexts) for op, contexts in strategy_operators(cls).items()}
 
 
 @pytest.mark.parametrize("statement_id", IDS)
 def test_functions_match_the_writer(statement_id):
     statement = resolved(statement_id)
     cls = _strategy_class(statement.strategy)
-    assert statement.functions == writer_functions(cls, set(writer_operators(cls)))
+    assert statement.functions == set(strategy_functions(cls))
+
+
+#: registered as written although the writer refuses it: the published statement says so
+#: (feature/20261226-function-registry.md, Decisions)
+KNOWN_MISMATCHES = {("FHIRStrategy", "NATIVE", "inline")}
+
+
+@pytest.mark.parametrize("statement_id", IDS)
+def test_registered_writers_write(statement_id):
+    cls = _strategy_class(STATEMENTS[statement_id]["strategy"])
+    for (operator, context), found in implementations(cls).items():
+        assert found.declared, f"{cls.__name__}.{found.method}: found by its name only"
+        if (found.owner.__name__, operator.name, context) in KNOWN_MISMATCHES:
+            assert not writer_writes(cls, found.method)
+            continue
+        assert writer_writes(cls, found.method) is found.supported, (cls.__name__, found.method)
+
+
+def test_fhir_library_functions_are_the_helper_library():
+    cls = _strategy_class("FHIRStrategy")
+    no_operator = {name for name, f in FUNCTIONS.items() if f.operator is None}
+    assert set(cls.library_functions) == helper_functions() & no_operator
 
 
 @pytest.mark.parametrize("statement_id", IDS)
@@ -228,8 +213,14 @@ def test_retrieval_and_populate_contexts_match_the_writer(statement_id):
 def test_features_match_the_class(statement_id):
     statement = resolved(statement_id)
     cls = _strategy_class(statement.strategy)
-    assert ("decision_table_calls" in statement.features) == bool(getattr(cls, "decision_table_calls", False))
-    assert "function_bodies" not in statement.features  # #101 adds them
+    # the build switches read the declaration (feature/20261226-statements-from-code.md §1)
+    assert ("decision_table_calls" in statement.features) == declares_feature(cls, "decision_table_calls")
+    assert ("runtime_segment_dispatch" in statement.features) == declares_feature(
+        cls, "runtime_segment_dispatch"
+    )  # feature/20261224-dmn-dispatch.md §2.2
+    assert ("function_bodies" in statement.features) == declares_feature(cls, "function_bodies")
+    for flag in ("decision_table_calls", "runtime_segment_dispatch", "function_bodies", "function_calls"):
+        assert flag not in vars(cls), f"{cls.__name__}.{flag}: declare the feature in capabilities instead"
     assert statement.data_types <= set(TriccNodeType.__members__)
 
 

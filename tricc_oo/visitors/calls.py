@@ -185,8 +185,12 @@ class CallState:
         signatures = getattr(project, "function_signatures", None) or {}
         #: the functions with a body, by lower-case name (a declaration is called as written)
         self.functions: Dict[str, Any] = {n.lower(): f for n, f in signatures.items() if f.body is not None}
-        #: wrap each expanded function call in FUNCTION_CALL (FHIR writes a Helper function)
-        self.function_calls = bool(getattr(project, "function_calls", False))
+        #: the output writes a function once and calls it (Feature.FUNCTION_BODIES, FHIR); else each
+        #: distinct call is its own hidden calculate (feature/20261227-function-bodies.md §1)
+        self.function_bodies = bool(getattr(project, "function_bodies", False))
+        #: the hidden calculate of each distinct call, by ``function_call_key`` (no function_bodies)
+        self.function_calculates: Dict[Tuple[Any, ...], Any] = {}
+        self._function_counts: Dict[str, int] = {}
         self.arguments: Dict[str, Dict[str, Any]] = {}
         self.records: List[Dict[str, Any]] = []
         self.pending: Dict[str, Tuple[Any, Callable[[], None]]] = {}
@@ -458,10 +462,63 @@ class CallState:
             folded = _fold(expansion)
             if folded is not None:
                 return folded
-        if self.function_calls:
-            args = [TriccStatic(value="") if v is None else v for v in arguments.values()]
-            return TriccOperation(TriccOperator.FUNCTION_CALL, [expansion, TriccStatic(value=signature.name), *args])
-        return expansion
+        # always the call: every output can name the function (E_FUNCTION_NOT_EXPORTABLE); a writer
+        # that does not handle FUNCTION_CALL writes the expansion
+        args = [TriccStatic(value="") if v is None else v for v in arguments.values()]
+        wrapped = TriccOperation(TriccOperator.FUNCTION_CALL, [expansion, TriccStatic(value=signature.name), *args])
+        if self.function_bodies or getattr(node, "activity", None) is None:
+            return wrapped
+        return self.function_calculate(node, signature.name, wrapped, processed_nodes)
+
+    def function_calculate(self, node: Any, name: str, call: TriccOperation, processed_nodes: Any) -> Any:
+        """The hidden calculate computing ``call`` for an output that does not write function bodies
+        (feature/20261227-function-bodies.md §1.3).
+
+        The same function with the same arguments (their references resolved here, so two versions
+        of a concept differ) in the same activity and group shares one calculate, ``fn_<name>_<n>``.
+        It is placed as a sub-calculate (``sub_calculate``): with the first call, before the node
+        holding it, in that node's group, so it is computed only where the call is and after its
+        inputs; a later identical call in the same group comes after it.
+        """
+        from tricc_oo.converters.utils import clean_name, generate_id
+        from tricc_oo.models.calculate import TriccNodeCalculate
+        from tricc_oo.visitors.tricc import process_reference
+
+        number = self._function_counts.get(name.lower(), 0) + 1
+        calc_name = clean_name(f"fn_{name}_{number}").lower()
+        calc = TriccNodeCalculate(
+            id=generate_id(f"fn:{node.id}:{name}:{number}:{len(self.records)}"),
+            name=calc_name,
+            label=f"{name}() for {node.get_name()}",
+            expression=call,
+            activity=node.activity,
+            group=node.group,
+            path_len=node.path_len,
+        )
+        process_reference(calc, processed_nodes, {}, replace_reference=True)
+        resolved = calc.expression_reference if calc.expression_reference is not None else calc.expression
+        key = (
+            getattr(node.activity, "id", None),
+            getattr(node.group, "id", None),
+            function_call_key(resolved if isinstance(resolved, TriccOperation) else call),
+        )
+        existing = self.function_calculates.get(key)
+        if existing is not None:
+            logger.debug(f"function call {name}() in {node.get_name()} reads {existing.get_name()}")
+            return existing
+        self._function_counts[name.lower()] = number
+        datatype = call.get_datatype()
+        if datatype:
+            calc.datatype = datatype  # a reader casts it as the function's result, not as a boolean
+        calc.is_sequence_defined = True
+        node.activity.nodes[calc.id] = calc
+        calculates = node.activity.calculates
+        # before its first reader when that is a calculate of the activity, else last (sub_calculate)
+        calculates.insert(calculates.index(node) if node in calculates else len(calculates), calc)
+        processed_nodes.add(calc)
+        self.function_calculates[key] = calc
+        logger.debug(f"function calculate {calc_name} for {name}() in {node.get_name()}")
+        return calc
 
     def sub_calculate(self, node: Any, call: Any, param: str, value: Any, processed_nodes: Any) -> Any:
         """A calculated argument as its own calculate, owned by the call (§2.4).
@@ -775,6 +832,30 @@ def function_call_name(operation: TriccOperation) -> str:
     """The function name of a kept function call (``FUNCTION_CALL``)."""
     head = operation.reference[1] if len(operation.reference or []) > 1 else None
     return str(getattr(head, "value", head))
+
+
+def function_call_key(operation: TriccOperation) -> str:
+    """A stable key of a kept function call: its name and its argument expressions (a node by id, a
+    reference by name, a literal by value), so two calls of the same function with the same arguments
+    have the same key (feature/20261227-function-bodies.md §1.3)."""
+
+    def key(value: Any) -> str:
+        if isinstance(value, list):
+            return "[" + ",".join(key(v) for v in value) + "]"
+        if isinstance(value, TriccOperation):
+            return f"{value.operator}(" + ",".join(key(r) for r in value.reference or []) + ")"
+        if isinstance(value, TriccNodeBaseModel):
+            return f"#{value.id}"
+        if isinstance(value, TriccReference):
+            return f"@{value.value}"
+        if isinstance(value, TriccStatic):
+            return f"={type(value.value).__name__}:{value.value!r}"
+        if isinstance(value, TriccNull) or value is None:
+            return "null"
+        return f"?{value!r}"
+
+    args = (operation.reference or [])[2:]
+    return f"{function_call_name(operation).lower()}(" + ",".join(key(a) for a in args) + ")"
 
 
 def function_call_arguments(operation: TriccOperation) -> List[Any]:

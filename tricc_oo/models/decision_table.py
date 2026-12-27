@@ -36,13 +36,22 @@ from tricc_oo.models.ucum import convert as ucum_convert
 logger = logging.getLogger("default")
 
 HIT_POLICIES = ("first", "unique", "rule_order")
-TABLE_COLUMN_TYPES = ("string", "integer", "decimal", "boolean", "quantity")
+TABLE_COLUMN_TYPES = ("string", "integer", "decimal", "boolean", "quantity", "activity")
+#: a dispatch table: its ``activity`` output names the activity, block or segment to call, or ``null``
+#: (feature/20261224-dmn-dispatch.md §1.1)
+DISPATCH_COLUMN_TYPE = "activity"
+DISPATCH_HIT_POLICIES = ("unique", "first")
+ON_NO_MATCH = ("error", "skip")
+#: a target or ``args.<param>`` cell of a dispatch table that holds nothing (C9)
+EMPTY_CELLS = ("", "null", "-")
+#: per-row block arguments of a dispatch table: output columns ``args.<param>`` (§3.3)
+ARGS_COLUMN_PREFIX = "args."
 #: the table functions; ``DMN`` uses the table's hit policy, the others force one
 #: (from the catalogue ``tricc_oo/lang/functions.json``: operator ``DMN``, a ``decision`` table param, no alias)
 TABLE_FUNCTIONS: Tuple[str, ...] = table_functions()
 
 HitPolicy = Literal["first", "unique", "rule_order"]
-ColumnType = Literal["string", "integer", "decimal", "boolean", "quantity"]
+ColumnType = Literal["string", "integer", "decimal", "boolean", "quantity", "activity"]
 CellValue = Union[float, int, str, bool]
 
 
@@ -104,6 +113,40 @@ class DecisionTable:
     rules: List[List[str]] = field(default_factory=list)
     hit_policy: HitPolicy = "first"
     title: Optional[str] = None
+    #: dispatch tables (feature/20261224-dmn-dispatch.md §1.1): ``error`` (default) or ``skip`` when no row
+    #: is left, and the abstract block a run-time page dispatch reads its targets as (§4, not built yet)
+    on_no_match: str = "error"
+    runtime_abstract: Optional[str] = None
+
+    @property
+    def is_dispatch(self) -> bool:
+        """Whether an output column is of type ``activity``: only a dispatch can use the table."""
+        return any(c.type == DISPATCH_COLUMN_TYPE for c in self.outputs)
+
+    def target_index(self) -> Optional[int]:
+        """The index of the ``activity`` output column of a dispatch table."""
+        return next((i for i, c in enumerate(self.outputs) if c.type == DISPATCH_COLUMN_TYPE), None)
+
+    def args_columns(self) -> Dict[str, int]:
+        """``{param: output index}`` of the ``args.<param>`` columns."""
+        return {
+            c.name[len(ARGS_COLUMN_PREFIX):]: i
+            for i, c in enumerate(self.outputs)
+            if c.name.startswith(ARGS_COLUMN_PREFIX) and len(c.name) > len(ARGS_COLUMN_PREFIX)
+        }
+
+    def _output_cell(self, rule: Sequence[Any], index: int) -> Optional[Any]:
+        at = len(self.inputs) + index
+        return rule[at] if at < len(rule) else None
+
+    def rule_target(self, rule: Sequence[Any]) -> Optional[Any]:
+        """The ``activity`` cell of a row of ``rules``, as written; None without that column or cell."""
+        index = self.target_index()
+        return None if index is None else self._output_cell(rule, index)
+
+    def rule_args(self, rule: Sequence[Any]) -> Dict[str, Optional[Any]]:
+        """``{param: cell}`` of the ``args.<param>`` cells of a row of ``rules``, as written (None: no cell)."""
+        return {param: self._output_cell(rule, index) for param, index in self.args_columns().items()}
 
     def output_index(self, name: Optional[str]) -> Optional[int]:
         if not name:
@@ -218,6 +261,17 @@ def decode_table(doc: Any, path: str = "<table>") -> DecisionTable:
     if not table_id:
         raise DecisionTableError("E_DMN_SHAPE", f"{path} has no id. Add \"id: <name>\" — the name DMN uses.")
     policy = doc.get("hit_policy") or "first"
+    outputs_raw = doc.get("outputs") if isinstance(doc.get("outputs"), list) else []
+    if policy not in DISPATCH_HIT_POLICIES and any(
+        isinstance(c, dict) and c.get("type") == DISPATCH_COLUMN_TYPE for c in outputs_raw
+    ):
+        # a dispatch table chooses one target: collect (or any other policy) is refused as such (C13)
+        from tricc_oo.converters.lang_data import render_message
+
+        raise DecisionTableError(
+            "E_DISPATCH_HIT_POLICY",
+            f"{path}: " + render_message("E_DISPATCH_HIT_POLICY", "export", table=table_id, policy=policy),
+        )
     if policy not in HIT_POLICIES:
         raise DecisionTableError(
             "E_DMN_SHAPE", f"{path}: hit_policy {policy!r} is not one of {', '.join(HIT_POLICIES)}."
@@ -231,14 +285,71 @@ def decode_table(doc: Any, path: str = "<table>") -> DecisionTable:
             raise DecisionTableError("E_DMN_SHAPE", f"{path}: rule {i + 1} must be a list of cells.")
         rules.append([_cell_text(c) for c in row])
     title = doc.get("title") if isinstance(doc.get("title"), str) and doc.get("title") else None
-    return DecisionTable(
+    on_no_match = doc.get("on_no_match") or "error"
+    if on_no_match not in ON_NO_MATCH:
+        raise DecisionTableError(
+            "E_DMN_SHAPE", f"{path}: on_no_match {on_no_match!r} is not one of {', '.join(ON_NO_MATCH)}."
+        )
+    runtime_abstract = doc.get("runtime_abstract")
+    if runtime_abstract is not None and not (isinstance(runtime_abstract, str) and runtime_abstract.strip()):
+        raise DecisionTableError(
+            "E_DMN_SHAPE", f"{path}: runtime_abstract must be the id of an abstract block, or null."
+        )
+    table = DecisionTable(
         id=table_id,
         title=title,
         hit_policy=policy,
         inputs=_decode_columns(doc.get("inputs"), path, "inputs"),
         outputs=_decode_columns(doc.get("outputs"), path, "outputs"),
         rules=rules,
+        on_no_match=on_no_match,
+        runtime_abstract=runtime_abstract.strip() if runtime_abstract else None,
     )
+    _check_dispatch_shape(table, path, set(doc))
+    return table
+
+
+def _check_dispatch_shape(table: DecisionTable, path: str, keys: set) -> None:
+    """The fields of a dispatch table (feature/20261224-dmn-dispatch.md §1.1, §5).
+
+    Raises:
+        DecisionTableError: ``E_DMN_SHAPE`` (an ``activity`` input, two ``activity`` outputs, dispatch fields on
+            an ordinary table), ``E_DISPATCH_HIT_POLICY``, ``E_DISPATCH_ARGS``.
+    """
+    if any(c.type == DISPATCH_COLUMN_TYPE for c in table.inputs):
+        raise DecisionTableError("E_DMN_SHAPE", f"{path}: an input column cannot be of type activity.")
+    targets = [c.name for c in table.outputs if c.type == DISPATCH_COLUMN_TYPE]
+    if not targets:
+        extra = sorted(k for k in ("on_no_match", "runtime_abstract") if k in keys)
+        if extra:
+            raise DecisionTableError(
+                "E_DMN_SHAPE",
+                f"{path}: {', '.join(extra)} is read on a dispatch table only (an output column of type activity).",
+            )
+        return
+    if len(targets) > 1:
+        raise DecisionTableError(
+            "E_DMN_SHAPE", f"{path}: a dispatch table has one output of type activity, not {', '.join(targets)}."
+        )
+    if table.hit_policy not in DISPATCH_HIT_POLICIES:
+        from tricc_oo.converters.lang_data import render_message
+
+        raise DecisionTableError(
+            "E_DISPATCH_HIT_POLICY",
+            f"{path}: " + render_message("E_DISPATCH_HIT_POLICY", "export", table=table.id, policy=table.hit_policy),
+        )
+    args = [c.name for c in table.outputs if c.name.startswith(ARGS_COLUMN_PREFIX)]
+    if args and table.runtime_abstract:
+        from tricc_oo.converters.lang_data import render_message
+
+        raise DecisionTableError(
+            "E_DISPATCH_ARGS",
+            f"{path}: " + render_message(
+                "E_DISPATCH_ARGS", "export", table=table.id,
+                reason=f"per-row arguments ({', '.join(args)}) are not read with runtime_abstract "
+                f"{table.runtime_abstract!r}",
+            ),
+        )
 
 
 def read_table(text: str, path: str) -> DecisionTable:
@@ -285,6 +396,9 @@ def encode_table(table: DecisionTable) -> str:
     if table.title:
         head["title"] = table.title
     head["hit_policy"] = table.hit_policy
+    if table.is_dispatch:
+        head["runtime_abstract"] = table.runtime_abstract
+        head["on_no_match"] = table.on_no_match
     head["inputs"] = [column(c) for c in table.inputs]
     head["outputs"] = [column(c) for c in table.outputs]
     text = yaml.dump(
@@ -463,6 +577,10 @@ def parse_output(text: str, column_type: str) -> CellValue:
     if column_type == "string":
         return text
     cell = text.strip()
+    if column_type == DISPATCH_COLUMN_TYPE:
+        # an activity, block or segment id; an empty cell, null or -: nothing is called
+        # (feature/20261224-dmn-dispatch.md §1.1, C9)
+        return None if cell in EMPTY_CELLS else cell
     if _is_numeric(column_type):
         if not _NUMBER.match(cell):
             raise DecisionTableError("E_DMN_TYPE", f'This output is {column_type}; "{text}" is not a number.')

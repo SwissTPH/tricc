@@ -58,6 +58,8 @@ from tricc_oo.serializers.xls_form import (
 )
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic
 from tricc_oo.strategies.registry import register_output_strategy
+from tricc_oo.strategies.output.capabilities import Capabilities
+from tricc_oo.strategies.output.registry import implements
 
 logger = logging.getLogger("default")
 
@@ -100,11 +102,16 @@ OPERATOR_COALESCE_FALLBACK = {
 
 @register_output_strategy("XLSFormStrategy")
 class XLSFormStrategy(BaseOutPutStrategy):
-    # keep decision table calls (DMN_CALL): large tables are read from an instance
-    decision_table_calls = True
-    # keep calculate function calls (FUNCTION_CALL), written inline, so a body this output
-    # cannot write is reported with the function named (E_FUNCTION_NOT_EXPORTABLE)
-    function_calls = True
+    # what this output supports (feature/20261226-statements-from-code.md): @tricc/capabilities-xlsform
+    capabilities = Capabilities(
+        key="xlsform",
+        description="XLSForm (ODK) forms.",
+        retrieval_contexts=("custom",),
+        populate_contexts=(),
+        data_types=("note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date"),
+        features=("decision_table_calls",),
+    )
+    # Feature.DECISION_TABLE_CALLS keeps decision table calls (DMN_CALL): large tables are read from an instance
     # XPath has no null: an empty answer makes a test false
     null_values = False
     # the node whose `calculation` cell is being written (see value_owner); None elsewhere
@@ -622,7 +629,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
         if getattr(operation, "operator", None) == TriccOperator.DMN_CALL:
             return self.table_call_expression(operation)
         if getattr(operation, "operator", None) == TriccOperator.FUNCTION_CALL:
-            # a calculate function: its body, inline (feature/20261125-calculate-functions.md §3)
+            # a calculate function's hidden calculate: its body (feature/20261227-function-bodies.md)
             return inline_function_call(operation, self.get_tricc_operation_expression, type(self).__name__)
 
         operator = getattr(operation, "operator", "")
@@ -651,31 +658,37 @@ class XLSFormStrategy(BaseOutPutStrategy):
             ref_expressions.append(r_expr)
 
         # build lower level
-        if hasattr(self, f"tricc_operation_{operation.operator}"):
-            callable = getattr(self, f"tricc_operation_{operation.operator}")
-            return callable(ref_expressions, original_references)
+        writer = self.operator_method(operation.operator)  # @implements (feature/20261226-function-registry.md)
+        if writer is not None:
+            return writer(ref_expressions, original_references)
         else:
             raise NotImplementedError(
                 f"This type of opreation '{operation.operator}' is not supported in this strategy"
             )
 
+    @implements(TriccOperator.COUNT)
     def tricc_operation_count(self, ref_expressions, original_references=None):
         return f"count-selected({self.clean_coalesce(ref_expressions[0])})"
 
+    @implements(TriccOperator.MULTIPLIED)
     def tricc_operation_multiplied(self, ref_expressions, original_references=None):
         return "*".join(bracket_arithmetic(ref_expressions, original_references))
 
+    @implements(TriccOperator.DIVIDED)
     def tricc_operation_divided(self, ref_expressions, original_references=None):
         a, b = bracket_arithmetic(ref_expressions, original_references)[:2]
         return f"{a} div {b}"
 
+    @implements(TriccOperator.MODULO)
     def tricc_operation_modulo(self, ref_expressions, original_references=None):
         a, b = bracket_arithmetic(ref_expressions, original_references)[:2]
         return f"{a} mod {b}"
 
+    @implements(TriccOperator.POWER)
     def tricc_operation_power(self, ref_expressions, original_references=None):
         return f"pow({ref_expressions[0]}, {ref_expressions[1]})"
 
+    @implements(TriccOperator.COALESCE)
     def tricc_operation_coalesce(self, ref_expressions, original_references=None):
         if len(ref_expressions) <= 1:
             return ref_expressions[0] if ref_expressions else ""
@@ -687,6 +700,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
     def tricc_operation_module(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} mod {ref_expressions[1]}"
 
+    @implements(TriccOperator.MINUS)
     def tricc_operation_minus(self, ref_expressions, original_references=None):
         parts = bracket_arithmetic(ref_expressions, original_references)
         if len(parts) > 1:
@@ -694,12 +708,15 @@ class XLSFormStrategy(BaseOutPutStrategy):
         elif len(parts) == 1:
             return f"-{parts[0]}"
 
+    @implements(TriccOperator.PLUS)
     def tricc_operation_plus(self, ref_expressions, original_references=None):
         return " + ".join(bracket_arithmetic(ref_expressions, original_references))
 
+    @implements(TriccOperator.NOT)
     def tricc_operation_not(self, ref_expressions, original_references=None):
         return f"not({ref_expressions[0]})"
 
+    @implements(TriccOperator.AND)
     def tricc_operation_and(self, ref_expressions, original_references=None):
         if len(ref_expressions) == 1:
             return ref_expressions[0]
@@ -712,6 +729,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
         else:
             return "1"
 
+    @implements(TriccOperator.OR)
     def tricc_operation_or(self, ref_expressions, original_references=None):
         if len(ref_expressions) == 1:
             return ref_expressions[0]
@@ -724,6 +742,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
         else:
             return "1"
 
+    @implements(TriccOperator.NATIVE)
     def tricc_operation_native(self, ref_expressions, original_references=None):
         """A native function call; ``GetChoiceName(value, field)`` becomes ``jr:choice-name``.
 
@@ -753,18 +772,22 @@ class XLSFormStrategy(BaseOutPutStrategy):
             return f">={BOOLEAN_MAP[str(TRICC_TRUE_VALUE)]}"
         return f"={BOOLEAN_MAP[str(TRICC_FALSE_VALUE)]}"
 
+    @implements(TriccOperator.ISTRUE)
     def tricc_operation_istrue(self, ref_expressions, original_references=None):
         if str(BOOLEAN_MAP[str(TRICC_TRUE_VALUE)]).isnumeric():
             return f"{ref_expressions[0]}{self.number_truth(True)}"
         else:
             return f"{ref_expressions[0]}={BOOLEAN_MAP[str(TRICC_TRUE_VALUE)]}"
 
+    @implements(TriccOperator.ISFALSE)
     def tricc_operation_isfalse(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}{self.number_truth(False)}"
 
+    @implements(TriccOperator.PARENTHESIS)
     def tricc_operation_parenthesis(self, ref_expressions, original_references=None):
         return f"({ref_expressions[0]})"
 
+    @implements(TriccOperator.SELECTED)
     def tricc_operation_selected(self, ref_expressions, original_references=None):
         """``selected(field, value)`` per value, joined with ``or``.
 
@@ -785,48 +808,61 @@ class XLSFormStrategy(BaseOutPutStrategy):
         else:
             return self.tricc_operation_or(parts)
 
+    @implements(TriccOperator.MORE_OR_EQUAL)
     def tricc_operation_more_or_equal(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}>={ref_expressions[1]}"
 
+    @implements(TriccOperator.LESS_OR_EQUAL)
     def tricc_operation_less_or_equal(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}<={ref_expressions[1]}"
 
+    @implements(TriccOperator.MORE)
     def tricc_operation_more(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}>{ref_expressions[1]}"
 
+    @implements(TriccOperator.LESS)
     def tricc_operation_less(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}<{ref_expressions[1]}"
 
+    @implements(TriccOperator.BETWEEN)
     def tricc_operation_between(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}>={ref_expressions[1]} and {ref_expressions[0]} < {ref_expressions[2]}"
 
+    @implements(TriccOperator.EQUAL)
     def tricc_operation_equal(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}={ref_expressions[1]}"
 
+    @implements(TriccOperator.NOTEQUAL)
     def tricc_operation_not_equal(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}!={ref_expressions[1]}"
 
+    @implements(TriccOperator.ISNULL)
     def tricc_operation_isnull(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}=''"
 
+    @implements(TriccOperator.ISNOTNULL)
     def tricc_operation_isnotnull(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}!=''"
 
+    @implements(TriccOperator.ISNOTTRUE)
     def tricc_operation_isnottrue(self, ref_expressions, original_references=None):
         if str(BOOLEAN_MAP[str(TRICC_TRUE_VALUE)]).isnumeric():
             return f"{ref_expressions[0]}<{BOOLEAN_MAP[str(TRICC_TRUE_VALUE)]}"
         else:
             return f"{ref_expressions[0]}!={BOOLEAN_MAP[str(TRICC_TRUE_VALUE)]}"
 
+    @implements(TriccOperator.ISNOTFALSE)
     def tricc_operation_isnotfalse(self, ref_expressions, original_references=None):
         if str(BOOLEAN_MAP[str(TRICC_FALSE_VALUE)]).isnumeric():
             return f"{ref_expressions[0]}>{BOOLEAN_MAP[str(TRICC_FALSE_VALUE)]}"
         else:
             return f"{ref_expressions[0]}!={BOOLEAN_MAP[str(TRICC_FALSE_VALUE)]}"
 
+    @implements(TriccOperator.NOTEXISTS)
     def tricc_operation_notexists(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}=''"
 
+    @implements(TriccOperator.CASE)
     def tricc_operation_case(self, ref_expressions, original_references=None):
         ifs = 0
         parts = []
@@ -850,6 +886,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
             exp += ")"
         return exp
 
+    @implements(TriccOperator.IFS)
     def tricc_operation_ifs(self, ref_expressions, original_references=None):
         ifs = 0
         parts = []
@@ -872,6 +909,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
             exp += ")"
         return exp
 
+    @implements(TriccOperator.LIST_IF)
     def tricc_operation_list_if(self, ref_expressions, original_references=None):
         """Decision table ``rule_order`` result: the values whose condition holds, space-separated.
 
@@ -983,6 +1021,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
     def table_not_empty_test(self, raw: str) -> str:
         return f"{raw}!=''"
 
+    @implements(TriccOperator.FLOOR)
     def tricc_operation_floor(self, ref_expressions, original_references=None):
         # ODK XPath has no floor(); int() truncates, the same for the non-negative values
         # (ages, counts) a decision table rounds down.
@@ -991,18 +1030,22 @@ class XLSFormStrategy(BaseOutPutStrategy):
     def get_empty_label(self):
         return "---"
 
+    @implements(TriccOperator.IF)
     def tricc_operation_if(self, ref_expressions, original_references=None):
         return f"if({ref_expressions[0]},{ref_expressions[1]},{ref_expressions[2]})"
 
+    @implements(TriccOperator.CONTAINS)
     def tricc_operation_contains(self, ref_expressions, original_references=None):
         return f"contains({self.clean_coalesce(ref_expressions[0])}, {self.clean_coalesce(ref_expressions[1])})"
 
+    @implements(TriccOperator.EXISTS)
     def tricc_operation_exists(self, ref_expressions, original_references=None):
         parts = []
         for ref in ref_expressions:
             parts.append(self.tricc_operation_not_equal([self.tricc_operation_coalesce([ref, "''"]), "''"]))
         return self.tricc_operation_and(parts)
 
+    @implements(TriccOperator.CAST_NUMBER)
     def tricc_operation_cast_number(self, ref_expressions, original_references=None):
         if isinstance(
             ref_expressions[0],
@@ -1030,6 +1073,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
         else:
             return f"number({ref_expressions[0]})"
 
+    @implements(TriccOperator.CAST_INTEGER)
     def tricc_operation_cast_integer(self, ref_expressions, original_references=None):
         if isinstance(
             ref_expressions[0],
@@ -1057,9 +1101,11 @@ class XLSFormStrategy(BaseOutPutStrategy):
         else:
             return f"int({ref_expressions[0]})"
 
+    @implements(TriccOperator.DATETIME_TO_DECIMAL)
     def tricc_operation_datetime_to_decimal(self, ref_expressions, original_references=None):
         return f"decimal-date-time({ref_expressions[0]})"
 
+    @implements(TriccOperator.ROUND)
     def tricc_operation_round(self, ref_expressions, original_references=None):
         return f"round({ref_expressions[0]})"
 
@@ -1100,9 +1146,11 @@ class XLSFormStrategy(BaseOutPutStrategy):
         else:
             raise NotImplementedError(f"This type of node {r.__class__} is not supported within an operation")
 
+    @implements(TriccOperator.CONCATENATE)
     def tricc_operation_concatenate(self, ref_expressions, original_references=None):
         return f"concat({','.join(map(str, ref_expressions))})"
 
+    @implements(TriccOperator.DIAGNOSIS_LIST)
     def tricc_operation_diagnosis_list(self, ref_expressions, original_references=None):
         """The display texts of the diagnoses that hold, each followed by a comma.
 
@@ -1139,49 +1187,56 @@ class XLSFormStrategy(BaseOutPutStrategy):
             return f"concat({','.join(parts)})"
         return "''"
 
+    @implements(TriccOperator.FORMAT_DATE)
     def tricc_operation_format_date(self, ref_expressions, original_references=None):
         return f"format-date({ref_expressions[0]}, {ref_expressions[1]})"
 
+    @implements(TriccOperator.LENGTH)
     def tricc_operation_length(self, ref_expressions, original_references=None):
         return f"string-length({ref_expressions[0]})"
 
+    @implements(TriccOperator.NORMALIZE_SPACE)
     def tricc_operation_normalize_space(self, ref_expressions, original_references=None):
         return f"normalize-space({ref_expressions[0]})"
 
+    @implements(TriccOperator.MATCHES)
     def tricc_operation_matches(self, ref_expressions, original_references=None):
         return f"regex({self.clean_coalesce(ref_expressions[0])}, {ref_expressions[1]})"
 
+    @implements(TriccOperator.COUNT_SELECTED)
     def tricc_operation_count_selected(self, ref_expressions, original_references=None):
         return f"count-selected({ref_expressions[0]})"
 
+    @implements(TriccOperator.TODAY)
     def tricc_operation_today(self, ref_expressions, original_references=None):
-        return f"today()"
+        return "today()"
 
+    @implements(TriccOperator.NOW)
     def tricc_operation_now(self, ref_expressions, original_references=None):
-        return f"now()"
+        return "now()"
 
+    @implements(TriccOperator.CONTENT_VERSION)
     def tricc_operation_content_version(self, ref_expressions, original_references=None):
         # Same value as the injected ``version`` row (fix/20261116-content-version-reference.md).
         return "version()"
 
+    @implements(TriccOperator.ABS)
     def tricc_operation_abs(self, ref_expressions, original_references=None):
         return f"abs({ref_expressions[0]})"
 
+    @implements(TriccOperator.MIN)
     def tricc_operation_min(self, ref_expressions, original_references=None):
         return f"min({', '.join(map(str, ref_expressions))})"
 
+    @implements(TriccOperator.MAX)
     def tricc_operation_max(self, ref_expressions, original_references=None):
         return f"max({', '.join(map(str, ref_expressions))})"
 
+    @implements(TriccOperator.SUM)
     def tricc_operation_sum(self, ref_expressions, original_references=None):
         return f"sum({', '.join(map(str, ref_expressions))})"
 
-    def tricc_operation_concatenate(self, ref_expressions, original_references=None):
-        return f"concat({','.join(map(str, ref_expressions))})"
-
-    def tricc_operation_datetime_to_decimal(self, ref_expressions, original_references=None):
-        return f"decimal-date-time({ref_expressions[0]})"
-
+    @implements(TriccOperator.CAST_DATE)
     def tricc_operation_cast_date(self, ref_expressions, original_references=None):
         return f"date({ref_expressions[0]})"
 
@@ -1200,9 +1255,11 @@ class XLSFormStrategy(BaseOutPutStrategy):
         finally:
             self._value_owner = previous
 
+    @implements(TriccOperator.GET_INHERITED_VALUE)
     def tricc_operation_get_inherited_value(self, ref_expressions, original_references=None):
         return self.tricc_operation_coalesce(ref_expressions, original_references=None)
 
+    @implements(TriccOperator.GET_REPEATED_VALUE)
     def tricc_operation_get_repeated_value(self, ref_expressions, original_references=None):
         """Render the value operand of ``GetRepeatedValue(<concept>[, <slot>])``.
 
@@ -1247,7 +1304,9 @@ class XLSFormStrategy(BaseOutPutStrategy):
         refs = expression.get_references()
         parts = []
         for ref in refs:
-            if issubclass(ref.__class__, (TriccNodeDisplayCalculateBase, TriccNodeDisplayModel)) and not isinstance(ref, TriccNodeSelectOption):
+            if issubclass(ref.__class__, (TriccNodeDisplayCalculateBase, TriccNodeDisplayModel)) and not isinstance(
+                ref, TriccNodeSelectOption
+            ):
                 parts.append(f"${{{get_export_name(ref)}}}")
         return ",".join(parts)
 

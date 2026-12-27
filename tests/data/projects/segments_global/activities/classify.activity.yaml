@@ -1,0 +1,12 @@
+# entered through its diagnosis, as the Global treatment / prevention pages: no edge from the root
+id: classify
+name: classify
+title: Classify
+nodes:
+  - {id: cl_start, type: activity_start}
+  - {id: cl_dx, type: diagnosis, name: dx_cough}
+  - {id: cl_note, type: note, name: cough_advice, label: Soothe the throat}
+  - {id: cl_end, type: activity_end}
+edges:
+  - {id: cl_e1, source: cl_dx, target: cl_note}
+  - {id: cl_e2, source: cl_note, target: cl_end}

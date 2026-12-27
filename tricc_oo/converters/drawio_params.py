@@ -44,6 +44,7 @@ from tricc_oo.models.params import (
     TriccParamError,
     has_placeholder,
     literal_arg_names,
+    output_unknown_message,
     parse_param_shorthand,
     placeholder_names,
     raw_placeholder_names,
@@ -96,6 +97,33 @@ def normalize_types(diagram) -> None:
     for shape in _shapes(diagram):
         if shape.attrib.get(type_name) in TYPE_ALIASES:
             shape.attrib[type_name] = TYPE_ALIASES[shape.attrib[type_name]]
+
+
+def reject_dispatch_shapes(diagram) -> None:
+    """A ``dispatch`` shape in a page is not supported yet (feature/20261224-dmn-dispatch.md §3.1).
+
+    Raises:
+        ValueError: ``E_DISPATCH_NODE_UNSUPPORTED``.
+    """
+    for shape in _shapes(diagram):
+        if shape.attrib.get(type_name) == "dispatch" or "dispatch" in shape.attrib:
+            from tricc_oo.converters.lang_data import render_message
+
+            raise ValueError("E_DISPATCH_NODE_UNSUPPORTED: " + render_message(
+                "E_DISPATCH_NODE_UNSUPPORTED", "export",
+                where=f"page {diagram.attrib.get('name') or diagram.attrib.get('id')!r}, "
+                f"shape {shape.attrib.get('id')!r}",
+            ))
+
+
+def read_start_as_activity_start(diagram) -> None:
+    """In an intervention with ``segments:``, a ``start`` root is read as ``activity_start`` and its
+    process is only a label (feature/20261224-dmn-dispatch.md §2.1); the diagram is changed in place."""
+    for shape in _shapes(diagram):
+        if shape.attrib.get(type_name) == "start":
+            shape.attrib[type_name] = "activity_start"
+            for key in ("process", "form_id", "formId"):
+                shape.attrib.pop(key, None)
 
 
 def page_id(diagram) -> str:
@@ -210,10 +238,9 @@ def _outputs(shapes, type_name) -> Optional[List[str]]:
     outputs = []
     for shape in marked:
         if shape.attrib.get(type_name) not in FIELD_TYPES or not shape.attrib.get("name"):
-            raise TriccParamError(
-                E_OUTPUT_UNKNOWN,
-                f"shape {shape.attrib.get('id')!r} is marked output but is not a named input or calculate",
-            )
+            raise TriccParamError(E_OUTPUT_UNKNOWN, output_unknown_message(
+                f"shape {shape.attrib.get('id')!r}", "it is marked output but is not a named input or calculate",
+            ))
         outputs.append(shape.attrib["name"])
     return outputs
 

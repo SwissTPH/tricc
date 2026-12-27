@@ -213,6 +213,88 @@ functions, the `DrugDosage` binding and the texts of `E_DMN_TABLE_UNKNOWN`, `W_D
 and `E_DMN_LMS_COLUMNS` come from the lang package (`functions.json`, `errors.json` `messages`),
 shared with the editor.
 
+## Intervention segments and dispatch
+
+An intervention may list its **segments** in `tricc.yaml`: which activity runs in which CPG
+process, in order. tricc_oo then builds the segment pages itself (a main start with the process, a
+Go to the activity, an activity end), with stable ids `<intervention>__<number>_<process>` (a switch
+adds `__<activity>`, and `__r<row>` when rows call one activity with different `args.*` values); the
+segment pages are written to `{ -o }/.tricc-segments/<strategy>/<intervention>.segments.yaml` and
+read first. Spec: `feature/20261224-dmn-dispatch.md` (RFC #207).
+
+```yaml
+interventions:
+  - id: child
+    title: Child
+    segments:
+      - process: registration
+        dispatch: registration_variant          # a dispatch table, chosen per output
+        inputs: { outputStrategy: "OutputStrategy()" }
+      - { activity: danger-signs }              # process from the activity's process label
+      - { process: history-and-physical, activity: weight-measurement }
+```
+
+- An entry has `process`, then `activity` or `dispatch` + `inputs`, and optionally `args`; nothing
+  else (`E_SEGMENT_ENTRY`). No `process`: the `process:` of a page rooted by `start`, else the
+  activity's one **process label** (a label that is a CPG process name or a custom process; for a
+  dispatch, the one process all its targets share); `E_SEGMENT_PROCESS` otherwise. `main` is never a
+  segment's process. An activity's old `process` is read as a label.
+- **Numbers:** `PROCESS_ORDER`, in hundreds (triage 100, emergency-care 200, registration 300, …); a
+  second entry of the same process gets + 1, a third + 2; more than nine is `E_SEGMENT_PROCESS_FULL`.
+- **Custom processes:** `tricc.yaml` `processes: [{id: follow-up-visit, after: registration},
+  {id: pre-check}]`. One `after` CPG process X is numbered X + 10, + 20 … in declaration order (here
+  310); one without `after` 0, 10, 20 …. An entry may name it, a label equal to it is a process
+  label, and the process chain and the FHIR process orders place it by its number. `after` must name a
+  CPG process, and an id may not be a CPG process or `main` (`E_SEGMENT_PROCESS`).
+- **Activities read:** the segments' activities and those they reach (found by id in the
+  interventions' `activity:` lists and the `activities/` folder; two files with the same id are
+  `W_ACTIVITY_ID_DUPLICATE`, the intervention's own file, else the first, is read), plus the
+  intervention's own `activity:` list. In an intervention with `segments:` a `start` root that an
+  entry runs is read as `activity_start`; listing a `start` page that no entry runs is
+  `E_SEGMENT_MIXED`. An output plans the segments of the interventions it builds
+  (`outputs.<key>.interventions`) and of those they require, not of the others.
+- Without `segments:` an intervention works as before: a page rooted by `start` keeps its
+  `process:` as written.
+
+**Dispatch tables.** A decision table with an output of type `activity` chooses the activity: hit
+policy `unique` or `first` (`collect` or any other is `E_DISPATCH_HIT_POLICY`), a row target names an
+activity or block by id; an empty cell, `null` or `-` calls nothing; a table may have no inputs,
+`on_no_match: error | skip`, `runtime_abstract` (parsed; abstract blocks are not supported yet, so any
+value used by a dispatch is `E_DISPATCH_KIND`), per-row arguments in `args.<param>` columns (a
+parameter the target does not declare is `E_DISPATCH_ARGS`). `DMN()` on it is
+`E_DISPATCH_TABLE_IN_EXPRESSION`. Its inputs are bound by name, case included
+(`E_CALL_ARG_UNKNOWN`); an unbound input reads its column concept, and without one is
+`E_DISPATCH_INPUT_UNBOUND` (`inputs: {x: null}` binds null). Per output, the inputs that fold (export
+settings, literals) decide at export (`I_DISPATCH_RESOLVED`; no row: `E_DISPATCH_NO_MATCH` or skip);
+a target whose applicability folds to false for the output calls nothing. The other inputs leave rows
+under a condition:
+
+- **on / off**: one target left, or nothing: every output writes that target's row condition (made
+  exclusive of the earlier rows under `first`) as the relevance of the segment page, which gates its
+  call and its end; when it is skipped the chain goes on;
+- **switch**: two targets or more, on an output with the feature `runtime_segment_dispatch` (FHIR,
+  OpenSRP): one segment per target, started by its row condition, and the output writes the choice;
+- **inline**: two targets or more, on any other output (ODK, CHT, …): every target is inlined as its
+  own segment page, with its row condition (made exclusive of the earlier rows under `first`) as its
+  relevance. Each target page keeps its own instance of every activity it reaches, so an activity two
+  targets call is asked in each (its question names get the version suffixes, `temperature_Vv_2`).
+
+Under switch and inline, `W_DISPATCH_PROVIDES` lists the concepts some targets do not ask. A binding to
+an input the table does not declare stays `E_CALL_ARG_UNKNOWN`.
+
+The resolution is one algorithm, shared with DrawTRICC through `tests/data/dispatch_vectors.json`. The rows
+are evaluated as a `DMN()` call's (the same cell tests, whole-number and unit handling), so a row
+condition means the same in a dispatch and in a calculation.
+A `dispatch` node in a page is not supported yet (`E_DISPATCH_NODE_UNSUPPORTED`).
+
+**Static functions** read export settings, one value per output, in any expression; they are
+folded at load: `OutputStrategy()` (the output key: `cht`, `cht_hf`, `fhir`, `opensrp`, …),
+`HasCapability(name)` (a feature, retrieval or prefill context of the output's capability statement),
+`OutputOption(path)` (`outputs.<key>.<path>` after the statement's defaults). Without `capabilities:`
+they read the statement the output strategy declares in code (its `capabilities`; the
+`capabilities/*/statement.json` files are its published copies). A non-literal argument, or
+`HasCapability` for an output that declares no `capabilities`, is `E_STATIC_UNRESOLVED`.
+
 ## Calculate functions
 
 A calculation needed in several places is written once as a **function** with named
@@ -254,9 +336,13 @@ function (as written, read again here: a question collected again gives its newe
 first listed retrieval, else no value (`W_PARAM_NO_VALUE`). Two versions of a calculate calling
 the same function do not inherit from each other: the later call carries the arguments over.
 
-**Export.** XLSForm, CDSS and CHT write the body inline. FHIR writes it inline in FHIRPath when
+**Export.** An output that defines functions (the `function_bodies` feature of its capability
+statement: FHIR and OpenSRP) writes the function once. FHIR writes it inline in FHIRPath when
 an argument is an item of the Questionnaire, else the CQL calls `Helper."IsAdult"(…)`, a
-`define function` written once in the Helper library. A calculated argument used more than once
+`define function` written once in the Helper library. Every other output (XLSForm, CDSS, CHT,
+DHIS2, OpenMRS, HTML) writes one hidden calculate per distinct call, `fn_<function>_<n>`: the
+same function with the same arguments in the same group shares one, placed with the first call
+(after its inputs, before a calculate reading it); its readers reference it. A calculated argument used more than once
 by the body becomes its own calculate (an XLSForm row, a FHIR item); used once, it is injected.
 A function marked `@retrieve: false` called with constants folds to a constant. Each build that
 binds a call writes `<form>.data-needs.json` next to the output: per call, the function or
@@ -766,7 +852,7 @@ This supports clinical scoring patterns (e.g. subtract points when a risk factor
   - `end`: terminates encounter/process path.
 
 The segments (pages with a `start` and a `process`) run one after the other: the processes in
-care order, the segments of one process in the order of the intervention's `activity` list,
+care order (the custom processes of `tricc.yaml` `processes:` by their number), the segments of one process in the order of the intervention's `activity` list,
 each waiting for the previous one. An `end` reached in a segment therefore stops every later
 segment, of the same process or of a later one, never an earlier one.
 

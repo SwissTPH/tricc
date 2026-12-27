@@ -70,8 +70,14 @@ def steps(project, calculate):
 
 
 def expr(calc):
-    """The (instantiated) expression of a calculate."""
-    return calc.expression_reference if calc.expression_reference is not None else calc.expression
+    """The (instantiated) expression of a calculate; a function call's expansion, seen through its
+    hidden calculate (feature/20261227-function-bodies.md: no output loaded here writes bodies)."""
+    found = calc.expression_reference if calc.expression_reference is not None else calc.expression
+    if getattr(found, "name", "").startswith("fn_") and hasattr(found, "expression"):
+        found = expr(found)
+    if isinstance(found, TriccOperation) and found.operator == TriccOperator.FUNCTION_CALL:
+        found = found.reference[0]
+    return found
 
 
 def node(project, name):
@@ -632,17 +638,22 @@ def _calculations(out, strategy):
 
 
 @pytest.mark.parametrize("strategy", ["XLSFormStrategy", "XLSFormCHTStrategy"])
-def test_xlsform_writes_the_body_inline(built, strategy):
+def test_xlsform_writes_each_call_as_a_hidden_calculate(built, strategy):
+    # no function_bodies: one calculate per distinct call (feature/20261227-function-bodies.md)
     calc = _calculations(built, strategy)
-    assert calc["is_adult_Vv_1"] == "number(coalesce(${age_estimated},-2147483648)>=18)"
-    assert calc["is_adult"] == (
+    assert calc["fn_isadult_1"] == "number(coalesce(${age_estimated},-2147483648)>=18)"
+    assert calc["is_adult_Vv_1"] == "number(${fn_isadult_1})"
+    assert calc["fn_isadult_2"] == (
         "number(coalesce(coalesce(${declared_adult},'')='yes', coalesce(${age_estimated},-2147483648)>=18))"
     )
+    assert calc["is_adult"] == "number(${fn_isadult_2})"
     assert calc["bmi_bmi_height"] == "number(coalesce(${height_cm},'') div 100)"
     # a numeric function call may be empty: no number() (fix/20261209-mixed-branch-types.md §6)
-    assert calc["bmi"] == "coalesce(${weight},'') div (${bmi_bmi_height}*${bmi_bmi_height})"
-    assert calc["bmi_record"] == "${r_last_weight} div (1.7*1.7)"
-    assert calc["adult_const"] == "1"
+    assert calc["fn_bmi_3"] == "coalesce(${weight},'') div (${bmi_bmi_height}*${bmi_bmi_height})"
+    assert calc["bmi"] == "${fn_bmi_3}"
+    assert calc["fn_bmi_1"] == "${r_last_weight} div (1.7*1.7)"
+    assert calc["bmi_record"] == "${fn_bmi_1}"
+    assert calc["adult_const"] == "1"  # a constant call still folds
 
 
 def _questionnaire_expressions(out):

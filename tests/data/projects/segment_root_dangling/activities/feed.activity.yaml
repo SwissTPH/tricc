@@ -1,0 +1,14 @@
+# drawn as a start page; no edge from fd_start: the decision fd_young, with no incoming edge, starts the flow
+id: feed
+name: feed
+title: Feeding
+process: alerts-reminders-education
+nodes:
+  - {id: fd_start, type: start}
+  - {id: fd_young, type: rhombus, name: r_young, label: Age < 6 months, reference: '"age_months" < 6'}
+  - {id: fd_breast, type: note, name: breastfeed, label: Breastfeed only}
+  - {id: fd_end, type: activity_end}
+edges:
+  - {id: fd_e1, source: fd_young, target: fd_breast, value: "Yes"}
+  - {id: fd_e2, source: fd_young, target: fd_end, value: "No"}
+  - {id: fd_e3, source: fd_breast, target: fd_end}

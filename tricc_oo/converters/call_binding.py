@@ -118,10 +118,12 @@ def split_named(args: Sequence[Any]) -> Tuple[List[Any], List[Tuple[str, Any]]]:
     return args, []
 
 
-def _index(params: Sequence[str], key: str) -> Optional[int]:
+def _index(params: Sequence[str], key: str, exact: bool = False) -> Optional[int]:
     for i, name in enumerate(params):
         if name == key:
             return i
+    if exact:
+        return None
     lowered = key.lower()
     for i, name in enumerate(params):
         if name.lower() == lowered:
@@ -136,6 +138,7 @@ def bind_arguments(
     named: Sequence[Tuple[str, str, Any]] = (),
     error: Type[CallError] = CallError,
     owner: str = "",
+    exact: bool = False,
 ) -> List[Any]:
     """One value per parameter: the passed value, :data:`NULL` or :data:`MISSING`.
 
@@ -146,6 +149,8 @@ def bind_arguments(
         named: ``(code when the name is unknown, name, value)`` per named argument.
         error: The exception class to raise (``DecisionTableError`` for a table call).
         owner: What the parameters belong to, for messages (``table 'diazepam'``).
+        exact: Match names with their case only (a dispatch entry's ``inputs``, contract C11); by
+            default a name that matches no parameter exactly matches one whatever its case.
 
     Raises:
         CallError: ``E_CALL_ARITY`` (too many positional arguments), the given code for an
@@ -162,7 +167,7 @@ def bind_arguments(
     for i, value in enumerate(positional):
         values[i] = NULL if value is None or isinstance(value, TriccNull) else value
     for code, key, value in named:
-        at = _index(params, key)
+        at = _index(params, key, exact)
         if at is None:
             raise error(code, f"{call}: {owner or call} has no parameter {key!r}.")
         if values[at] is not MISSING:

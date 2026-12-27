@@ -1,9 +1,10 @@
 {
   "$schema": "../statement.schema.json",
   "id": "@tricc/capabilities-openmrs",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "strategy": "OpenMRSStrategy",
   "description": "OpenMRS forms.",
+  "description_key": "output.openmrs.description",
   "lang": "^1.0.0",
   "contexts": ["form"],
   "operators": {

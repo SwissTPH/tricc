@@ -40,7 +40,7 @@ class TriccNodeCalculateBase(TriccNodeBaseModel):
         # input = {}
         # instance.input = input
         self.expression.copy() if self.expression is not None else None
-        
+
         if isinstance(self.expression_reference, (TriccOperation, TriccReference, TriccStatic, TriccNull)):
             instance.expression_reference = self.expression_reference.copy()
         if self.reference:
@@ -85,6 +85,10 @@ class TriccNodeCalculateBase(TriccNodeBaseModel):
 
 class TriccNodeActivity(TriccNodeBaseModel):
     tricc_type: TriccNodeType = TriccNodeType.activity
+    # an instance scope (feature/20261224-dmn-dispatch.md §2.2, inline): the activities this one reaches
+    # through Go to calls of the default instance get this instance number, so a target page of an inline
+    # dispatch keeps its own instance of everything it reaches
+    instance_scope: Optional[int] = None
     # starting point of the activity
     root: TriccNodeBaseModel
     # edge list
@@ -153,7 +157,11 @@ class TriccNodeActivity(TriccNodeBaseModel):
                     list(self.nodes.values()),
                 )
             ):
-                instance.update_nodes(node)
+                instance_node = instance.update_nodes(node)
+                # a bridge can be a dangling calculate too: the path injected for a rhombus that has no
+                # incoming edge, through which the walk enters a page whose start has no edge
+                if node in self.calculates and instance_node:
+                    instance.calculates.append(instance_node)
             for node in list(
                 filter(
                     lambda p_node: p_node != self.root
@@ -347,6 +355,7 @@ class TriccNodeDate(TriccNodeInputModel):
 
 class TriccNodeTrigger(TriccNodeInputModel):
     tricc_type: TriccNodeType = TriccNodeType.trigger
+
 
 class TriccNodeMainStart(TriccNodeBaseModel):
     tricc_type: TriccNodeType = TriccNodeType.start
@@ -615,6 +624,9 @@ class TriccIntervention(BaseModel):
     # tricc.yaml ``outputs``: settings per output, e.g. ``{"opensrp": {"app_id": ["bkm"]}}``
     # (feature/20261216-opensrp-app-id.md)
     outputs: Dict[str, Any] = {}
+    # tricc.yaml ``processes``: the number of each custom process (feature/20261224-dmn-dispatch.md §2.1);
+    # the process chain and the FHIR process orders place them among the CPG processes
+    process_numbers: Dict[str, int] = {}
     # Functions the tricc.yaml ``libraries`` declare, by name: FunctionSignature (return
     # type, arguments, CQL documentation tags such as @retrieve); see
     # tricc_oo.converters.cql_library.function_signature
@@ -622,9 +634,10 @@ class TriccIntervention(BaseModel):
     # the calls' shared state across the walks (tricc_oo.visitors.calls.CallState) and the data
     # needs report it fills (feature/20261125-calculate-functions.md §2.6, §4)
     call_state: Optional[Any] = None
-    # keep each expanded function call as FUNCTION_CALL for an output strategy that writes the
-    # function once (FHIRStrategy: a Helper ``define function``); set by the runner
-    function_calls: bool = False
+    # the output writes each calculate function once and calls it (Feature.FUNCTION_BODIES,
+    # FHIRStrategy: a Helper ``define function``); otherwise each distinct call is a hidden
+    # calculate (feature/20261227-function-bodies.md). Set by the runner
+    function_bodies: bool = False
     data_needs: List[Dict[str, Any]] = []
     # block pages (rooted by block_start), by id: templates, never start pages
     blocks: Dict[str, Any] = {}

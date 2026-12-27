@@ -4,7 +4,8 @@ from typing import Dict
 
 from antlr4.error.ErrorListener import ErrorListener
 from tricc_oo.converters.cql.tricc_cqlVisitor import tricc_cqlVisitor
-from tricc_oo.converters.lang import LANG_DIR, load_lang_json, parse_cql_expression
+from tricc_oo.converters.lang import LANG_DIR, parse_cql_expression
+from tricc_oo.lang.functions import function_map, stored_data_functions as registry_stored_data_functions
 from tricc_oo.converters.utils import clean_name, unquote_literal
 from tricc_oo.converters.retrieval import RETRIEVE_FUNCTION, reject_quoted_implied, retrieve_reference
 from tricc_oo.models.base import (
@@ -28,41 +29,29 @@ NUMBER = 2
 ANY = 3
 
 
-def _catalogue_function_map() -> Dict[str, TriccOperator]:
-    """``{function name: TriccOperator}`` for the catalogue functions that parse to an operator."""
-    return {
-        entry["name"]: TriccOperator[entry["operator"]]
-        for entry in load_lang_json("functions.json")["functions"]
-        if entry.get("operator")
-    }
-
-
-#: CQL function name -> operator, from the catalogue ``tricc_oo/lang/functions.json``.
+#: CQL function name -> operator, from the function registry (``tricc_oo/lang/functions.py``, the
+#: source of ``tricc_oo/lang/functions.json``; feature/20261226-function-registry.md §1).
 #: Decision tables (feature/20261123-decision-tables.md): ``DMN``, ``DMNFirst``, ``DMNList`` keep
 #: their name as the first operand, so the expansion knows the policy or the alias; an alias
 #: declared in tricc.yaml parses as NATIVE and is recognised by the expansion.
-FUNCTION_MAP: Dict[str, TriccOperator] = _catalogue_function_map()
+FUNCTION_MAP: Dict[str, TriccOperator] = function_map()
 
-#: the catalogue, the shared list of CQL functions (tricc_oo is its authority; the frontend
-#: pins a copy of ``tricc_oo/lang/``)
+#: the catalogue generated from the registry, the shared list of CQL functions (tricc_oo is its
+#: authority; the frontend pins a copy of ``tricc_oo/lang/``)
 STORED_DATA_FUNCTIONS_FILE = os.path.join(LANG_DIR, "functions.json")
 
 
 @functools.lru_cache(maxsize=1)
 def stored_data_functions() -> Dict[str, str]:
-    """The CQL functions that retrieve stored data, from the catalogue ``functions.json``.
+    """The CQL functions that retrieve stored data, from the function registry.
 
     feature/20261111-block-params-and-start-node.md §18.5, §18.8 point 4.
 
     Returns:
         ``{function name: reads}``, ``reads`` being ``patient``, ``encounter``, ``history`` or
-        ``context`` (catalogue entries with ``reads: none`` are left out).
+        ``context`` (functions with ``reads: none`` are left out).
     """
-    return {
-        entry["name"]: entry["reads"]
-        for entry in load_lang_json("functions.json")["functions"]
-        if entry.get("reads", "none") != "none"
-    }
+    return registry_stored_data_functions()
 
 
 # Operators whose first argument is a concept code rather than a value expression.

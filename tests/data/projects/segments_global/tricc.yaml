@@ -1,0 +1,41 @@
+# Segments and dispatch as the Global ALMANACH project writes them (feature/20261224-dmn-dispatch.md §2,
+# SwissTPH/tricc#208). The registration is chosen by HasCapability('patient'): reg-record for CHT and FHIR,
+# reg-plain for the XLSForm output (and reg-opensrp for OpenSRP, not built by the tests).
+# - "child" lists reg-record in activity:, "infant" lists no activity: a dispatch target is found by id.
+# - shared is reached from reg-opensrp (the OpenSRP row, left out of the outputs built here) and from the
+#   kept segment symptoms: it is built.
+# - reg-record and symptoms write expressions as the editor does, {intent, expression}.
+# - classify has no edge from its root: it is entered through its diagnosis, as the Global treatment pages.
+# - feed is a drawn page rooted by start, with an activity_end and a run-time applicability, used as a segment.
+title: Segments as in Global
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+decision_tables:
+  - tables/*.yaml
+interventions:
+  - id: child
+    name: child
+    title: Child
+    segments:
+      - process: registration
+        dispatch: patient_registration
+        inputs:
+          outputStrategy: OutputStrategy()
+          hasPatientRecord: HasCapability('patient')
+      - { process: history-and-physical, activity: symptoms }
+      - { process: dispense-medications, activity: classify }
+      - { process: alerts-reminders-education, activity: feed }
+      - { process: record-and-report, activity: evaluation }
+    activity:
+      - activities/reg-record.activity.yaml
+  - id: infant
+    name: infant
+    title: Young infant
+    segments:
+      - process: registration
+        dispatch: patient_registration
+        inputs:
+          outputStrategy: OutputStrategy()
+          hasPatientRecord: HasCapability('patient')
+      - { process: history-and-physical, activity: symptoms }
