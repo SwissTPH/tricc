@@ -1,0 +1,10 @@
+id: reg
+name: reg
+title: Registration
+nodes:
+  - {id: r_start, type: activity_start}
+  - {id: r_q, type: integer, name: age_months, label: Age in months}
+  - {id: r_end, type: activity_end}
+edges:
+  - {id: r_e1, source: r_start, target: r_q}
+  - {id: r_e2, source: r_q, target: r_end}

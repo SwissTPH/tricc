@@ -6,6 +6,7 @@
 left-out target ``reg-opensrp``; expressions are written as the editor writes them, ``{intent, expression}``;
 ``classify`` is entered through its diagnosis; ``feed`` is a drawn ``start`` page with a run-time
 applicability. ``tests/data/projects/segment_root_unconnected``: a segment page whose start has no edge.
+``tests/data/projects/segment_root_dangling``: the same, entered through a decision with no incoming edge.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from tricc_oo.strategies.input.yaml import expression_text
 DATA = os.path.join(os.path.dirname(__file__), "data", "projects")
 PROJECT = os.path.join(DATA, "segments_global")
 UNCONNECTED = os.path.join(DATA, "segment_root_unconnected")
+DANGLING = os.path.join(DATA, "segment_root_dangling")
 STRATEGIES = ("XLSFormStrategy", "XLSFormCHTStrategy", "FHIRStrategy")
 
 
@@ -124,6 +126,15 @@ def test_segment_page_whose_start_has_no_edge_is_reported(tmp_path):
             run_project_build(UNCONNECTED, str(tmp_path), cli_output_strategy="XLSFormStrategy")
     finally:
         logging.disable(logging.NOTSET)
+
+
+@pytest.mark.parametrize("strategy", STRATEGIES)
+def test_segment_page_entered_through_a_dangling_decision_is_built(tmp_path, strategy):
+    # the decision's injected path (a bridge) is a dangling calculate of the page and of its segment instance
+    run_project_build(DANGLING, str(tmp_path), cli_output_strategy=strategy)
+    if strategy == "XLSFormStrategy":
+        rows = survey(str(tmp_path), strategy, "child")
+        assert "age_months" in rows.loc["breastfeed", "relevance"]
 
 
 @pytest.mark.parametrize(
