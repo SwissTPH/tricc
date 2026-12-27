@@ -263,7 +263,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
         ]
         if not nodes:
             return [], []
-        lookup = getattr(self.project, "select_answers", None)
+        lookup = getattr(self.project, "retrieval_answers", None)
         answers = lookup() if callable(lookup) else {}
         columns = list(SURVEY_MAP)
         rows, choices = [], []

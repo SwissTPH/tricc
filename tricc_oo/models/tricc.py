@@ -605,7 +605,7 @@ class TriccIntervention(BaseModel):
     required_option_codes: Dict[str, Dict[str, str]] = {}
     # () -> option label -> code of the selects of every intervention of the project, by name (read on
     # first use: an ODK form asks a facility retrieval with them, feature/20261227-odk-facility-questions.md)
-    select_answers: Optional[Any] = None
+    retrieval_answers: Optional[Any] = None
     # legacy form_id values already reported by intervention_name()
     ignored_form_ids: Set[str] = set()
     # Calculates from the tricc.yaml ``libraries`` (CQL defines); attached to the main

@@ -29,7 +29,7 @@ contact summary), each used facility retrieval is a question, not a hidden calcu
   question, with a warning naming the retrieval;
 - not required, no relevance.
 
-The answers are read on first use: `runner.project_select_answers` loads (does not link) each intervention's
+The answers are read on first use: `runner.project_option_codes` loads (does not link) each intervention's
 activities once and merges their `select_option_codes`, reusing those already read for `requires`.
 
 ## 3. Not in this change

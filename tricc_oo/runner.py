@@ -431,7 +431,7 @@ def required_intervention_concepts(
     return found
 
 
-def project_select_answers(
+def project_option_codes(
     project_config: TriccProjectConfig,
     jobs: Sequence[GroupedJob],
     terminology: Sources = (),
@@ -576,7 +576,7 @@ def run_grouped_export(
     required_derived: Optional[Dict[str, List[Any]]] = None,
     required_option_codes: Optional[Dict[str, Dict[str, str]]] = None,
     static_context: Optional[StaticContext] = None,
-    select_answers: Optional[Callable[[], Dict[str, Dict[str, str]]]] = None,
+    retrieval_answers: Optional[Callable[[], Dict[str, Dict[str, str]]]] = None,
 ):
     os.makedirs(out_dir, exist_ok=True)
     media_path = os.path.join(out_dir, "media-tmp")
@@ -598,7 +598,7 @@ def run_grouped_export(
         static_context=static_context,
     )
     # the select answers of the whole project, read on first use (feature/20261227-odk-facility-questions.md)
-    project.select_answers = select_answers
+    project.retrieval_answers = retrieval_answers
     output_strategy = OutputStrategyCls(project, out_dir)
     logger.info("Using strategy %s", OutputStrategyCls.__name__)
     output_strategy.check_retrievals()
@@ -759,8 +759,8 @@ def run_project_build(
                     ),
                     required_derived=required_intervention_derived(intervention, derived),
                     required_option_codes=required_intervention_option_codes(intervention, option_codes),
-                    select_answers=lambda: answers.setdefault(
-                        "all", project_select_answers(project_config, jobs, terminology, libraries, option_codes)
+                    retrieval_answers=lambda: answers.setdefault(
+                        "all", project_option_codes(project_config, jobs, terminology, libraries, option_codes)
                     ),
                     # the project is the same for every output: check it once per intervention,
                     # with the first output that builds it
