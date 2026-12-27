@@ -49,7 +49,7 @@
       "message": "Member access (x.member, x.f()) is not supported in a form; reference a question as \"name\" and call a function with the value as its first argument."
     }
   ],
-  "messages_description": "Named, rendered messages shared by tricc_oo and tricc-frontend (fix/20261216-builtin-tables-lang.md; the output messages: feature/20261217-output-options.md; segments and dispatch: feature/20261224-dmn-dispatch.md). `severity`: error, warning or info. Render: `text`, then `fix.<surface>` (`export`: tricc_oo, files and tricc.yaml; `editor`: DrawTRICC), then one hint: the first of the caller's hint keys (function name, then the table kind of its table param) found in `hints`, else `hints.default`; a hint is a text, or an object by surface (no entry: no hint). The parts are joined with one space, then each {placeholder} is replaced by its value. `message_cases`: inputs and the rendered text, run by both sides.",
+  "messages_description": "Named, rendered messages shared by tricc_oo and tricc-frontend (fix/20261216-builtin-tables-lang.md; the output messages: feature/20261217-output-options.md; segments and dispatch: feature/20261224-dmn-dispatch.md; capability and output checks: feature/20261125-output-capabilities.md). `severity`: error, warning or info. Render: `text`, then `fix.<surface>` (`export`: tricc_oo, files and tricc.yaml; `editor`: DrawTRICC), then one hint: the first of the caller's hint keys (function name, then the table kind of its table param) found in `hints`, else `hints.default`; a hint is a text, or an object by surface (no entry: no hint). The parts are joined with one space, then each {placeholder} is replaced by its value. `message_cases`: inputs and the rendered text, run by both sides.",
   "messages": {
     "E_DMN_TABLE_UNKNOWN": {
       "severity": "error",
@@ -243,6 +243,69 @@
         "editor": "Rename one of the two activities: activity ids are unique in the project."
       }
     }
+,
+    "E_OUTPUT_UNSUPPORTED": {
+      "severity": "error",
+      "text": "{node} uses {construct}, which the {strategy} output cannot write ({statement}).",
+      "fix": {
+        "export": "Write it another way; if the project is not built for {strategy}, set active: false on {statement} in tricc.yaml capabilities.",
+        "editor": "Write it another way, or untick {strategy} under Export to in the Outputs tab."
+      }
+    }
+,
+    "W_OUTPUT_LIMIT": {
+      "severity": "warning",
+      "text": "{node} calls decision table '{table}' ({rows} rows): the {strategy} output writes it inline, over its limit of {limit} rows ({statement}).",
+      "fix": {
+        "export": "The form still works but grows with the table: split the table if the form gets too large.",
+        "editor": "The form still works but grows with the table: split the table in the Tables view if the form gets too large."
+      }
+    }
+,
+    "E_CAPABILITY_FILE": {
+      "severity": "error",
+      "text": "Capability statement {file}: {reason}.",
+      "fix": {
+        "export": "Copy the statement into the project folder again and update its entry in tricc.yaml capabilities (package, version, file, sha256), or remove the entry.",
+        "editor": "Remove the statement in the Outputs tab and add it again."
+      }
+    }
+,
+    "E_CAPABILITY_EXTENDS": {
+      "severity": "error",
+      "text": "{statement} extends {parent} {range}: {reason}.",
+      "fix": {
+        "export": "Add {parent} in a version within {range} to tricc.yaml capabilities, or use a version of {statement} written for the outputs of this TRICC.",
+        "editor": "Add {parent} in a version within {range} in the Outputs tab, or a version of {statement} written for the outputs the editor ships."
+      }
+    }
+,
+    "W_CAPABILITY_EXTENDS": {
+      "severity": "warning",
+      "text": "{statement} extends {parent} {range}, which the project does not load: the built-in {parent}@{declared}, outside that range, is used instead.",
+      "fix": {
+        "export": "Check that {statement} still describes its output, then widen its extends range; or add {parent} in a version within {range} to tricc.yaml capabilities.",
+        "editor": "Check that {statement} still describes its output, or add {parent} in a version within {range} in the Outputs tab."
+      }
+    }
+,
+    "W_CAPABILITY_LANG": {
+      "severity": "warning",
+      "text": "{statement} names operators and functions of @tricc/lang {range}; the @tricc/lang in use is {lang}.",
+      "fix": {
+        "export": "Update TRICC (pip install -U tricc-oo), or use a version of the statement written for @tricc/lang {lang}.",
+        "editor": "Update DrawTRICC, or add a version of the statement written for @tricc/lang {lang} in the Outputs tab."
+      }
+    }
+,
+    "E_OUTPUT_UNKNOWN": {
+      "severity": "error",
+      "text": "{where}: {reason}.",
+      "fix": {
+        "export": "Mark output = true only on the named inputs and calculates of a block, and list in its outputs only their names.",
+        "editor": "List as the block's outputs only its named inputs and calculations."
+      }
+    }
   },
   "message_cases": [
     {"code": "E_DMN_TABLE_UNKNOWN", "surface": "export", "hints": ["Zscore", "growth"], "values": {"call": "Zscore", "table": "nope", "known": "none", "builtin": "acfa, bfa, bmi, hcfa, hfa, lfa, lhfa, ssfa, tsfa, wfa, wfh, wfl"}, "rendered": "Zscore: no decision table 'nope' (tables: none). Add tables/nope.yaml to the project and list it in tricc.yaml (decision_tables: [tables/*.yaml]); tricc.yaml is read from the first -i folder (the tricc command and tests/build.py have no option for tables). The WHO growth tables built into TRICC are: acfa, bfa, bmi, hcfa, hfa, lfa, lhfa, ssfa, tsfa, wfa, wfh, wfl."},
@@ -294,6 +357,21 @@
     {"code": "I_DISPATCH_RESOLVED", "surface": "export", "hints": [], "values": {"output": "FHIRStrategy", "where": "intervention 'child' segment 1", "chosen": "table 'registration_variant' row 2 (registration-fhir)", "left": "registration"}, "rendered": "FHIRStrategy: intervention 'child' segment 1: table 'registration_variant' row 2 (registration-fhir); left out: registration. Nothing to change: the pages left out are not read for this output."},
     {"code": "I_DISPATCH_RESOLVED", "surface": "editor", "hints": [], "values": {"output": "FHIRStrategy", "where": "intervention 'child' segment 1", "chosen": "table 'registration_variant' row 2 (registration-fhir)", "left": "registration"}, "rendered": "FHIRStrategy: intervention 'child' segment 1: table 'registration_variant' row 2 (registration-fhir); left out: registration. Nothing to change: the preview of this output dims the pages left out."},
     {"code": "W_ACTIVITY_ID_DUPLICATE", "surface": "export", "hints": [], "values": {"activity": "danger-signs", "kept": "activities/danger-signs.activity.yaml", "ignored": "old/danger-signs.activity.yaml"}, "rendered": "Activity 'danger-signs' is defined in activities/danger-signs.activity.yaml and again in old/danger-signs.activity.yaml: activities/danger-signs.activity.yaml is read, old/danger-signs.activity.yaml is not. Give one of the two activities another id (activity ids are unique in the project), or remove the copy."},
-    {"code": "W_ACTIVITY_ID_DUPLICATE", "surface": "editor", "hints": [], "values": {"activity": "danger-signs", "kept": "activities/danger-signs.activity.yaml", "ignored": "old/danger-signs.activity.yaml"}, "rendered": "Activity 'danger-signs' is defined in activities/danger-signs.activity.yaml and again in old/danger-signs.activity.yaml: activities/danger-signs.activity.yaml is read, old/danger-signs.activity.yaml is not. Rename one of the two activities: activity ids are unique in the project."}
+    {"code": "W_ACTIVITY_ID_DUPLICATE", "surface": "editor", "hints": [], "values": {"activity": "danger-signs", "kept": "activities/danger-signs.activity.yaml", "ignored": "old/danger-signs.activity.yaml"}, "rendered": "Activity 'danger-signs' is defined in activities/danger-signs.activity.yaml and again in old/danger-signs.activity.yaml: activities/danger-signs.activity.yaml is read, old/danger-signs.activity.yaml is not. Rename one of the two activities: activity ids are unique in the project."},
+    {"code": "E_OUTPUT_UNSUPPORTED", "surface": "export", "hints": [], "values": {"node": "'age_months' (registration)", "construct": "AgeInMonths()", "strategy": "XLSFormStrategy", "statement": "@tricc/capabilities-xlsform@1.1.0"}, "rendered": "'age_months' (registration) uses AgeInMonths(), which the XLSFormStrategy output cannot write (@tricc/capabilities-xlsform@1.1.0). Write it another way; if the project is not built for XLSFormStrategy, set active: false on @tricc/capabilities-xlsform@1.1.0 in tricc.yaml capabilities."},
+    {"code": "E_OUTPUT_UNSUPPORTED", "surface": "export", "hints": [], "values": {"node": "retrieval #age_months", "construct": "a retrieval from the patient context", "strategy": "XLSFormCHTStrategy", "statement": "@tricc/capabilities-xlsform-cht@1.1.0"}, "rendered": "retrieval #age_months uses a retrieval from the patient context, which the XLSFormCHTStrategy output cannot write (@tricc/capabilities-xlsform-cht@1.1.0). Write it another way; if the project is not built for XLSFormCHTStrategy, set active: false on @tricc/capabilities-xlsform-cht@1.1.0 in tricc.yaml capabilities."},
+    {"code": "E_OUTPUT_UNSUPPORTED", "surface": "editor", "hints": [], "values": {"node": "'fever' (triage)", "construct": "Round in inline expressions", "strategy": "FHIRStrategy", "statement": "@tricc/capabilities-fhir@1.1.0"}, "rendered": "'fever' (triage) uses Round in inline expressions, which the FHIRStrategy output cannot write (@tricc/capabilities-fhir@1.1.0). Write it another way, or untick FHIRStrategy under Export to in the Outputs tab."},
+    {"code": "W_OUTPUT_LIMIT", "surface": "export", "hints": [], "values": {"node": "'dose' (treatment)", "table": "amoxicillin", "rows": 120, "strategy": "XLSFormStrategy", "limit": 50, "statement": "@tricc/capabilities-xlsform@1.1.0"}, "rendered": "'dose' (treatment) calls decision table 'amoxicillin' (120 rows): the XLSFormStrategy output writes it inline, over its limit of 50 rows (@tricc/capabilities-xlsform@1.1.0). The form still works but grows with the table: split the table if the form gets too large."},
+    {"code": "W_OUTPUT_LIMIT", "surface": "editor", "hints": [], "values": {"node": "'dose' (treatment)", "table": "amoxicillin", "rows": 120, "strategy": "XLSFormStrategy", "limit": 50, "statement": "@tricc/capabilities-xlsform@1.1.0"}, "rendered": "'dose' (treatment) calls decision table 'amoxicillin' (120 rows): the XLSFormStrategy output writes it inline, over its limit of 50 rows (@tricc/capabilities-xlsform@1.1.0). The form still works but grows with the table: split the table in the Tables view if the form gets too large."},
+    {"code": "E_CAPABILITY_FILE", "surface": "export", "hints": [], "values": {"file": "capabilities/@tricc/capabilities-fhir@1.1.0.json", "reason": "sha256 does not match tricc.yaml"}, "rendered": "Capability statement capabilities/@tricc/capabilities-fhir@1.1.0.json: sha256 does not match tricc.yaml. Copy the statement into the project folder again and update its entry in tricc.yaml capabilities (package, version, file, sha256), or remove the entry."},
+    {"code": "E_CAPABILITY_FILE", "surface": "editor", "hints": [], "values": {"file": "capabilities/@tricc/capabilities-fhir@1.1.0.json", "reason": "the copy is missing"}, "rendered": "Capability statement capabilities/@tricc/capabilities-fhir@1.1.0.json: the copy is missing. Remove the statement in the Outputs tab and add it again."},
+    {"code": "E_CAPABILITY_EXTENDS", "surface": "export", "hints": [], "values": {"statement": "@acme/capabilities-fhir-r5@1.0.0", "parent": "@acme/capabilities-fhir", "range": "^1.0.0", "reason": "the project does not load it, and no output of this TRICC declares it"}, "rendered": "@acme/capabilities-fhir-r5@1.0.0 extends @acme/capabilities-fhir ^1.0.0: the project does not load it, and no output of this TRICC declares it. Add @acme/capabilities-fhir in a version within ^1.0.0 to tricc.yaml capabilities, or use a version of @acme/capabilities-fhir-r5@1.0.0 written for the outputs of this TRICC."},
+    {"code": "E_CAPABILITY_EXTENDS", "surface": "editor", "hints": [], "values": {"statement": "@acme/capabilities-opensrp@2.0.0", "parent": "@tricc/capabilities-fhir", "range": "^2.0.0", "reason": "the project has 1.1.0"}, "rendered": "@acme/capabilities-opensrp@2.0.0 extends @tricc/capabilities-fhir ^2.0.0: the project has 1.1.0. Add @tricc/capabilities-fhir in a version within ^2.0.0 in the Outputs tab, or a version of @acme/capabilities-opensrp@2.0.0 written for the outputs the editor ships."},
+    {"code": "W_CAPABILITY_EXTENDS", "surface": "export", "hints": [], "values": {"statement": "@acme/capabilities-fhir-r5@1.0.0", "parent": "@tricc/capabilities-fhir", "range": "^2.0.0", "declared": "1.2.0"}, "rendered": "@acme/capabilities-fhir-r5@1.0.0 extends @tricc/capabilities-fhir ^2.0.0, which the project does not load: the built-in @tricc/capabilities-fhir@1.2.0, outside that range, is used instead. Check that @acme/capabilities-fhir-r5@1.0.0 still describes its output, then widen its extends range; or add @tricc/capabilities-fhir in a version within ^2.0.0 to tricc.yaml capabilities."},
+    {"code": "W_CAPABILITY_EXTENDS", "surface": "editor", "hints": [], "values": {"statement": "@acme/capabilities-fhir-r5@1.0.0", "parent": "@tricc/capabilities-fhir", "range": "^2.0.0", "declared": "1.1.0"}, "rendered": "@acme/capabilities-fhir-r5@1.0.0 extends @tricc/capabilities-fhir ^2.0.0, which the project does not load: the built-in @tricc/capabilities-fhir@1.1.0, outside that range, is used instead. Check that @acme/capabilities-fhir-r5@1.0.0 still describes its output, or add @tricc/capabilities-fhir in a version within ^2.0.0 in the Outputs tab."},
+    {"code": "W_CAPABILITY_LANG", "surface": "export", "hints": [], "values": {"statement": "@tricc/capabilities-fhir@3.0.0", "range": "^3.0.0", "lang": "1.8.0"}, "rendered": "@tricc/capabilities-fhir@3.0.0 names operators and functions of @tricc/lang ^3.0.0; the @tricc/lang in use is 1.8.0. Update TRICC (pip install -U tricc-oo), or use a version of the statement written for @tricc/lang 1.8.0."},
+    {"code": "W_CAPABILITY_LANG", "surface": "editor", "hints": [], "values": {"statement": "@tricc/capabilities-fhir@3.0.0", "range": "^3.0.0", "lang": "1.3.0"}, "rendered": "@tricc/capabilities-fhir@3.0.0 names operators and functions of @tricc/lang ^3.0.0; the @tricc/lang in use is 1.3.0. Update DrawTRICC, or add a version of the statement written for @tricc/lang 1.3.0 in the Outputs tab."},
+    {"code": "E_OUTPUT_UNKNOWN", "surface": "export", "hints": [], "values": {"where": "block measure_temp", "reason": "it lists an output 'x' that it does not have"}, "rendered": "block measure_temp: it lists an output 'x' that it does not have. Mark output = true only on the named inputs and calculates of a block, and list in its outputs only their names."},
+    {"code": "E_OUTPUT_UNKNOWN", "surface": "editor", "hints": [], "values": {"where": "Measure temperature", "reason": "it lists an output 'x' that it does not have"}, "rendered": "Measure temperature: it lists an output 'x' that it does not have. List as the block's outputs only its named inputs and calculations."}
   ]
 }

@@ -88,6 +88,13 @@ class Unfolded:
         self.reason = reason
 
 
+def output_unknown_message(where: str, reason: str) -> str:
+    """The ``errors.json`` message of ``E_OUTPUT_UNKNOWN`` (export surface, without the code)."""
+    from tricc_oo.converters.lang_data import render_message
+
+    return render_message(E_OUTPUT_UNKNOWN, "export", where=where, reason=reason)
+
+
 class TriccParamError(ValueError):
     """A parameter, argument or placeholder problem that stops the build.
 
@@ -616,12 +623,14 @@ class Template(BaseModel):
         if self.outputs is None:
             return
         if not self.is_block:
-            raise TriccParamError(E_OUTPUT_UNKNOWN, f"page {self.id}: only a block has outputs")
+            raise TriccParamError(
+                E_OUTPUT_UNKNOWN, output_unknown_message(f"page {self.id}", "only a block has outputs")
+            )
         for name in self.outputs:
             if name not in self.fields:
-                raise TriccParamError(
-                    E_OUTPUT_UNKNOWN, f"block {self.id} lists an output {name!r} that it does not have"
-                )
+                raise TriccParamError(E_OUTPUT_UNKNOWN, output_unknown_message(
+                    f"block {self.id}", f"it lists an output {name!r} that it does not have"
+                ))
 
     @property
     def owner(self) -> str:

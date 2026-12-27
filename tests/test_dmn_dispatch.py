@@ -360,22 +360,23 @@ class TestStaticFunctions:
         assert fold_text("OutputStrategy()", ctx("XLSFormCHTHFStrategy", None)).value == "cht_hf"
 
     def test_each_builtin_strategy_declares_the_key_of_its_statement(self):
-        from tricc_oo.converters.capabilities import builtin_statement, registered_output_key
+        from tricc_oo.converters.capabilities import declared_statement, registered_output_key
         from tricc_oo.strategies.registry import OUTPUT_STRATEGIES
 
         names = {name for name, cls in OUTPUT_STRATEGIES.items() if cls.__module__.startswith("tricc_oo.")}
         assert names >= {"XLSFormStrategy", "FHIRStrategy", "OpenSRPStrategy", "XLSFormCHTHFStrategy"}
         for name in names:
-            built_in = builtin_statement(name)
-            assert built_in is not None, f"{name} has no built-in statement"
+            built_in = declared_statement(name)
+            assert built_in is not None, f"{name} declares no statement"
             assert registered_output_key(name) == built_in.options["key"], name
 
     def test_output_of_a_plugin_strategy_without_statement(self, monkeypatch):
         from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy
+        from tricc_oo.strategies.output.capabilities import Capabilities
         from tricc_oo.strategies.registry import OUTPUT_STRATEGIES
 
         class MyPluginStrategy(BaseOutPutStrategy):
-            output_key = "mine"
+            capabilities = Capabilities(key="mine", description="A plugin output.")
 
         class MyOtherStrategy(MyPluginStrategy):  # does not take its parent's key
             pass
@@ -385,6 +386,10 @@ class TestStaticFunctions:
         assert fold_text("OutputStrategy()", ctx("MyPluginStrategy", None)).value == "mine"
         assert fold_text("OutputOption('x')", ctx("MyPluginStrategy", None, {"mine": {"x": 1}})).value == 1
         assert fold_text("OutputStrategy()", ctx("MyOtherStrategy", None)).value == "MyOtherStrategy"
+        # a plugin's declaration is its statement (2026-12-27): HasCapability() folds without a project statement
+        assert fold_text("HasCapability('repeat')", ctx("MyPluginStrategy", None)).value is False
+        with pytest.raises(TriccStaticError, match="E_STATIC_UNRESOLVED"):
+            fold_text("HasCapability('repeat')", ctx("MyOtherStrategy", None))
         assert fold_text("OutputStrategy()", ctx("UnregisteredStrategy", None)).value == "UnregisteredStrategy"
 
     def test_has_capability_features_and_contexts(self):
@@ -415,7 +420,7 @@ class TestStaticFunctions:
     def test_builtin_statements_are_the_capabilities_packages(self):
         import json
 
-        from tricc_oo.converters.capabilities import BUILTIN_STATEMENTS_DIR
+        from tricc_oo.strategies.output.statements import BUILTIN_DIR as BUILTIN_STATEMENTS_DIR
 
         for path in glob.glob(os.path.join(CAPABILITIES, "*", "statement.json")):
             name = os.path.basename(os.path.dirname(path))

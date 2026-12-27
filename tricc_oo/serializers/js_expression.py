@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, List, Union
 
-from tricc_oo.models.base import TriccNull, TriccOperation, TriccReference, TriccStatic
+from tricc_oo.models.base import TriccNull, TriccOperation, TriccOperator, TriccReference, TriccStatic
 
 
 class ChtJsExpressionRenderer:
@@ -13,6 +13,8 @@ class ChtJsExpressionRenderer:
 
     def render(self, operation: Any) -> str:
         if isinstance(operation, TriccOperation):
+            if operation.operator == TriccOperator.FUNCTION_CALL and operation.reference:
+                return self.render(operation.reference[0])  # a calculate function: its body
             args = [self.render(r) for r in (operation.reference or [])]
             method = getattr(self, f"tricc_operation_{operation.operator}", None)
             if method is None:

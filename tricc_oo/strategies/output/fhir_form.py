@@ -170,6 +170,8 @@ from tricc_oo.visitors.utils import END_OF_INTERVENTION_ORDER, PROCESS_ORDER, pr
 from tricc_oo.models.tricc import TriccNodeMainStart
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic
 from tricc_oo.strategies.registry import register_output_strategy
+from tricc_oo.strategies.output.capabilities import Capabilities
+from tricc_oo.strategies.output.registry import implements, not_implemented
 from tricc_oo.visitors.tricc import (
     get_applicability_expression,
     get_node_expressions,
@@ -381,6 +383,32 @@ def _read_populate(node) -> bool:
 DIAGNOSIS_LABELS_ID = "diagnosis-labels"
 
 
+#: how FHIR writes these functions (feature/20261226-function-registry.md §4)
+AGE_DOC = (
+    "CQL only (a FHIRPath expression cannot use it): the Helper library's age of the FHIR Patient, from its "
+    "birthDate (CalculateAgeInDays / Months / Years); given a date as argument, CQL's AgeInDays / Months / Years "
+    "of that date."
+)
+FORMAT_DATE_DOC = (
+    "CQL only (a FHIRPath expression cannot use it): ToString(date), always ISO YYYY-MM-DD; the format argument "
+    "is not used."
+)
+DATETIME_TO_DECIMAL_DOC = (
+    "In CQL, the whole days between 1970-01-01 and the date (the time of day is dropped); in FHIRPath, the "
+    "value's toDecimal()."
+)
+
+#: the catalogue functions without an operator (the retrievals) that the Helper library defines
+#: (``converters/fhir/populate_helper``, ``repeat_helper``): FHIR writes them as they are called
+HELPER_LIBRARY_FUNCTIONS = frozenset({
+    "GetConditionValue", "GetEncounterConditionValue", "GetEncounterObservationValue", "GetEncounterValue",
+    "GetFacilityValue", "GetHistoryCondition", "GetHistoryConditionValue", "GetHistoryObservation",
+    "GetHistoryObservationCodesSince", "GetHistoryObservationSince", "GetHistoryObservationValue",
+    "GetHistoryObservationValueSince", "GetLocationValue", "GetObservationValue", "GetPatientValue",
+    "GetPractitionerValue",
+})
+
+
 @register_output_strategy("FHIRStrategy")
 class FHIRStrategy(BaseOutPutStrategy):
     """Standard FHIR SDC output strategy.
@@ -397,19 +425,33 @@ class FHIRStrategy(BaseOutPutStrategy):
         valuesets: Dict mapping list_name → ValueSet resource dict.
         binaries: List of Binary resource dicts (images).
     """
-    output_key = "fhir"
+    capabilities = Capabilities(
+        key="fhir",
+        description="FHIR SDC Questionnaire with CQL libraries; inline = FHIRPath, library = CQL.",
+        retrieval_contexts=("patient", "facility", "practitioner", "location", "encounter", "history", "custom"),
+        populate_contexts=("patient", "facility", "practitioner", "location", "encounter", "history"),
+        data_types=("note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date",
+                    "quantity"),
+        features=("decision_table_calls", "function_bodies", "runtime_segment_dispatch"),
+        limits={"inline_decision_table_rows": 50},
+    )
 
     processes = ["main"]
-    # calculate functions are kept as FUNCTION_CALL: FHIRPath writes the body inline, CQL calls
-    # a ``define function`` written once in the Helper library (feature/20261125-calculate-functions.md)
-    function_calls = True
-    # decision table calls are kept as DMN_CALL: CQL writes the table inline, FHIRPath reads a
-    # large table from a Parameters contained in the Questionnaire
+    # FHIRPath (Questionnaire extensions) and CQL (the libraries); an @implements without context is CQL
+    expression_contexts = ("inline", "library")
+    default_context = "library"
+    operation_prefixes = {"inline": "tricc_operation_fhirpath_", "library": "tricc_operation_"}
+    # catalogue functions with no operator that the Helper library defines (feature/20261226-function-registry.md)
+    library_functions = HELPER_LIBRARY_FUNCTIONS
+    # Feature.FUNCTION_BODIES: a calculate function call stays a FUNCTION_CALL: FHIRPath writes the body
+    # inline, CQL calls a ``define function`` written once in the Helper library
+    # (feature/20261125-calculate-functions.md, feature/20261227-function-bodies.md)
+    # Feature.DECISION_TABLE_CALLS: decision table calls are kept as DMN_CALL: CQL writes the table
+    # inline, FHIRPath reads a large table from a Parameters contained in the Questionnaire
     # (fix/20261209-fhir-decision-table-contained-lookup.md)
-    decision_table_calls = True
-    # a dispatch between segments whose rows are left by patient data is written here: one segment per
-    # remaining target, started by its row condition (feature/20261224-dmn-dispatch.md §2.2)
-    runtime_segment_dispatch = True
+    # Feature.RUNTIME_SEGMENT_DISPATCH: a dispatch between segments whose rows are left by patient data is
+    # written here: one segment per remaining target, started by its row condition
+    # (feature/20261224-dmn-dispatch.md §2.2)
     project = None
     output_path = None
 
@@ -562,9 +604,9 @@ class FHIRStrategy(BaseOutPutStrategy):
             ref_expressions.append(r_expr)
 
         # build lower level
-        if hasattr(self, f"tricc_operation_{operation.operator}"):
-            callable = getattr(self, f"tricc_operation_{operation.operator}")
-            return callable(ref_expressions, original_references)
+        writer = self.operator_method(operation.operator)  # @implements (feature/20261226-function-registry.md)
+        if writer is not None:
+            return writer(ref_expressions, original_references)
         else:
             raise NotImplementedError(
                 f"This type of operation '{operation.operator}' is not supported in this strategy"
@@ -3874,9 +3916,9 @@ class FHIRStrategy(BaseOutPutStrategy):
             # ───────────────────────────────────────────────────────────────
             ref_expressions.append(r_expr)
 
-        if hasattr(self, f"tricc_operation_fhirpath_{operation.operator}"):
-            callable = getattr(self, f"tricc_operation_fhirpath_{operation.operator}")
-            return callable(ref_expressions, original_references)
+        writer = self.operator_method(operation.operator, "inline")  # @implements(..., context="inline")
+        if writer is not None:
+            return writer(ref_expressions, original_references)
         # No FHIRPath writer: not supported in FHIRPath (the CQL writer's text is not FHIRPath,
         # DiagnosisList gave a bare `.answer`); the calculate falls back to CQL, a relevance gets
         # no enableWhenExpression (fix/20261210-fhir-diagnosis-list.md).
@@ -3923,36 +3965,45 @@ class FHIRStrategy(BaseOutPutStrategy):
             raise NotImplementedError(f"This type of node {r.__class__} is not supported within an operation")
 
     # FHIRPath operations, same as CQL for now
+    @implements(TriccOperator.AND, context="inline")
     def tricc_operation_fhirpath_and(self, ref_expressions, original_references=None):
         return " and ".join(self.bracket_or_operands(ref_expressions))
 
+    @implements(TriccOperator.OR, context="inline")
     def tricc_operation_fhirpath_or(self, ref_expressions, original_references=None):
         return " or ".join(ref_expressions)
 
+    @implements(TriccOperator.NOT, context="inline")
     def tricc_operation_fhirpath_not(self, ref_expressions, original_references=None):
         # FHIRPath has no unary `not` operator. `not` is a 0-arg function; HAPI
         # rejects `not (expr)` with "The function \"not\" requires 0 parameters".
         return f"({ref_expressions[0]}).not()"
 
+    @implements(TriccOperator.PLUS, context="inline")
     def tricc_operation_fhirpath_plus(self, ref_expressions, original_references=None):
         return " + ".join(self._fhirpath_numeric_parts(ref_expressions, original_references))
 
+    @implements(TriccOperator.MINUS, context="inline")
     def tricc_operation_fhirpath_minus(self, ref_expressions, original_references=None):
         parts = self._fhirpath_numeric_parts(ref_expressions, original_references)
         if len(parts) > 1:
             return " - ".join(parts)
         return f"-{parts[0]}" if parts else ""
 
+    @implements(TriccOperator.MORE, context="inline")
     def tricc_operation_fhirpath_more(self, ref_expressions, original_references=None):
         return self._fhirpath_numeric_compare(">", ref_expressions, original_references)
 
+    @implements(TriccOperator.LESS, context="inline")
     def tricc_operation_fhirpath_less(self, ref_expressions, original_references=None):
         return self._fhirpath_numeric_compare("<", ref_expressions, original_references)
 
     # Operation methods for CQL
+    @implements(TriccOperator.EQUAL)
     def tricc_operation_equal(self, ref_expressions, original_references=None):
         return self._cql_equality("=", ref_expressions, original_references)
 
+    @implements(TriccOperator.NOTEQUAL)
     def tricc_operation_not_equal(self, ref_expressions, original_references=None):
         return self._cql_equality("!=", ref_expressions, original_references)
 
@@ -3967,34 +4018,43 @@ class FHIRStrategy(BaseOutPutStrategy):
         operands = self._boolean_item_operands(ref_expressions, original_references)
         return f"{operands[0]} {operator} {operands[1]}"
 
+    @implements(TriccOperator.AND)
     def tricc_operation_and(self, ref_expressions, original_references=None):
         return " and ".join(self.bracket_or_operands(ref_expressions))
 
+    @implements(TriccOperator.OR)
     def tricc_operation_or(self, ref_expressions, original_references=None):
         return " or ".join(ref_expressions)
 
+    @implements(TriccOperator.NOT)
     def tricc_operation_not(self, ref_expressions, original_references=None):
         # CQL ``not`` binds tighter than a comparison: ``not a < 12`` is ``(not a) < 12``.
         return f"not ({ref_expressions[0]})"
 
+    @implements(TriccOperator.PLUS)
     def tricc_operation_plus(self, ref_expressions, original_references=None):
         return " + ".join(bracket_arithmetic(ref_expressions, original_references))
 
+    @implements(TriccOperator.MINUS)
     def tricc_operation_minus(self, ref_expressions, original_references=None):
         parts = bracket_arithmetic(ref_expressions, original_references)
         if len(parts) > 1:
             return " - ".join(parts)
         return f"-{parts[0]}"
 
+    @implements(TriccOperator.MORE)
     def tricc_operation_more(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} > {ref_expressions[1]}"
 
+    @implements(TriccOperator.LESS)
     def tricc_operation_less(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} < {ref_expressions[1]}"
 
+    @implements(TriccOperator.MORE_OR_EQUAL)
     def tricc_operation_more_or_equal(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} >= {ref_expressions[1]}"
 
+    @implements(TriccOperator.LESS_OR_EQUAL)
     def tricc_operation_less_or_equal(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} <= {ref_expressions[1]}"
 
@@ -4822,24 +4882,31 @@ class FHIRStrategy(BaseOutPutStrategy):
         operand = self._cql_boolean_operand(ref_expressions, original_references)
         return f"({operand} is {'not ' if negated else ''}{value})"
 
+    @implements(TriccOperator.ISTRUE)
     def tricc_operation_istrue(self, ref_expressions, original_references=None):
         return self._cql_truth(ref_expressions, original_references, "true", False)
 
+    @implements(TriccOperator.ISNOTTRUE)
     def tricc_operation_isnottrue(self, ref_expressions, original_references=None):
         return self._cql_truth(ref_expressions, original_references, "true", True)
 
+    @implements(TriccOperator.ISFALSE)
     def tricc_operation_isfalse(self, ref_expressions, original_references=None):
         return self._cql_truth(ref_expressions, original_references, "false", False)
 
+    @implements(TriccOperator.ISNOTFALSE)
     def tricc_operation_isnotfalse(self, ref_expressions, original_references=None):
         return self._cql_truth(ref_expressions, original_references, "false", True)
 
+    @implements(TriccOperator.ISNULL)
     def tricc_operation_isnull(self, ref_expressions, original_references=None):
         return f"({ref_expressions[0]} is null)"
 
+    @implements(TriccOperator.ISNOTNULL)
     def tricc_operation_isnotnull(self, ref_expressions, original_references=None):
         return f"({ref_expressions[0]} is not null)"
 
+    @implements(TriccOperator.SELECTED)
     def tricc_operation_selected(self, ref_expressions, original_references=None):
         # ref[0] is the select field, remaining refs are the option values
         operands = self._boolean_item_operands(ref_expressions, original_references)
@@ -4854,21 +4921,26 @@ class FHIRStrategy(BaseOutPutStrategy):
             return f"({ref_expressions[1]} in Split({ref_expressions[0]}, ' '))"
         return f"({ref_expressions[1]} in {ref_expressions[0]})"
 
+    @implements(TriccOperator.BETWEEN)
     def tricc_operation_between(self, ref_expressions, original_references=None):
         # ref[0] between low and high
         if len(ref_expressions) >= 3:
             return f"({ref_expressions[0]} between {ref_expressions[1]} and {ref_expressions[2]})"
         return ref_expressions[0]
 
+    @implements(TriccOperator.CONTAINS)
     def tricc_operation_contains(self, ref_expressions, original_references=None):
         return f"({ref_expressions[0]} contains {ref_expressions[1]})"
 
+    @implements(TriccOperator.EXISTS)
     def tricc_operation_exists(self, ref_expressions, original_references=None):
         return f"({ref_expressions[0]} is not null)"
 
+    @implements(TriccOperator.NOTEXISTS)
     def tricc_operation_notexists(self, ref_expressions, original_references=None):
         return f"({ref_expressions[0]} is null)"
 
+    @not_implemented(TriccOperator.HAS_QUALIFIER)
     def tricc_operation_has_qualifier(self, ref_expressions, original_references=None):
         # Not implemented for now (CDSS specific)
         raise NotImplementedError("HAS_QUALIFIER is not supported yet")
@@ -4876,39 +4948,49 @@ class FHIRStrategy(BaseOutPutStrategy):
     # ============================================================
     # ARITHMETIC OPERATORS
     # ============================================================
+    @implements(TriccOperator.DIVIDED)
     def tricc_operation_divided(self, ref_expressions, original_references=None):
         a, b = bracket_arithmetic(ref_expressions, original_references)[:2]
         return f"({a} / {b})"
 
+    @implements(TriccOperator.MULTIPLIED)
     def tricc_operation_multiplied(self, ref_expressions, original_references=None):
         return f"({' * '.join(bracket_arithmetic(ref_expressions, original_references))})"
 
+    @implements(TriccOperator.MODULO)
     def tricc_operation_modulo(self, ref_expressions, original_references=None):
         a, b = bracket_arithmetic(ref_expressions, original_references)[:2]
         return f"({a} mod {b})"
 
+    @implements(TriccOperator.POWER)
     def tricc_operation_power(self, ref_expressions, original_references=None):
         return f"Power({ref_expressions[0]}, {ref_expressions[1]})"
 
+    @implements(TriccOperator.ROUND)
     def tricc_operation_round(self, ref_expressions, original_references=None):
         return f"Round({ref_expressions[0]})"
 
+    @implements(TriccOperator.ABS)
     def tricc_operation_abs(self, ref_expressions, original_references=None):
         return f"Abs({ref_expressions[0]})"
 
+    @implements(TriccOperator.MIN)
     def tricc_operation_min(self, ref_expressions, original_references=None):
         # MIN of a list -> use Min() aggregate
         items = ", ".join(ref_expressions)
         return f"Min({{{items}}})"
 
+    @implements(TriccOperator.MAX)
     def tricc_operation_max(self, ref_expressions, original_references=None):
         items = ", ".join(ref_expressions)
         return f"Max({{{items}}})"
 
+    @implements(TriccOperator.SUM)
     def tricc_operation_sum(self, ref_expressions, original_references=None):
         items = ", ".join(ref_expressions)
         return f"Sum({{{items}}})"
 
+    @implements(TriccOperator.COUNT)
     def tricc_operation_count(self, ref_expressions, original_references=None):
         items = ", ".join(ref_expressions)
         return f"Count({{{items}}})"
@@ -4916,12 +4998,15 @@ class FHIRStrategy(BaseOutPutStrategy):
     # ============================================================
     # CASTING & CONVERSION
     # ============================================================
+    @implements(TriccOperator.CAST_NUMBER)
     def tricc_operation_cast_number(self, ref_expressions, original_references=None):
         return f"ToDecimal({ref_expressions[0]})"
 
+    @implements(TriccOperator.CAST_INTEGER)
     def tricc_operation_cast_integer(self, ref_expressions, original_references=None):
         return f"ToInteger({ref_expressions[0]})"
 
+    @implements(TriccOperator.CAST_DATE)
     def tricc_operation_cast_date(self, ref_expressions, original_references=None):
         # A number here is the XLSForm "days since 1970-01-01" date (decimal-date-time);
         # CQL has no ToDate(Decimal), so it is added to the epoch as a day quantity.
@@ -4933,12 +5018,15 @@ class FHIRStrategy(BaseOutPutStrategy):
             )
         return f"ToDate({ref_expressions[0]})"
 
+    @implements(TriccOperator.CAST_STRING)
     def tricc_operation_cast_string(self, ref_expressions, original_references=None):
         return f"ToString({ref_expressions[0]})"
 
+    @implements(TriccOperator.CAST_BOOLEAN)
     def tricc_operation_cast_boolean(self, ref_expressions, original_references=None):
         return f"ToBoolean({ref_expressions[0]})"
 
+    @implements(TriccOperator.DATETIME_TO_DECIMAL, doc=DATETIME_TO_DECIMAL_DOC)
     def tricc_operation_datetime_to_decimal(self, ref_expressions, original_references=None):
         # XLSForm decimal-date-time: days since 1970-01-01 (ToDecimal(Date) is not CQL).
         return f"ToDecimal(difference in days between @1970-01-01 and ToDate({ref_expressions[0]}))"
@@ -4946,12 +5034,15 @@ class FHIRStrategy(BaseOutPutStrategy):
     # ============================================================
     # STRING OPERATORS
     # ============================================================
+    @implements(TriccOperator.CONCATENATE)
     def tricc_operation_concatenate(self, ref_expressions, original_references=None):
         return " + ".join(ref_expressions)
 
+    @implements(TriccOperator.LENGTH)
     def tricc_operation_length(self, ref_expressions, original_references=None):
         return f"Length({ref_expressions[0]})"
 
+    @implements(TriccOperator.DIAGNOSIS_LIST)
     def tricc_operation_diagnosis_list(self, ref_expressions, original_references=None):
         """The labels of the diagnoses that hold, joined with ', ' (empty when none).
 
@@ -4967,6 +5058,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             return "''"
         return f"Combine(List<String>{{ {', '.join(parts)} }}, ', ')"
 
+    @implements(TriccOperator.DIAGNOSIS_LIST, context="inline")
     def tricc_operation_fhirpath_diagnosis_list(self, ref_expressions, original_references=None):
         """The labels of the diagnoses that hold, read from a ``Parameters`` contained in the
         Questionnaire (one row per diagnosis: name = code, part ``display``), joined with ', '.
@@ -5039,26 +5131,33 @@ class FHIRStrategy(BaseOutPutStrategy):
     # ============================================================
     # DATE / TIME OPERATORS
     # ============================================================
+    @implements(TriccOperator.TODAY)
     def tricc_operation_today(self, ref_expressions, original_references=None):
         return "Today()"
 
+    @implements(TriccOperator.NOW)
     def tricc_operation_now(self, ref_expressions, original_references=None):
         return "Now()"
 
+    @implements(TriccOperator.CONTENT_VERSION)
     def tricc_operation_content_version(self, ref_expressions, original_references=None):
         return "Helper.GetContentVersion()"
 
     # No argument: the patient's age, the Helper define of the same name
     # (fix/20261209-fhir-patient-age-calculate.md).
+    @implements(TriccOperator.AGE_DAY, doc=AGE_DOC)
     def tricc_operation_age_day(self, ref_expressions, original_references=None):
         return f"AgeInDays({ref_expressions[0]})" if ref_expressions else "Helper.AgeInDays"
 
+    @implements(TriccOperator.AGE_MONTH, doc=AGE_DOC)
     def tricc_operation_age_month(self, ref_expressions, original_references=None):
         return f"AgeInMonths({ref_expressions[0]})" if ref_expressions else "Helper.AgeInMonths"
 
+    @implements(TriccOperator.AGE_YEAR, doc=AGE_DOC)
     def tricc_operation_age_year(self, ref_expressions, original_references=None):
         return f"AgeInYears({ref_expressions[0]})" if ref_expressions else "Helper.AgeInYears"
 
+    @implements(TriccOperator.FORMAT_DATE, doc=FORMAT_DATE_DOC)
     def tricc_operation_format_date(self, ref_expressions, original_references=None):
         # ref[0] = date, ref[1] = XLSForm format string (optional). CQL has no
         # ToString(Date, format); ToString(Date) is already ISO yyyy-MM-dd, the only
@@ -5068,12 +5167,14 @@ class FHIRStrategy(BaseOutPutStrategy):
     # ============================================================
     # CONDITIONAL / FLOW CONTROL
     # ============================================================
+    @implements(TriccOperator.IF)
     def tricc_operation_if(self, ref_expressions, original_references=None):
         # if cond then true_val else false_val
         if len(ref_expressions) >= 3:
             return f"if {ref_expressions[0]} then {ref_expressions[1]} else {ref_expressions[2]}"
         return ref_expressions[0]
 
+    @implements(TriccOperator.IFS)
     def tricc_operation_ifs(self, ref_expressions, original_references=None):
         # ``[[cond, res], …, default?]`` (as the XLSForm and FHIRPath serialisers read it) →
         # ``if c1 then r1 else if … else default`` (null when no default).
@@ -5093,6 +5194,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             parts.append(f"else {ref_expressions[-1]}")
         return " ".join(parts)
 
+    @implements(TriccOperator.CASE)
     def tricc_operation_case(self, ref_expressions, original_references=None):
         # Parser emits list-pair when-items ``[test, result]``. Searched CASE
         # (first ref is a pair) is CQL if/then/else, same idea as XLSForm ``if()``.
@@ -5128,6 +5230,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             return str(default)
         return " else ".join(parts) + f" else {default}"
 
+    @implements(TriccOperator.COALESCE)
     def tricc_operation_coalesce(self, ref_expressions, original_references=None):
         """``Coalesce(a, b…)``, each operand once; CQL's Coalesce takes 2 to 5 arguments, so
         more go in a list (``Coalesce({a, b…})``)."""
@@ -5138,6 +5241,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             return f"Coalesce({{{', '.join(items)}}})"
         return f"Coalesce({', '.join(items)})"
 
+    @implements(TriccOperator.GET_INHERITED_VALUE)
     def tricc_operation_get_inherited_value(self, ref_expressions, original_references=None):
         """Multi-version value merge, CQL flavour (see fix/20260820-opensrp-inherited-value.md).
 
@@ -5156,22 +5260,36 @@ class FHIRStrategy(BaseOutPutStrategy):
             return unique[0]
         return self.tricc_operation_coalesce(unique)
 
+    @implements(TriccOperator.PARENTHESIS)
     def tricc_operation_parenthesis(self, ref_expressions, original_references=None):
         # Simple wrapper
         return f"({ref_expressions[0]})" if ref_expressions else "()"
 
     # the same text in FHIRPath
-    tricc_operation_fhirpath_parenthesis = tricc_operation_parenthesis
+    # Known mismatch, kept as the published statement says (feature/20261226-function-registry.md, Decisions):
+    # @tricc/capabilities-fhir lists NATIVE in "inline", but a native call has no FHIRPath form (the writer
+    # raises, tests/test_fhir_diagnosis_list.py). Dropping "inline" would change the statement and make the
+    # capability check reject native calls in relevances: a separate fix.
+    @implements(TriccOperator.NATIVE, context="inline")
+    def tricc_operation_fhirpath_native(self, ref_expressions, original_references=None):
+        raise NotImplementedError("'native' has no FHIRPath form")
+
+    @implements(TriccOperator.PARENTHESIS, context="inline")
+    def tricc_operation_fhirpath_parenthesis(self, ref_expressions, original_references=None):
+        return self.tricc_operation_parenthesis(ref_expressions, original_references)
 
     # ============================================================
     # CDSS-SPECIFIC (NOT IMPLEMENTED)
     # ============================================================
+    @not_implemented(TriccOperator.ZSCORE)
     def tricc_operation_zscore(self, ref_expressions, original_references=None):
         raise NotImplementedError("ZSCORE is not supported yet")
 
+    @not_implemented(TriccOperator.IZSCORE)
     def tricc_operation_izscore(self, ref_expressions, original_references=None):
         raise NotImplementedError("IZSCORE is not supported yet")
 
+    @implements(TriccOperator.LIST_IF)
     def tricc_operation_list_if(self, ref_expressions, original_references=None):
         """Decision table ``rule_order`` result: ``flatten { if c1 then {v1} else {}, … }``."""
         items = []
@@ -5184,9 +5302,11 @@ class FHIRStrategy(BaseOutPutStrategy):
             return "{ }"
         return f"flatten {{ {', '.join(items)} }}"
 
+    @implements(TriccOperator.FLOOR)
     def tricc_operation_floor(self, ref_expressions, original_references=None):
         return f"Floor({ref_expressions[0]})"
 
+    @implements(TriccOperator.NATIVE)
     def tricc_operation_native(self, ref_expressions, original_references=None):
         name = (original_references or [None])[0]
         if isinstance(name, str) and name.lower() in _NATIVE_UNSUPPORTED_FUNCTIONS:
@@ -5195,6 +5315,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         # Raw expression passthrough
         return ref_expressions[0] if ref_expressions else ""
 
+    @implements(TriccOperator.GET_REPEATED_VALUE)
     def tricc_operation_get_repeated_value(self, ref_expressions, original_references=None):
         """``GetRepeatedValue(<concept>, <slot>)`` — render the value operand.
 
@@ -5205,6 +5326,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         """
         return ref_expressions[0] if ref_expressions else ""
 
+    @implements(TriccOperator.GET_REPEATED_VALUE, context="inline")
     def tricc_operation_fhirpath_get_repeated_value(self, ref_expressions, original_references=None):
         return self.tricc_operation_get_repeated_value(ref_expressions, original_references)
 
@@ -5222,9 +5344,11 @@ class FHIRStrategy(BaseOutPutStrategy):
     # ============================================================
     # FHIRPath variants – delegate to CQL handlers.
     # ============================================================
+    @implements(TriccOperator.EQUAL, context="inline")
     def tricc_operation_fhirpath_equal(self, ref_expressions, original_references=None):
         return self._fhirpath_equality("=", ref_expressions, original_references)
 
+    @implements(TriccOperator.NOTEQUAL, context="inline")
     def tricc_operation_fhirpath_not_equal(self, ref_expressions, original_references=None):
         return self._fhirpath_equality("!=", ref_expressions, original_references)
 
@@ -5247,9 +5371,11 @@ class FHIRStrategy(BaseOutPutStrategy):
         wrapped = self._wrap_operand_if_needed(r_expr, original_references)
         return self._rewrite_choice_code_equality(wrapped) or wrapped
 
+    @implements(TriccOperator.LESS_OR_EQUAL, context="inline")
     def tricc_operation_fhirpath_less_or_equal(self, ref_expressions, original_references=None):
         return self._fhirpath_numeric_compare("<=", ref_expressions, original_references)
 
+    @implements(TriccOperator.MORE_OR_EQUAL, context="inline")
     def tricc_operation_fhirpath_more_or_equal(self, ref_expressions, original_references=None):
         return self._fhirpath_numeric_compare(">=", ref_expressions, original_references)
 
@@ -5293,18 +5419,21 @@ class FHIRStrategy(BaseOutPutStrategy):
         parts = self._fhirpath_numeric_parts(ref_expressions, original_references)
         return f"{parts[0]} {operator} {parts[1]}"
 
+    @implements(TriccOperator.MULTIPLIED, context="inline")
     def tricc_operation_fhirpath_multiplied(self, ref_expressions, original_references=None):
         parts = self._fhirpath_numeric_parts(ref_expressions, original_references)
         if len(parts) >= 2:
             return f"({parts[0]} * {parts[1]})"
         return parts[0] if parts else ""
 
+    @implements(TriccOperator.DIVIDED, context="inline")
     def tricc_operation_fhirpath_divided(self, ref_expressions, original_references=None):
         parts = self._fhirpath_numeric_parts(ref_expressions, original_references)
         if len(parts) >= 2:
             return f"({parts[0]} / {parts[1]})"
         return parts[0] if parts else ""
 
+    @implements(TriccOperator.MODULO, context="inline")
     def tricc_operation_fhirpath_modulo(self, ref_expressions, original_references=None):
         parts = self._fhirpath_numeric_parts(ref_expressions, original_references)
         if len(parts) >= 2:
@@ -5324,26 +5453,33 @@ class FHIRStrategy(BaseOutPutStrategy):
         r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where({test}).{'empty' if negated else 'exists'}())"
         return self._wrap_operand_if_needed(r_expr, original_references)
 
+    @implements(TriccOperator.ISTRUE, context="inline")
     def tricc_operation_fhirpath_istrue(self, ref_expressions, original_references=None):
         return self._fhirpath_truth(ref_expressions, original_references, "true", False)
 
+    @implements(TriccOperator.ISNOTTRUE, context="inline")
     def tricc_operation_fhirpath_isnottrue(self, ref_expressions, original_references=None):
         return self._fhirpath_truth(ref_expressions, original_references, "true", True)
 
+    @implements(TriccOperator.ISFALSE, context="inline")
     def tricc_operation_fhirpath_isfalse(self, ref_expressions, original_references=None):
         return self._fhirpath_truth(ref_expressions, original_references, "false", False)
 
+    @implements(TriccOperator.ISNOTFALSE, context="inline")
     def tricc_operation_fhirpath_isnotfalse(self, ref_expressions, original_references=None):
         return self._fhirpath_truth(ref_expressions, original_references, "false", True)
 
+    @implements(TriccOperator.ISNULL, context="inline")
     def tricc_operation_fhirpath_isnull(self, ref_expressions, original_references=None):
         # FHIRPath has no "is null"; test the answer collection directly —
         # do not scalar-wrap to .value, we want existence of the collection itself.
         return f"{self._fhirpath_atom(ref_expressions[0])}.empty()"
 
+    @implements(TriccOperator.ISNOTNULL, context="inline")
     def tricc_operation_fhirpath_isnotnull(self, ref_expressions, original_references=None):
         return f"{self._fhirpath_atom(ref_expressions[0])}.exists()"
 
+    @implements(TriccOperator.SELECTED, context="inline")
     def tricc_operation_fhirpath_selected(self, ref_expressions, original_references=None):
         select_ref = original_references[0] if original_references else None
         if self._is_boolean_item_reference(select_ref):
@@ -5353,6 +5489,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             return f"({operands[0]}.where($this.exists()).value = {operands[1]})"
         return self._choice_membership_expr(ref_expressions[0], ref_expressions[1])
 
+    @implements(TriccOperator.BETWEEN, context="inline")
     def tricc_operation_fhirpath_between(self, ref_expressions, original_references=None):
         # FHIRPath has no "between ... and ..."; expand to a range comparison.
         refs = list(original_references or [])
@@ -5367,15 +5504,18 @@ class FHIRStrategy(BaseOutPutStrategy):
         )
         return f"({value} >= {low} and {value} <= {high})"
 
+    @implements(TriccOperator.CONTAINS, context="inline")
     def tricc_operation_fhirpath_contains(self, ref_expressions, original_references=None):
         left_ref = original_references[0] if original_references else None
         if self._is_string_item_reference(left_ref):
             return f"({ref_expressions[0]}.where($this.exists()).value contains {ref_expressions[1]})"
         return self._choice_membership_expr(ref_expressions[0], ref_expressions[1])
 
+    @implements(TriccOperator.EXISTS, context="inline")
     def tricc_operation_fhirpath_exists(self, ref_expressions, original_references=None):
         return f"{self._fhirpath_atom(ref_expressions[0])}.exists()"
 
+    @implements(TriccOperator.NOTEXISTS, context="inline")
     def tricc_operation_fhirpath_notexists(self, ref_expressions, original_references=None):
         return f"{self._fhirpath_atom(ref_expressions[0])}.empty()"
 
@@ -5395,6 +5535,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             return self._fhirpath_numeric_operand(expr, original_ref)
         return self._wrap_operand_if_needed(expr, original_ref)
 
+    @implements(TriccOperator.COALESCE, context="inline")
     def tricc_operation_fhirpath_coalesce(self, ref_expressions, original_references=None):
         # Union of raw ``.answer`` collections makes ``.first()`` an Answer
         # resource; HAPI then rejects ``answer * 30``. Wrap each item operand to
@@ -5464,6 +5605,7 @@ class FHIRStrategy(BaseOutPutStrategy):
         suffix = self._answer_value_suffix(kept[0][1])
         return f"{joined}.where($this.exists()).first(){suffix}"
 
+    @implements(TriccOperator.GET_INHERITED_VALUE, context="inline")
     def tricc_operation_fhirpath_get_inherited_value(self, ref_expressions, original_references=None):
         """Multi-version value merge, FHIRPath flavour.
 
@@ -5529,6 +5671,7 @@ class FHIRStrategy(BaseOutPutStrategy):
             return self.tricc_operation_fhirpath_coalesce([k[0] for k in kept])
         return self._inherited_value_union(kept)
 
+    @implements(TriccOperator.IF, context="inline")
     def tricc_operation_fhirpath_if(self, ref_expressions, original_references=None):
         # FHIRPath has no "if ... then ... else ..."; use the iif() function.
         if len(ref_expressions) >= 3:
@@ -5537,10 +5680,12 @@ class FHIRStrategy(BaseOutPutStrategy):
             r_expr = ref_expressions[0]
         return self._wrap_operand_if_needed(r_expr, original_references)
 
+    @implements(TriccOperator.IFS, context="inline")
     def tricc_operation_fhirpath_ifs(self, ref_expressions, original_references=None):
         # XLSForm nested if(cond, then, else); FHIRPath is nested iif().
         return self._fhirpath_searched_iif(ref_expressions, original_references)
 
+    @implements(TriccOperator.CASE, context="inline")
     def tricc_operation_fhirpath_case(self, ref_expressions, original_references=None):
         if ref_expressions and isinstance(ref_expressions[0], list):
             return self._fhirpath_searched_iif(ref_expressions, original_references)
@@ -5594,12 +5739,15 @@ class FHIRStrategy(BaseOutPutStrategy):
             expr = f"iif({cond}, {result}, {expr})"
         return expr
 
+    @not_implemented(TriccOperator.ZSCORE, context="inline")
     def tricc_operation_fhirpath_zscore(self, ref_expressions, original_references=None):
         raise NotImplementedError("ZSCORE is not supported by FHIRPath 2.0")
 
+    @not_implemented(TriccOperator.IZSCORE, context="inline")
     def tricc_operation_fhirpath_izscore(self, ref_expressions, original_references=None):
         raise NotImplementedError("IZSCORE is not supported by FHIRPath 2.0")
 
+    @implements(TriccOperator.LIST_IF, context="inline")
     def tricc_operation_fhirpath_list_if(self, ref_expressions, original_references=None):
         """Decision table ``rule_order`` result: ``iif(c1, v1, {}).combine(iif(c2, v2, {}))…``.
 
@@ -5621,10 +5769,12 @@ class FHIRStrategy(BaseOutPutStrategy):
             head = f"({head})"
         return head + "".join(f".combine({item})" for item in rest)
 
+    @implements(TriccOperator.FLOOR, context="inline")
     def tricc_operation_fhirpath_floor(self, ref_expressions, original_references=None):
         src = original_references[0] if original_references else None
         return f"({self._fhirpath_numeric_operand(ref_expressions[0], src)}).floor()"
 
+    @implements(TriccOperator.POWER, context="inline")
     def tricc_operation_fhirpath_power(self, ref_expressions, original_references=None):
         base, exponent = self._fhirpath_numeric_parts(ref_expressions, original_references)[:2]
         # HAPI's power() throws on an empty operand (a zscore before the weight or height is
@@ -5632,9 +5782,11 @@ class FHIRStrategy(BaseOutPutStrategy):
         # (fix/20261209-fhir-decision-table-contained-lookup.md)
         return f"iif(({base}).empty() or ({exponent}).empty(), {{}}, ({base}).power({exponent}))"
 
+    @not_implemented(TriccOperator.HAS_QUALIFIER, context="inline")
     def tricc_operation_fhirpath_has_qualifier(self, ref_expressions, original_references=None):
         raise NotImplementedError("HAS_QUALIFIER is not supported by FHIRPath 2.0")
 
+    @implements(TriccOperator.COUNT, context="inline")
     def tricc_operation_fhirpath_count(self, ref_expressions, original_references=None):
         if len(ref_expressions) > 1:
             items = ", ".join(ref_expressions)
@@ -5695,21 +5847,25 @@ class FHIRStrategy(BaseOutPutStrategy):
         """
         return f"{cls._fhirpath_atom(expr)}.select($this.{call})"
 
+    @implements(TriccOperator.ROUND, context="inline")
     def tricc_operation_fhirpath_round(self, ref_expressions, original_references=None):
         refs = list(original_references or [])
         operand = self._fhirpath_numeric_operand(ref_expressions[0], refs[0] if refs else None)
         return self._fhirpath_single_value_call(operand, "round()")
 
+    @implements(TriccOperator.ABS, context="inline")
     def tricc_operation_fhirpath_abs(self, ref_expressions, original_references=None):
         refs = list(original_references or [])
         operand = self._fhirpath_numeric_operand(ref_expressions[0], refs[0] if refs else None)
         return self._fhirpath_single_value_call(operand, "abs()")
 
+    @implements(TriccOperator.LENGTH, context="inline")
     def tricc_operation_fhirpath_length(self, ref_expressions, original_references=None):
         # String operand — no numeric cast, but the same empty-focus guard.
         operand = self._wrap_operand_if_needed(ref_expressions[0], original_references)
         return self._fhirpath_single_value_call(operand, "length()")
 
+    @implements(TriccOperator.CONCATENATE, context="inline")
     def tricc_operation_fhirpath_concatenate(self, ref_expressions, original_references=None):
         # FHIRPath string concatenation uses "&" ("+" is arithmetic-only, and "&"
         # yields '' for an empty operand so an unanswered question renders blank
@@ -5746,12 +5902,15 @@ class FHIRStrategy(BaseOutPutStrategy):
             return text
         return f"({stripped}).toString()"
 
+    @implements(TriccOperator.TODAY, context="inline")
     def tricc_operation_fhirpath_today(self, ref_expressions, original_references=None):
         return "today()"
 
+    @implements(TriccOperator.NOW, context="inline")
     def tricc_operation_fhirpath_now(self, ref_expressions, original_references=None):
         return "now()"
 
+    @implements(TriccOperator.CONTENT_VERSION, context="inline")
     def tricc_operation_fhirpath_content_version(self, ref_expressions, original_references=None):
         # FHIRPath has no content-version accessor: the build version as a literal.
         return f"'{self.content_version}'"
@@ -5761,51 +5920,64 @@ class FHIRStrategy(BaseOutPutStrategy):
     # CQL syntax (Min({...}), AgeInYears(x), ToString(x, fmt)) into an
     # extension declared as text/fhirpath.
     # ============================================================
+    @not_implemented(TriccOperator.MIN, context="inline")
     def tricc_operation_fhirpath_min(self, ref_expressions, original_references=None):
         raise NotImplementedError("MIN is not supported by FHIRPath 2.0 — use CQL instead")
 
+    @not_implemented(TriccOperator.MAX, context="inline")
     def tricc_operation_fhirpath_max(self, ref_expressions, original_references=None):
         raise NotImplementedError("MAX is not supported by FHIRPath 2.0 — use CQL instead")
 
+    @not_implemented(TriccOperator.SUM, context="inline")
     def tricc_operation_fhirpath_sum(self, ref_expressions, original_references=None):
         raise NotImplementedError("SUM is not supported by FHIRPath 2.0 — use CQL instead")
 
+    @not_implemented(TriccOperator.AGE_DAY, context="inline")
     def tricc_operation_fhirpath_age_day(self, ref_expressions, original_references=None):
         raise NotImplementedError("AGE_DAY is not supported by FHIRPath 2.0 — use CQL instead")
 
+    @not_implemented(TriccOperator.AGE_MONTH, context="inline")
     def tricc_operation_fhirpath_age_month(self, ref_expressions, original_references=None):
         raise NotImplementedError("AGE_MONTH is not supported by FHIRPath 2.0 — use CQL instead")
 
+    @not_implemented(TriccOperator.AGE_YEAR, context="inline")
     def tricc_operation_fhirpath_age_year(self, ref_expressions, original_references=None):
         raise NotImplementedError("AGE_YEAR is not supported by FHIRPath 2.0 — use CQL instead")
 
+    @not_implemented(TriccOperator.FORMAT_DATE, context="inline")
     def tricc_operation_fhirpath_format_date(self, ref_expressions, original_references=None):
         raise NotImplementedError("FORMAT_DATE is not supported by FHIRPath 2.0 — use CQL instead")
 
     # ============================================================
     # CASTING & CONVERSION
     # ============================================================
+    @implements(TriccOperator.CAST_NUMBER, context="inline")
     def tricc_operation_fhirpath_cast_number(self, ref_expressions, original_references=None):
         src = original_references[0] if original_references else None
         if self._operation_returns_boolean(src):
             return f"iif({ref_expressions[0]}, 1, 0)"
         return f"{ref_expressions[0]}.toDecimal()"
 
+    @implements(TriccOperator.CAST_INTEGER, context="inline")
     def tricc_operation_fhirpath_cast_integer(self, ref_expressions, original_references=None):
         src = original_references[0] if original_references else None
         if self._operation_returns_boolean(src):
             return f"iif({ref_expressions[0]}, 1, 0)"
         return f"{ref_expressions[0]}.toInteger()"
 
+    @implements(TriccOperator.CAST_DATE, context="inline")
     def tricc_operation_fhirpath_cast_date(self, ref_expressions, original_references=None):
         return f"({ref_expressions[0]}.toDate())"
 
+    @implements(TriccOperator.CAST_STRING, context="inline")
     def tricc_operation_fhirpath_cast_string(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}.toString()"
 
+    @implements(TriccOperator.CAST_BOOLEAN, context="inline")
     def tricc_operation_fhirpath_cast_boolean(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}.toBoolean()"
 
+    @implements(TriccOperator.DATETIME_TO_DECIMAL, context="inline")
     def tricc_operation_fhirpath_datetime_to_decimal(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]}.toDecimal()"
     # For any other fhirpath_* not explicitly defined above, the fallback in
