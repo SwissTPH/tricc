@@ -1,6 +1,8 @@
 import abc
-from typing import List, Tuple
+from typing import Callable, Dict, FrozenSet, List, Optional, Tuple
 import logging
+from tricc_oo.models.base import TriccOperator
+from tricc_oo.strategies.output.registry import CONVENTION_PREFIX, implementation
 from tricc_oo.visitors.tricc import stashed_node_func
 import datetime
 
@@ -103,19 +105,34 @@ class BaseOutPutStrategy(abc.ABC):
     # false and null is written false, so expressions are simplified again at serialization
     # with that logic (fix/20261202-simplify-operations.md)
     null_values = True
-    # the tricc.yaml ``outputs.<key>`` this strategy reads, when no capability statement gives one
-    # (its ``options.key`` comes first; ``strategy_output_key``). Each strategy sets its own: a
-    # subclass does not share its parent's block.
-    output_key = None
     _serializing = False
     project = None
     output_path = None
     # list of supported processes for the strategy,
     # the order of the list will be apply
 
+    #: the expression contexts this output writes (feature/20261125-output-capabilities.md): ``form``, or
+    #: ``inline`` (FHIRPath) and ``library`` (CQL) for FHIR
+    expression_contexts: Tuple[str, ...] = ("form",)
+    #: the context of an ``@implements`` without ``context`` (feature/20261226-function-registry.md §2)
+    default_context = "form"
+    #: the deprecated naming convention of the operator writers, by context
+    operation_prefixes: Dict[str, str] = {"form": CONVENTION_PREFIX}
+    #: catalogue functions without an operator (retrievals) this output writes as they are called, in a
+    #: library of its own (FHIR: the Helper library)
+    library_functions: FrozenSet[str] = frozenset()
+
     def __init__(self, project, output_path):
         self.output_path = output_path
         self.project = project
+
+    def operator_method(self, operator: TriccOperator, context: Optional[str] = None) -> Optional[Callable]:
+        """The bound method that writes ``operator`` in ``context`` (default: ``default_context``), looked
+        up through the class MRO (``@implements``, feature/20261226-function-registry.md §2); None when this
+        output has no writer for it. A refusing writer (``@not_implemented``) is given back: it raises
+        ``NotImplementedError`` with its own message."""
+        found = implementation(type(self), operator, context)
+        return getattr(self, found.method) if found is not None else None
 
     def simplify_for_output(self, expression):
         """``expression`` simplified for a language without null (``null_values`` False)."""
@@ -310,119 +327,6 @@ class BaseOutPutStrategy(abc.ABC):
         brackets: ``and`` binds tighter, so ``a and (b or c)`` was written ``a and b or c``."""
         operators = tuple(op.lower() for op in self.logic_or_operators())
         return [f"({e})" if _has_top_level_operator(str(e), operators) else str(e) for e in ref_expressions]
-
-    def tricc_operation_equal(self, ref_expressions, original_references=None):
-        # r[0] = r[1]
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_not_equal(self, ref_expressions, original_references=None):
-        # r[0] != r[1]
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_not(self, ref_expressions, original_references=None):
-        # !r[0]
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_and(self, ref_expressions, original_references=None):
-        # r[0] and r[1] ... and r[n]
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_or(self, ref_expressions, original_references=None):
-        # r[0] or r[1] ... or r[n]
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_or_and(self, ref_expressions, original_references=None):
-        # (r[0] or r[1] ... or r[n-1]) and r[n]
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_native(self, ref_expressions, original_references=None):
-        # r[0](*r[1:])
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_istrue(self, ref_expressions, original_references=None):
-        # r[0] is true
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_isfalse(self, ref_expressions, original_references=None):
-        # r[0] is false
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_selected(self, ref_expressions, original_references=None):
-        # for choice question (single or multiple) it returns true if the second reference is selected
-        # r[1] in r[0]
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_more_or_equal(self, ref_expressions, original_references=None):
-        # r[0] >= r[1]
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_less_or_equal(self, ref_expressions, original_references=None):
-        # r[0] <= r[1]
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_more(self, ref_expressions, original_references=None):
-        # r[0] > r[1]
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_less(self, ref_expressions, original_references=None):
-        # r[0] < r[1]
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_between(self, ref_expressions, original_references=None):
-        # r[0] between r[1] and r[2]
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_case(self, ref_expressions, original_references=None):
-        # case r[0] when r[1][0] then r[1][1] ...  when r[n-1][0] then r[n-1][1] else (r[n] or None)
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_if(self, ref_expressions, original_references=None):
-        # if r[0][0] then r[0][1] ... elif r[n-1][0] then r[n-1][1] else (r[n] or None)
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_contains(self, ref_expressions, original_references=None):
-        # r[0] contains r[1]
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_exists(self, ref_expressions, original_references=None):
-        # r[0] exists
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_has_qualifier(self, ref_expressions, original_references=None):
-        # r[0] is a class and has r[1] qualifier
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_zscore(self, ref_expressions, original_references=None):
-        # FIXME zscore((gender=r[0], Xfy=r[1], xfY=r[2])
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_datetime_to_decimal(self, ref_expressions, original_references=None):
-        # cast r[0] in decimal
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_round(self, ref_expressions, original_references=None):
-        # round(r[0], r[1])
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_izscore(self, ref_expressions, original_references=None):
-        # FIXME izscore(gender=r[0], Z=r[1], xfY=r[2])
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_age_day(self, ref_expressions, original_references=None):
-        # Patient age in day
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_age_month(self, ref_expressions, original_references=None):
-        # Patient age in Month
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_age_year(self, ref_expressions, original_references=None):
-        # Patient age in Years
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
-
-    def tricc_operation_concatenate(self, ref_expressions, original_references=None):
-        # concatenate(*r)
-        raise NotImplementedError("This type of opreration  is not supported in this strategy")
 
     # Utils
     def do_clean(self, **kwargs):

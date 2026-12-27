@@ -8,10 +8,64 @@ from typing import Any, Dict, Optional, Sequence
 
 import yaml
 
+from tricc_oo.models.base import TriccNull, TriccOperation, TriccOperator, TriccQuantity, TriccReference, TriccStatic
+
 #: the key that marks a segment page built here (the input strategies keep its ``start`` root)
 SEGMENT_MARK = "x-tricc-segment"
 #: the key of a segment page's instance scope (:attr:`SegmentPage.instance_scope`)
 INSTANCE_SCOPE_KEY = "x-tricc-instance-scope"
+#: the key of a segment start's relevance: the dispatch condition as an operation tree
+#: (:func:`encode_operation`), read back as it is (:func:`decode_operation`), never parsed as CQL
+RELEVANCE_KEY = "x-tricc-relevance"
+
+
+def encode_operation(expr: Any) -> Any:
+    """An expression as plain YAML data, read back by :func:`decode_operation` to an equal expression.
+
+    An operation is ``{op, args}`` (``stored: true`` when it retrieves stored data), a reference
+    ``{ref}``, a literal ``{value}`` (``{value, unit}`` for a quantity), null ``{null: true}``; a text
+    operand (a function name) stays text.
+
+    Raises:
+        ValueError: An operand this encoding does not hold (none appears in a dispatch condition).
+    """
+    if isinstance(expr, TriccOperation):
+        out: Dict[str, Any] = {"op": expr.operator.value, "args": [encode_operation(r) for r in expr.reference or []]}
+        if expr.retrieves_stored_data:
+            out["stored"] = True
+        return out
+    if isinstance(expr, list):
+        return [encode_operation(e) for e in expr]
+    if isinstance(expr, TriccQuantity):
+        return {"value": expr.value, "unit": expr.unit}
+    if isinstance(expr, TriccStatic) and isinstance(expr.value, (str, int, float, bool)):
+        return {"value": expr.value}
+    if type(expr) is TriccReference:
+        return {"ref": expr.value}
+    if isinstance(expr, TriccNull):
+        return {"null": True}
+    if isinstance(expr, (str, int, float, bool)):
+        return expr
+    raise ValueError(f"E_SEGMENT_RELEVANCE: a segment relevance cannot hold {expr!r}")
+
+
+def decode_operation(data: Any) -> Any:
+    """The expression :func:`encode_operation` wrote."""
+    if isinstance(data, list):
+        return [decode_operation(d) for d in data]
+    if not isinstance(data, dict):
+        return data
+    if "op" in data:
+        op = TriccOperation(TriccOperator(data["op"]), [decode_operation(a) for a in data.get("args") or []])
+        op.retrieves_stored_data = bool(data.get("stored"))
+        return op
+    if "ref" in data:
+        return TriccReference(data["ref"])
+    if data.get("null"):
+        return TriccNull()
+    if "unit" in data:
+        return TriccQuantity(data["value"], data["unit"])
+    return TriccStatic(value=data["value"])
 
 
 @dataclass
@@ -23,8 +77,9 @@ class SegmentPage:
     process: str
     activity: str
     args: Dict[str, Any] = field(default_factory=dict)
-    #: the condition the segment runs under (on / off, switch): the relevance of the segment page
-    relevance: Optional[str] = None
+    #: the condition the segment runs under (on / off, switch, inline; an operation): the relevance of the
+    #: segment page
+    relevance: Optional[TriccOperation] = None
     title: Optional[str] = None
     #: the instance the page's call and the activities it reaches take (an inline target after the first:
     #: each target page keeps its own instance of what it reaches); None: the default instance
@@ -47,8 +102,8 @@ def segment_pages_yaml(pages: Sequence[SegmentPage]) -> str:
         start: Dict[str, Any] = {"id": f"{page.id}__start", "type": "start", "process": page.process}
         goto: Dict[str, Any] = {"id": f"{page.id}__call", "type": "goto", "link": page.activity}
         end: Dict[str, Any] = {"id": f"{page.id}__end", "type": "activity_end"}
-        if page.relevance:
-            start["relevance"] = page.relevance
+        if page.relevance is not None:
+            start[RELEVANCE_KEY] = encode_operation(page.relevance)
         if page.args:
             goto["args"] = dict(page.args)
         doc: Dict[str, Any] = {

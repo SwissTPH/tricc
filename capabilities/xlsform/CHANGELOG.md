@@ -3,6 +3,8 @@
 ## 1.2.0 (2026-12-27)
 
 - `retrieval_contexts` adds `facility` (feature/20261227-odk-facility-questions.md): XLSFormStrategy asks each facility retrieval as a question at the start of the form, with the answers of the select that records the concept in the project.
+- Generated from `XLSFormStrategy`'s `capabilities` declaration (feature/20261226-statements-from-code.md, SwissTPH/tricc#210) by `scripts/gen-capabilities.py`, with its `package.json`; CI fails when it is not up to date.
+- `description_key` (`output.xlsform.description`): the translation key of `description` (English in `@tricc/lang` 1.6.0 `texts/en.json`); the names in `retrieval_contexts`, `populate_contexts` and `features` are keys too (`capability.context.<name>`, `capability.feature.<name>`).
 
 ## 1.1.0 (2026-12-17)
 

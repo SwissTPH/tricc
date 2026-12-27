@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The runtime builds each output's capability statement from its code declaration (`capabilities`), not
+  from the generated `statement.json` copies, which stay as the published form (#210). A project
+  statement that `extends` a package it does not load resolves against the statement this TRICC declares
+  for it (`W_CAPABILITY_EXTENDS` when the version is out of range; it was `E_CAPABILITY_EXTENDS`). Plugins
+  declare `capabilities` in code: a registered output strategy without one logs
+  `W_OUTPUT_NO_CAPABILITIES`, and `gen-capabilities.py` no longer generates `add` / `remove` for a
+  hand-written statement (it fails on it).
+- Output strategies dispatch operators through the `@implements` registry. A writer found only by its
+  name `tricc_operation_<operator>` still works, with a `DeprecationWarning`; the base strategy's stubs that
+  only raised `NotImplementedError` are gone (an unregistered operator raises the same). The generated
+  operator and function lists are the published ones; only `function_docs` is new (#209).
 - `PROCESS_ORDER` (`tricc_oo/visitors/utils.py`) numbers the CPG processes in hundreds: triage 100,
   emergency-care 200, registration 300, … (was 10, 20, 30), to leave room for the custom processes of
   `tricc.yaml` `processes:` (+ 10 each) and the repeated segments of one process (+ 1) (#207). The
@@ -74,6 +85,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for a static `required` without relevance, otherwise a `SETMANDATORYFIELD` rule requires it
 
 ### Added
+- Capability statements generated from the output strategy classes (#210,
+  feature/20261226-statements-from-code.md): each strategy declares its contexts, data types, features,
+  limits and options model with a `capabilities = Capabilities(...)` class attribute;
+  `scripts/gen-capabilities.py` writes every `capabilities/<dir>/statement.json` flattened (no `add` /
+  `remove`; `extends` informational) with its `package.json`, and the statements carry translation keys
+  (`description_key`; English in `@tricc/lang` 1.6.0 `texts/en.json`). The statement loader reads a
+  flattened statement as it is and still resolves `add` / `remove` for a project's own statements. The
+  runner reads `outputs.<key>.interventions`, and OpenSRP `app_id`, through the options models. CI
+  generates before `check-npm-packages.mjs --worktree`. Capability packages: dhis2, opensrp, cdss, cht
+  1.3.0; fhir 1.4.0; html, openmrs, xlsform, cht-hf 1.2.0.
+- A function registry in code (#209, feature/20261226-function-registry.md): every CQL function is
+  declared once in `tricc_oo/lang/functions.py` (`@cql_function` on its Python evaluator, or
+  `register_function`), with an English `doc`; `scripts/gen-lang.py` writes `tricc_oo/lang/functions.json`
+  and `tricc_oo/lang/texts/en.json` from it (`@tricc/lang` 1.5.0: `doc` translation keys, the texts, the
+  statement schema's `function_docs`). Output writers are registered with
+  `@implements(TriccOperator.X, context=…, doc=…)` / `@not_implemented(…)`
+  (`tricc_oo/strategies/output/registry.py`), looked up through the class MRO; `scripts/gen-capabilities.py`
+  writes each statement's `operators`, `functions` and `function_docs` (the output's own texts) and the
+  copies in `tricc_oo/data/capabilities/`. CI (`lang-drift`) fails when a generated file is stale.
 - Intervention segments and dispatch, phases 1 and 2 (#207, `feature/20261224-dmn-dispatch.md`):
   `tricc.yaml` interventions may list `segments:` (process, activity or dispatch + inputs, args) and
   tricc_oo builds the segment pages, numbered from `PROCESS_ORDER`, with stable ids; activities get
@@ -84,13 +114,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inline: every target is its own segment page, started by its row condition made exclusive by the hit
   policy, each with its own instance of what it reaches. Static functions `OutputStrategy()`,
   `HasCapability()`, `OutputOption()` are folded per output in any expression, from the project's
-  statement or the one TRICC ships for the output. A dispatch left with one target or nothing by
+  statement or the one the output declares in code. A dispatch left with one target or nothing by
   patient data is an on / off: every output writes the row condition as the segment's relevance;
   only 2+ targets need
   `runtime_segment_dispatch`. Custom processes in `tricc.yaml` `processes:` (`after` a CPG process).
   New messages `E_DISPATCH_INPUT_UNBOUND`, `W_ACTIVITY_ID_DUPLICATE`. The resolution is tested by
-  `tests/data/dispatch_vectors.json`, shared with DrawTRICC. `@tricc/lang` 1.5.0 carries the
-  functions, the feature and the messages. A `dispatch` node in a page is refused
+  `tests/data/dispatch_vectors.json`, shared with DrawTRICC. `@tricc/lang` 1.4.0 carries the
+  functions, the feature and the messages; 1.7.0 the rename to `OutputStrategy()` and the inline dispatch. A `dispatch` node in a page is refused
   (`E_DISPATCH_NODE_UNSUPPORTED`) until phases 4 and 5.
 - OpenSRP package: `push-to-fhir.sh` compiles the CQL Libraries to ELM (`compile-cql.sh`,
   cql-to-elm 3.8.0 with the app engine's options) and uploads it next to the CQL, so the app no

@@ -11,6 +11,8 @@ from tricc_oo.models.base import (
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
 from tricc_oo.strategies.output.xls_form import XLSFormStrategy
 from tricc_oo.strategies.registry import register_output_strategy
+from tricc_oo.strategies.output.capabilities import Capabilities
+from tricc_oo.strategies.output.registry import implements
 from tricc_oo.models.lang import SingletonLangClass
 
 langs = SingletonLangClass()
@@ -35,9 +37,18 @@ def _comma_join_survey_trigger_refs(*chunks: str) -> str:
     return ", ".join(parts)
 
 
+#: how the age functions read the date of birth here (feature/20261226-function-registry.md §4)
+AGE_DOC = (
+    "From the date of birth in the form's question named birthday (or the field given as argument) to today(): "
+    "whole days; months are days / 30.25 and years days / 365.25, rounded down."
+)
+
+
 @register_output_strategy("XLSFormCDSSStrategy")
 class XLSFormCDSSStrategy(XLSFormStrategy):
-    output_key = "cdss"
+    capabilities = Capabilities(
+        key="cdss", package="xlsform-cdss", description="XLSForm CDSS forms (ages, diagnoses).",
+    )
 
     def process_export(self, start_pages, **kwargs):
         self.activity_export(start_pages[self.processes[0]], **kwargs)
@@ -134,11 +145,14 @@ class XLSFormCDSSStrategy(XLSFormStrategy):
             dob = self.default_dob_expression()
         return f"(today()-date({dob}))"
 
+    @implements(TriccOperator.AGE_DAY, doc=AGE_DOC)
     def tricc_operation_age_day(self, ref_expressions, original_references=None):
         return f"int({self._days_since_birth(ref_expressions)})"
 
+    @implements(TriccOperator.AGE_MONTH, doc=AGE_DOC)
     def tricc_operation_age_month(self, ref_expressions, original_references=None):
         return f"int({self._days_since_birth(ref_expressions)} div 30.25)"
 
+    @implements(TriccOperator.AGE_YEAR, doc=AGE_DOC)
     def tricc_operation_age_year(self, ref_expressions, original_references=None):
         return f"int({self._days_since_birth(ref_expressions)} div 365.25)"

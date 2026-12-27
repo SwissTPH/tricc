@@ -14,7 +14,9 @@ grammars shared with the editor (tricc-frontend), in one versioned folder, `tric
 - `feel/`: the Apache KIE FEEL lexer (release `10.2.0`, untouched) and TRICC's cell parser
   (`TriccFeelParser.g4`); `cells.json` is the shared test vector.
 - `functions.json`: the function catalogue (arguments, result, what each reads: `patient`,
-  `encounter`, `history`, `context`, and whether the build may fold it). A call to a function
+  `encounter`, `history`, `context`, whether the build may fold it, and `doc`, the translation key of
+  its description in `texts/en.json`). It is generated from the registry `tricc_oo/lang/functions.py`
+  by `scripts/gen-lang.py` (feature/20261226-function-registry.md); never edit it by hand. A call to a function
   outside it, the project libraries and the decision-table aliases is `W_CQL_UNKNOWN_FUNCTION`.
 - Result types: an `if` / `case` takes the type of its result branches. Branches of different
   types (`then false else 'Low'`) are an import error, `E_CQL_MIXED_BRANCH_TYPES`; a `null`
@@ -65,7 +67,8 @@ decision-table call, retrieval and prefill node is checked against each **active
 | `W_OUTPUT_LIMIT`        | over a limit the output has a fallback for (a long table written inline)  |
 | `W_OUTPUT_NO_STATEMENT` | an output to build has no active statement: it is built unchecked         |
 | `E_CAPABILITY_FILE`     | a listed file is missing, fails the schema or its `sha256`                |
-| `E_CAPABILITY_EXTENDS`  | the parent statement is not loaded or its version is out of range         |
+| `E_CAPABILITY_EXTENDS`  | the parent statement is neither loaded nor declared by an output of this TRICC, or a loaded parent's version is out of range |
+| `W_CAPABILITY_EXTENDS`  | the parent is not loaded, so the statement its output declares in code is used, and that version is out of range |
 | `W_CAPABILITY_LANG`     | the statement names a `@tricc/lang` range that excludes this TRICC        |
 
 For FHIR, a condition is checked in the `inline` context (FHIRPath; without the operator the export

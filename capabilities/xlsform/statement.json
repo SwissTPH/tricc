@@ -4,6 +4,7 @@
   "version": "1.2.0",
   "strategy": "XLSFormStrategy",
   "description": "XLSForm (ODK) forms.",
+  "description_key": "output.xlsform.description",
   "lang": "^1.0.0",
   "contexts": ["form"],
   "operators": {

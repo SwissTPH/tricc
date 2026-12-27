@@ -223,6 +223,9 @@ class YamlNode(YamlModel):
     intervention: Optional[str] = None
     condition: Optional[str] = None
     delay: Optional[str] = None
+    # a segment page's start (written by converters/segments, never by authors): its dispatch condition, an
+    # operation tree read as it is, not parsed (feature/20261224-dmn-dispatch.md §2.2)
+    relevance_operation: Optional[Any] = Field(default=None, alias="x-tricc-relevance")
 
 
 ROOT_TYPES = ("start", "activity_start", "block_start")
@@ -1075,6 +1078,11 @@ class YamlStrategy(BaseInputStrategy):
         # 4. Post-process expressions (relevance, calculate, etc.)
         for node in nodes.values():
             self._apply_expressions(node)
+        for ynode in yaml_act.nodes:
+            if ynode.relevance_operation is not None and ynode.id in nodes:
+                from tricc_oo.converters.segments.pages import decode_operation
+
+                nodes[ynode.id].relevance = decode_operation(ynode.relevance_operation)
 
         # 5. Link prev/next using the same helper as drawio path
         self._wire_prev_next(nodes, edges)
