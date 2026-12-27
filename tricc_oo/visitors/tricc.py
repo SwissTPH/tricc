@@ -1750,21 +1750,42 @@ def add_used_calculate(node, prev_node, calculates, used_calculates, processed_n
             )
 
 
+# ``[Weight] cannot be measured``: the bracketed lead is the question's title.
+_NOT_AVAILABLE_TITLE = re.compile(r"^\s*\[([^\]]+)\]\s*(.*)$", re.DOTALL)
+
+
+def split_not_available_label(label):
+    """Question title and option label of a not_available box drawn without option rows.
+
+    ``[Weight] cannot be measured`` -> ``("Weight", "cannot be measured")``. Without a
+    bracketed lead (or with nothing after it) the question has no title of its own
+    (``None``) and the whole text labels the option
+    (fix/20261227-not-available-without-options.md).
+    """
+    if isinstance(label, str):
+        m = _NOT_AVAILABLE_TITLE.match(label)
+        if m and m.group(2).strip():
+            return m.group(1).strip(), m.group(2).strip()
+    return None, label
+
+
 def get_select_not_available_options(node, group):
     """The one option of a not_available box drawn without option rows.
 
     The box text is the option ("Weight cannot be measured"); the question has no text of
-    its own. Its stored value is ``1``, as before option rows were supported.
+    its own, unless the text starts with a bracketed title (``[Weight] cannot be
+    measured``). Its stored value is ``1``, as before option rows were supported.
     """
+    title, option_label = split_not_available_label(node.label)
     option = TriccNodeSelectOption(
         id=generate_id(f"notavailable{node.id}"),
         name="1",
-        label=node.label,
+        label=option_label,
         select=node,
         group=group,
         list_name=node.list_name,
     )
-    node.label = None
+    node.label = title
     return {0: option}
 
 

@@ -5310,6 +5310,9 @@ class FHIRStrategy(BaseOutPutStrategy):
     # value). These follow CQL instead: `is true` / `is false` are false for null,
     # `is not true` / `is not false` are true for null.
     def _fhirpath_truth(self, ref_expressions, original_references, value: str, negated: bool) -> str:
+        presence = self._fhirpath_choice_presence(ref_expressions, original_references, (value == "true") != negated)
+        if presence:
+            return presence
         test = (
             f"$this {self.number_truth(value == 'true')}"
             if self._is_number_operand(original_references)
@@ -5317,6 +5320,20 @@ class FHIRStrategy(BaseOutPutStrategy):
         )
         r_expr = f"({self._fhirpath_atom(ref_expressions[0])}.where({test}).{'empty' if negated else 'exists'}())"
         return self._wrap_operand_if_needed(r_expr, original_references)
+
+    def _fhirpath_choice_presence(self, ref_expressions, original_references, present: bool) -> Optional[str]:
+        """``is true`` / ``is false`` on a coded question: an option is chosen, or none is.
+
+        A coded answer is never the Boolean ``true``, so ``code = true`` is always false.
+        Like XLSForm (any option selected), a choice (e.g. a ``not_available`` box) is
+        "true" once answered. Yes/no selects exported as boolean items keep the Boolean test
+        (fix/20261227-not-available-without-options.md).
+        """
+        ref = (original_references or [None])[0]
+        if ref is None or not ref_expressions or not self._is_choice_reference(ref):
+            return None
+        answers = self._choice_answer_collection(ref_expressions[0])
+        return f"({self._fhirpath_atom(answers)}.{'exists' if present else 'empty'}())"
 
     def tricc_operation_fhirpath_istrue(self, ref_expressions, original_references=None):
         return self._fhirpath_truth(ref_expressions, original_references, "true", False)

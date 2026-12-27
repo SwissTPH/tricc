@@ -1,7 +1,8 @@
 """Tests for not_available title + multiple reason options (ODK/CHT).
 
 See feature/20260902-not-available-title-options.md and
-fix/20261204-not-available-single-option.md.
+fix/20261204-not-available-single-option.md and
+fix/20261227-not-available-without-options.md (bracketed title).
 """
 
 import glob
@@ -16,6 +17,7 @@ from tricc_oo.converters.drawio_type_map import TYPE_MAP
 from tricc_oo.converters.xml_to_tricc import add_tricc_base_node
 from tricc_oo.models.base import TriccNodeType
 from tricc_oo.models.tricc import TriccNodeActivity, TriccNodeMainStart, TriccNodeSelectNotAvailable
+from tricc_oo.visitors.tricc import split_not_available_label
 from tests.helpers import get_node_by_name, load_yaml_project
 
 
@@ -57,6 +59,21 @@ class TestNotAvailableDrawioParse(unittest.TestCase):
         self.assertEqual(len(node.options), 1)
         self.assertEqual(node.options[0].name, "1")
         self.assertEqual(node.options[0].label, "Weight estimation")
+
+    def test_no_children_bracketed_lead_is_the_title(self):
+        node = _parse_not_available(
+            """
+            <diagram id="d1">
+              <root>
+                <object id="n1" odk_type="not_available" name="etat.r.010"
+                        label="[Weight] cannot be measured"/>
+              </root>
+            </diagram>
+            """
+        )
+        self.assertEqual(node.label, "Weight")
+        self.assertEqual(len(node.options), 1)
+        self.assertEqual(node.options[0].label, "cannot be measured")
 
     def test_child_options_keep_title(self):
         node = _parse_not_available(
@@ -103,7 +120,6 @@ class TestNotAvailableDrawioParse(unittest.TestCase):
         self.assertEqual(len(node.options), 1)
         self.assertEqual(node.options[0].name, "not_stable")
         self.assertEqual(node.options[0].label, "Not stable enough, Weight cannot be measured")
-
 
 
 class TestNotAvailableDrawioConstraint(unittest.TestCase):
@@ -223,3 +239,11 @@ def test_cht_not_available_without_constraint_keeps_the_default_message(tmp_path
     na = survey[survey["name"] == "weight_na"].iloc[0]
     assert na["constraint"] == "coalesce(${weight},'')=''"
     assert na["constraint_message"] == "Cannot be selected with a value entered above"
+
+
+class TestSplitNotAvailableLabel(unittest.TestCase):
+    def test_split(self):
+        self.assertEqual(split_not_available_label("[MUAC] not measurable"), ("MUAC", "not measurable"))
+        self.assertEqual(split_not_available_label("MUAC not measurable"), (None, "MUAC not measurable"))
+        self.assertEqual(split_not_available_label("[MUAC]"), (None, "[MUAC]"))
+        self.assertEqual(split_not_available_label(None), (None, None))
