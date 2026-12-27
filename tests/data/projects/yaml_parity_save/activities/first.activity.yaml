@@ -1,0 +1,27 @@
+id: first
+title: First
+name: first
+
+nodes:
+  - id: first_start
+    type: activity_start
+    label: First
+
+  - id: q_first
+    type: integer
+    name: q_first
+    required: true
+
+  - id: first_end
+    type: activity_end
+
+  - id: uses_saved
+    type: calculate
+    name: uses_saved
+    calculate: '"saved_flag" is true'
+
+edges:
+  - source: first_start
+    target: q_first
+  - source: q_first
+    target: first_end
