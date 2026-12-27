@@ -1189,7 +1189,6 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
 
             try:
                 # Convert XLS to XForm using pyxform (without validation)
-                xform_path = xls_file.replace('.xlsx', '.xml')
                 convert_result = convert(
                     xlsform=xls_file,
                     validate=False,  # Don't validate during conversion
@@ -1230,8 +1229,7 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
                 logger.error(f"CHT XLSForm validation error for {os.path.basename(xls_file)}: {str(e)}")
                 all_valid = False
 
-            logger.info(f"Extracted ODK Validate JAR to {jar_path}")
-            return jar_path
+        return all_valid
 
     def _ensure_odk_validate_jar(self):
         """Ensure ODK Validate JAR is available by downloading from GitHub releases."""

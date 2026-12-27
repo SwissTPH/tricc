@@ -40,7 +40,7 @@ class TriccNodeCalculateBase(TriccNodeBaseModel):
         # input = {}
         # instance.input = input
         self.expression.copy() if self.expression is not None else None
-        
+
         if isinstance(self.expression_reference, (TriccOperation, TriccReference, TriccStatic, TriccNull)):
             instance.expression_reference = self.expression_reference.copy()
         if self.reference:
@@ -347,6 +347,7 @@ class TriccNodeDate(TriccNodeInputModel):
 
 class TriccNodeTrigger(TriccNodeInputModel):
     tricc_type: TriccNodeType = TriccNodeType.trigger
+
 
 class TriccNodeMainStart(TriccNodeBaseModel):
     tricc_type: TriccNodeType = TriccNodeType.start

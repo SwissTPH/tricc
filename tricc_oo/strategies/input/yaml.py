@@ -806,7 +806,11 @@ def _yaml_render(template: Template, env, new_id: str):
             **edge,
             "source": f"{edge['source']}{suffix}",
             "target": f"{edge['target']}{suffix}",
-            **({"value": substitute(edge["value"], env, EXPRESSION, f"{template.id} edge")} if edge.get("value") else {}),
+            **(
+                {"value": substitute(edge["value"], env, EXPRESSION, f"{template.id} edge")}
+                if edge.get("value")
+                else {}
+            ),
         }
         for edge in raw.get("edges") or []
     ]
