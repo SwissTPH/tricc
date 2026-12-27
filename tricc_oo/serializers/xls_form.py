@@ -138,7 +138,6 @@ def start_group(
         groups[name] = 0
     relevance_requested = relevance
     relevance = relevance and cur_group.relevance is not None and cur_group.relevance != ""
-    past_instances = len(getattr(cur_group.base_instance, "instances", []))
     group_calc_required = get_export_group_required(cur_group)
     calc = None
     if group_calc_required and len(df_calculate[df_calculate["name"] == get_export_group_name(cur_group)]) == 0:
@@ -489,13 +488,6 @@ def get_xfrom_trad(strategy, node, column, mapping, clean_html=False):
             value == "light"
 
     return value
-
-
-def gen_operation_hash(op):
-    if op:
-        h = hashlib.blake2b(digest_size=6)
-        h.update(str(op).encode("utf-8"))
-        return h.hexdigest()
 
 
 def _has_condition(relevance):

@@ -228,14 +228,6 @@ class cqlToXlsFormVisitor(tricc_cqlVisitor):
 
         return op
 
-    def __std_function(self, ctx, operator=TriccOperator.NATIVE):
-        args = ctx.expressions
-        if args:
-            args = [self.visit(arg) for arg in ctx.expression() if arg]
-        op = TriccOperation(operator)
-        op.reference = [*args]
-        op.update_origin()
-
     def visitParenthesizedTerm(self, ctx):
         return TriccOperation(TriccOperator.PARENTHESIS, [self.visitChildren(ctx)])
 

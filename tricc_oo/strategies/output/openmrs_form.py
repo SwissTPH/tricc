@@ -688,9 +688,6 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
     def tricc_operation_coalesce(self, ref_expressions, original_references=None):
         return f"coalesce({','.join(ref_expressions)})"
 
-    def tricc_operation_module(self, ref_expressions, original_references=None):
-        return f"{ref_expressions[0]} % {ref_expressions[1]}"
-
     def tricc_operation_native(self, ref_expressions, original_references=None):
         if len(ref_expressions) > 0:
             return f"{ref_expressions[0]}({','.join(ref_expressions[1:])})"

@@ -5202,17 +5202,6 @@ class FHIRStrategy(BaseOutPutStrategy):
     def tricc_operation_fhirpath_get_repeated_value(self, ref_expressions, original_references=None):
         return self.tricc_operation_get_repeated_value(ref_expressions, original_references)
 
-    def tricc_operation_add_or(self, ref_expressions, original_references=None):
-        # left AND (right1 OR right2 OR ...)
-        if len(ref_expressions) <= 1:
-            return ref_expressions[0] if ref_expressions else ""
-        left = ref_expressions[0]
-        rights = " or ".join(ref_expressions[1:])
-        return f"({left} and ({rights}))"
-
-    # the same text in FHIRPath
-    tricc_operation_fhirpath_add_or = tricc_operation_add_or
-
     # ============================================================
     # FHIRPath variants – delegate to CQL handlers.
     # ============================================================
