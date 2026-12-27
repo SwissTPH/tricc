@@ -5,7 +5,7 @@
 | **Status** | Implemented (2026-12-26, phases 1–4; RFC #209) |
 | **Branch target** | `feature/function-registry` → `develop` |
 | **Scope** | `tricc_oo/lang` (function registry, generated `functions.json`), `tricc_oo/strategies/output/*` (implementations registered by decorator), `tricc_oo/visitors/constant_eval.py`, `capabilities/*` (generated `functions` / `operators` / docs), generators + the `lang-drift` check, `@tricc/lang`, `@tricc/capabilities-*` |
-| **Related** | SwissTPH/tricc-frontend#189 (showing the docs in the CQL editor); `feature/20261125-expression-languages.md` §1.3 (the catalogue this generates instead of hand-writing); `feature/20261125-output-capabilities.md` (the statements); SwissTPH/tricc#207 |
+| **Related** | SwissTPH/tricc-frontend#189 (showing the docs in the CQL editor); `feature/20261125-expression-languages.md` §1.3 (the catalogue this generates instead of hand-writing); `feature/20261125-output-capabilities.md` (the statements); SwissTPH/tricc#207; `feature/20261226-statements-from-code.md` (SwissTPH/tricc#210: the statements are now generated **flattened**, without `add` / `remove`, from the class declarations; it supersedes this spec's statement layout and versions) |
 | **RFC** | SwissTPH/tricc#209 |
 
 ## Part I — Business description

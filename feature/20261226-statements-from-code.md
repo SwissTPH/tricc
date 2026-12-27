@@ -69,6 +69,9 @@ None.
 - 2026-12-26: Python owns the capability names (features, contexts): the schema's enums are generated from the Python enums (@delcroip).
 - 2026-12-26: published statements are flattened (no `add` / `remove`); `extends` stays as information. Readers keep resolving `add` / `remove` only for project-supplied statements (@delcroip).
 - 2026-12-26: approved (@delcroip).
+- 2026-12-27: the generated JSON statements are for export only. The runtime resolves a strategy's statement from its code declaration (`capabilities`, `resolve_capabilities`, its `@implements` writers), never from `capabilities/*/statement.json` or `tricc_oo/data/capabilities/*.json`; those stay as the published copies, drift-checked by `gen-capabilities`. The version, a release fact that is never generated, is the one field still read from the shipped copy (@delcroip).
+- 2026-12-27: a project statement's `extends` (package + version range) resolves to the parent the project loads when it loads one (a version outside the range stays `E_CAPABILITY_EXTENDS`); otherwise to the statement an output strategy of this TRICC declares in code for that package, a version outside the range being the warning `W_CAPABILITY_EXTENDS`; any other package is `E_CAPABILITY_EXTENDS` (@delcroip).
+- 2026-12-27: plugins declare `capabilities` in code; no hand-written statement is generated. #209's `add` / `remove` generation path (`statements.generate_statement`, `_delta`, `generated_files`) is removed; a registered output strategy without its own declaration logs `W_OUTPUT_NO_CAPABILITIES`, and `gen-capabilities` fails on it (`--import`) or on a `statement.json` under `--root` that no declaration writes (@delcroip).
 
 ### Implementation (2026-12-26)
 
@@ -119,3 +122,21 @@ None.
   `check_output_options`, is read as written); OpenSRP reads `app_id` through `OpenSRPOptions`, keeping
   its error messages.
 - **Not done here:** tricc-frontend's step 4 (read published statements as they are) is in that repo.
+
+### Follow-up (2026-12-27, review of #211)
+
+- **Statements from code at run time:** `converters.capabilities.declared_statement(strategy)` (was
+  `builtin_statement`, which read `tricc_oo/data/capabilities/*.json`) resolves
+  `statements.code_statement(strategy)`: the flattened statement built from the class's own declaration.
+  `BUILTIN_STATEMENTS_DIR` and `_builtin_statements` are gone; `statements.published_versions()` reads only the
+  `version` of the shipped copies (`1.0.0` for a plugin). A strategy declared by a plugin now gets its
+  statement the same way, so `HasCapability()` folds for it without a project statement; a subclass without
+  its own declaration still gets none (as it gets no key). A test checks that the code statement of each
+  built-in, resolved, equals the published one.
+- **Unloaded parent:** `resolve_statement` asks `_declared_parent` (`statements.code_statements()`, by package id)
+  for a delta statement's parent the project does not load (Decisions, 2026-12-27).
+- **Plugins:** `register_output_strategy` logs `W_OUTPUT_NO_CAPABILITIES` for a class without its own
+  `capabilities`; `statements.all_files` raises on a statement under the root that no declaration writes
+  (`undeclared_statements`), and `gen-capabilities.py` reports it, and a plugin strategy without a
+  declaration, as an error (exit 1). `dump_statement` no longer writes `add` / `remove` parts, and
+  `texts()` reads only the declared strategies.
