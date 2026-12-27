@@ -5,7 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from typing import Optional
+from typing import Optional, Tuple
 import pandas as pd
 
 from pyxform.xls2xform import convert
@@ -96,6 +96,9 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
 
     def get_empty_label(self):
         return "NO_LABEL"
+
+    #: CHT reads every retrieval from the contact summary: none is asked
+    ASKED_RETRIEVAL_FUNCTIONS: Tuple[str, ...] = ()
 
     def retrieval_expression(self, retrieval) -> str:
         """CHT calculation of a project retrieval.

@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 import tricc_oo.strategies  # noqa: F401  — register built-in strategies
 from tricc_oo.converters.capabilities import (
@@ -431,6 +431,49 @@ def required_intervention_concepts(
     return found
 
 
+def project_select_answers(
+    project_config: TriccProjectConfig,
+    jobs: Sequence[GroupedJob],
+    terminology: Sources = (),
+    libraries: Sources = (),
+    option_codes: Optional[Dict[str, Dict[str, Dict[str, str]]]] = None,
+) -> Dict[str, Dict[str, str]]:
+    """Option label -> code of the selects every intervention of the project asks, by name.
+
+    Each intervention's activities are loaded (not linked) once; ``option_codes`` (by intervention id,
+    as ``required_intervention_concepts`` fills it) is reused and filled. An ODK form asks a facility
+    retrieval with the answers of the select that records it, e.g. in the facility intervention
+    (feature/20261227-odk-facility-questions.md).
+    """
+    from tricc_oo.converters.requires import select_option_codes
+
+    option_codes = {} if option_codes is None else option_codes
+    found: Dict[str, Dict[str, str]] = {}
+    for config, groups in jobs:
+        if config is None:
+            continue
+        if config.id not in option_codes:
+            project = BaseInputStrategy.new_project(project_config, config)
+            BaseInputStrategy.load_terminology(project, terminology)
+            BaseInputStrategy.load_libraries(project, libraries)
+            try:
+                with tempfile.TemporaryDirectory() as media_path:
+                    for name, files in groups:
+                        get_input_strategy(name)(list(files)).load(
+                            read_input_file_contents(files), media_path, project
+                        )
+            except Exception as exc:  # an intervention that does not load gives no answers
+                logger.warning(f"intervention {config.id}: not read for its select answers ({exc})")
+                option_codes[config.id] = {}
+                continue
+            option_codes[config.id] = select_option_codes(project)
+        for name, codes in option_codes[config.id].items():
+            merged = found.setdefault(name, {})
+            for label, code in codes.items():
+                merged.setdefault(label, code)
+    return found
+
+
 def _walk_required(project_config, config, groups, terminology, libraries, decision_tables):
     """The required intervention, linked and walked, or None when it does not build (logged).
 
@@ -533,6 +576,7 @@ def run_grouped_export(
     required_derived: Optional[Dict[str, List[Any]]] = None,
     required_option_codes: Optional[Dict[str, Dict[str, str]]] = None,
     static_context: Optional[StaticContext] = None,
+    select_answers: Optional[Callable[[], Dict[str, Dict[str, str]]]] = None,
 ):
     os.makedirs(out_dir, exist_ok=True)
     media_path = os.path.join(out_dir, "media-tmp")
@@ -553,6 +597,8 @@ def run_grouped_export(
         required_option_codes=required_option_codes,
         static_context=static_context,
     )
+    # the select answers of the whole project, read on first use (feature/20261227-odk-facility-questions.md)
+    project.select_answers = select_answers
     output_strategy = OutputStrategyCls(project, out_dir)
     logger.info("Using strategy %s", OutputStrategyCls.__name__)
     output_strategy.check_retrievals()
@@ -642,6 +688,7 @@ def run_project_build(
     provided: Dict[str, Set[str]] = {}
     derived: Dict[str, Dict[str, List[Any]]] = {}
     option_codes: Dict[str, Dict[str, Dict[str, str]]] = {}
+    answers: Dict[str, Dict[str, Dict[str, str]]] = {}
     checked: Set[Optional[str]] = set()
     pool: Optional[List[InputGroup]] = None
     for strategy_name in output_strategies:
@@ -712,6 +759,9 @@ def run_project_build(
                     ),
                     required_derived=required_intervention_derived(intervention, derived),
                     required_option_codes=required_intervention_option_codes(intervention, option_codes),
+                    select_answers=lambda: answers.setdefault(
+                        "all", project_select_answers(project_config, jobs, terminology, libraries, option_codes)
+                    ),
                     # the project is the same for every output: check it once per intervention,
                     # with the first output that builds it
                     capability_statements=statements if intervention_id not in checked else (),
