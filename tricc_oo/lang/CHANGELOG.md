@@ -4,6 +4,19 @@ The version in `VERSION` covers the whole folder; it is bumped on any change to 
 an upstream grammar update included. `package.json` carries the same version
 (`tests/test_npm_packages.py` checks it); the package is published to npm as `@tricc/lang`.
 
+## 1.8.0 (2026-12-27)
+
+Shared capability and output messages (feature/20261125-output-capabilities.md §2.1, decision of 2026-12-27).
+Additive for a reader of this package.
+
+- `errors.json` `messages` and `message_cases` (export and editor surfaces) for `E_OUTPUT_UNSUPPORTED`,
+  `W_OUTPUT_LIMIT`, `E_CAPABILITY_FILE`, `E_CAPABILITY_EXTENDS`, `W_CAPABILITY_EXTENDS`, `W_CAPABILITY_LANG`
+  and `E_OUTPUT_UNKNOWN` (a block's `outputs`). tricc_oo renders these codes from here; DrawTRICC shows the
+  same texts. `W_OUTPUT_NO_CAPABILITIES` and `W_OUTPUT_NO_STATEMENT` stay in tricc_oo (plugin developers, export
+  only).
+- Grammars, `functions.json`, `tables.json`, `meaning.json` and `statement.schema.json` unchanged; the
+  generated parsers only carry the new version in their header.
+
 ## 1.7.0 (2026-12-27)
 
 Dispatch amendment (feature/20261224-dmn-dispatch.md, decisions of 2026-12-27; SwissTPH/tricc#207,

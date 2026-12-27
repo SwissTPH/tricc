@@ -83,9 +83,10 @@ def test_fhir_errors_and_limit_warning_per_active_statement(tmp_path, caplog):
     assert _build(folder, tmp_path, caplog) == 1
     errors = _codes(caplog, "E_OUTPUT_UNSUPPORTED:")
     assert len(errors) == 2  # Max in a condition (FHIRPath), once per active statement
-    assert all("'young_note' (check) uses Max" in e and "cannot write inline" in e for e in errors)
-    assert {e.rsplit("(", 1)[1] for e in errors} == {"@tricc/capabilities-fhir@1.0.0)",
-                                                     "@acme/capabilities-fhir-strict@1.0.0)"}
+    assert all("'young_note' (check) uses Max in inline expressions, which the FHIRStrategy output cannot write"
+               in e for e in errors)
+    assert {e.split("cannot write (", 1)[1].split(")", 1)[0] for e in errors} == {
+        "@tricc/capabilities-fhir@1.0.0", "@acme/capabilities-fhir-strict@1.0.0"}
     limits = _codes(caplog, "W_OUTPUT_LIMIT:")
     assert len(limits) == 1 and "'diazepam' (9 rows)" in limits[0] and "limit of 5 rows" in limits[0]
 
@@ -96,7 +97,9 @@ def test_unsupported_retrieval_context(tmp_path, caplog):
     errors = _codes(caplog, "E_OUTPUT_UNSUPPORTED:")
     assert errors == [
         "E_OUTPUT_UNSUPPORTED: retrieval #age_months uses a retrieval from the patient context, which the "
-        "XLSFormStrategy output (@tricc/capabilities-xlsform@1.0.0) cannot write"
+        "XLSFormStrategy output cannot write (@tricc/capabilities-xlsform@1.0.0). Write it another way; if the "
+        "project is not built for XLSFormStrategy, set active: false on @tricc/capabilities-xlsform@1.0.0 in "
+        "tricc.yaml capabilities."
     ]
 
 

@@ -44,6 +44,7 @@ from tricc_oo.models.params import (
     TriccParamError,
     has_placeholder,
     literal_arg_names,
+    output_unknown_message,
     parse_param_shorthand,
     placeholder_names,
     raw_placeholder_names,
@@ -237,10 +238,9 @@ def _outputs(shapes, type_name) -> Optional[List[str]]:
     outputs = []
     for shape in marked:
         if shape.attrib.get(type_name) not in FIELD_TYPES or not shape.attrib.get("name"):
-            raise TriccParamError(
-                E_OUTPUT_UNKNOWN,
-                f"shape {shape.attrib.get('id')!r} is marked output but is not a named input or calculate",
-            )
+            raise TriccParamError(E_OUTPUT_UNKNOWN, output_unknown_message(
+                f"shape {shape.attrib.get('id')!r}", "it is marked output but is not a named input or calculate",
+            ))
         outputs.append(shape.attrib["name"])
     return outputs
 

@@ -367,3 +367,79 @@ def test_a_feature_switch_follows_the_declaration():
     assert not declares_feature(object, Feature.DECISION_TABLE_CALLS)
     with pytest.raises(ValueError):
         declares_feature(OpenSRPStrategy, "decision_table_call")
+
+
+# ---------------------------------------------------------------- the shared messages (errors.json)
+
+#: the capability and output codes whose text is defined once in errors.json (tricc_oo and DrawTRICC)
+SHARED_CODES = ("E_OUTPUT_UNSUPPORTED", "W_OUTPUT_LIMIT", "E_CAPABILITY_FILE", "E_CAPABILITY_EXTENDS",
+                "W_CAPABILITY_EXTENDS", "W_CAPABILITY_LANG", "E_OUTPUT_UNKNOWN")
+
+
+@pytest.mark.parametrize("code", SHARED_CODES)
+def test_capability_messages_are_shared_with_cases_for_both_surfaces(code):
+    from tricc_oo.converters.lang_data import load_lang_json, message_severity
+
+    data = load_lang_json("errors.json")
+    assert set(data["messages"][code]["fix"]) == {"export", "editor"}
+    assert message_severity(code) == {"E": "error", "W": "warning"}[code[0]]
+    assert {c["surface"] for c in data["message_cases"] if c["code"] == code} == {"export", "editor"}
+
+
+def test_plugin_developer_codes_are_not_shared():
+    from tricc_oo.converters.lang_data import load_lang_json
+
+    messages = load_lang_json("errors.json")["messages"]
+    assert "W_OUTPUT_NO_CAPABILITIES" not in messages and "W_OUTPUT_NO_STATEMENT" not in messages
+
+
+def test_extends_messages_render_from_errors_json(caplog):
+    from tricc_oo.converters.capabilities import declared_statement
+    from tricc_oo.converters.lang_data import render_message
+
+    code = declared_statement("XLSFormCHTStrategy")
+    child = {
+        "id": "@acme/capabilities-forms", "version": "1.0.0", "strategy": "AcmeStrategy", "lang": "^1.0.0",
+        "extends": {"package": "@tricc/capabilities-xlsform-cht", "version": "^9.0.0"},
+        "add": {"features": ["repeat"]},
+    }
+    resolve_statement(child["id"], {child["id"]: child})
+    assert "W_CAPABILITY_EXTENDS: " + render_message(
+        "W_CAPABILITY_EXTENDS", statement="@acme/capabilities-forms@1.0.0", parent="@tricc/capabilities-xlsform-cht",
+        range="^9.0.0", declared=code.version,
+    ) in caplog.text
+
+    unknown = {**child, "extends": {"package": "@acme/capabilities-other", "version": "^1.0.0"}}
+    with pytest.raises(TriccCapabilityError) as exc:
+        resolve_statement(child["id"], {child["id"]: unknown})
+    assert exc.value.message == render_message(
+        "E_CAPABILITY_EXTENDS", statement="@acme/capabilities-forms@1.0.0", parent="@acme/capabilities-other",
+        range="^1.0.0", reason="it is not loaded in this project nor declared by an output strategy of this TRICC",
+    )
+
+
+def test_lang_and_file_messages_render_from_errors_json(tmp_path, caplog):
+    from types import SimpleNamespace
+
+    from tricc_oo.converters.capabilities import load_project_statements
+    from tricc_oo.converters.lang_data import render_message
+
+    entry = SimpleNamespace(file="capabilities/missing.json", sha256=None, package="@acme/x", version="1.0.0",
+                            active=True)
+    with pytest.raises(TriccCapabilityError) as exc:
+        load_project_statements(str(tmp_path), [entry])
+    assert exc.value.code == "E_CAPABILITY_FILE"
+    assert exc.value.message == render_message(
+        "E_CAPABILITY_FILE", file=str(tmp_path / "capabilities" / "missing.json"), reason="file not found")
+
+    statement = {
+        "id": "@acme/x", "version": "1.0.0", "strategy": "AcmeStrategy", "lang": "^99.0.0",
+        "contexts": ["form"], "operators": {}, "functions": [], "retrieval_contexts": [], "populate_contexts": [],
+        "data_types": [], "features": [],
+    }
+    (tmp_path / "capabilities").mkdir()
+    (tmp_path / "capabilities" / "x.json").write_text(json.dumps(statement))
+    entry.file = "capabilities/x.json"
+    load_project_statements(str(tmp_path), [entry], lang="1.8.0")
+    assert "W_CAPABILITY_LANG: " + render_message(
+        "W_CAPABILITY_LANG", statement="@acme/x@1.0.0", range="^99.0.0", lang="1.8.0") in caplog.text
