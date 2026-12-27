@@ -1821,6 +1821,52 @@ class FHIRStrategy(BaseOutPutStrategy):
             self._end_gates[id(segment)] = self._end_skip_expression(segment, None)
         return self._end_gates[id(segment)]
 
+    def _earlier_section_end_gate(self, node, processed_nodes):
+        """"No End reached in an earlier section of the same segment" for a called activity.
+
+        ``_segment_end_gate`` skips the segments after an End; inside one segment, XLSForm
+        also skips every activity group after it (``get_process_skip_expression``): an End
+        sending past this process, written before this group in the same Questionnaire and
+        not inside the activity itself (fix/20261227-fhir-end-node-process-skip.md).
+        """
+        act = getattr(node, "activity", None)
+        segment = self._segment_activity(node)
+        if act is None or segment is None or segment is act or not processed_nodes:
+            return None
+        position = self._group_position(node)
+        if position is None:
+            return None
+        rank = self._process_rank(get_process(segment.root))
+        terms, seen = [], set()
+        for end in processed_nodes:
+            if not isinstance(end, TriccNodeEnd) or id(end) in seen:
+                continue
+            seen.add(id(end))
+            if self._segment_activity(end) is not segment or self._in_activity(end, act):
+                continue
+            if self._end_value(end) <= rank:
+                continue
+            end_position = self._group_position(end)
+            if end_position is None or end_position[0] != position[0] or end_position[1] >= position[1]:
+                continue
+            terms.append(
+                TriccOperation(TriccOperator.ISNOTTRUE, [TriccOperation(TriccOperator.MORE, [end, TriccStatic(rank)])])
+            )
+        if not terms:
+            return None
+        return terms[0] if len(terms) == 1 else and_join(terms)
+
+    @staticmethod
+    def _in_activity(node, act) -> bool:
+        """True when ``node`` is in ``act`` or in an activity it calls."""
+        cur, seen = getattr(node, "activity", None), set()
+        while cur is not None and id(cur) not in seen:
+            if cur is act:
+                return True
+            seen.add(id(cur))
+            cur = getattr(cur, "activity", None)
+        return False
+
     def _compose_activity_group_relevance(self, node, processed_nodes, process) -> None:
         """Apply the XLSForm group rule to an activity group: applicability, then
         "no earlier instance of this activity with the same repeat was shown".
@@ -1855,6 +1901,9 @@ class FHIRStrategy(BaseOutPutStrategy):
             act, processed_nodes, process, relevance, past_instances=past_instances
         )
         gate = self._segment_end_gate(node)
+        if gate is not None:
+            relevance = and_join([gate, relevance]) if relevance is not None else gate
+        gate = self._earlier_section_end_gate(node, processed_nodes)
         if gate is not None:
             relevance = and_join([gate, relevance]) if relevance is not None else gate
         self._activity_group_relevance[id(act)] = relevance
