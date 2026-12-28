@@ -68,8 +68,6 @@ ONE_QUESTION_AT_A_TIME = False
 # tricc.yaml simplify_expressions (fix/20261202-simplify-operations.md), set for each walk
 SIMPLIFY_EXPRESSIONS = True
 NO_LABEL = "__NO_LABEL__"
-# Track the last group that was reordered to avoid unnecessary reordering
-_last_reordered_group = None
 
 
 def merge_node(from_node, to_node):
@@ -109,32 +107,6 @@ def version_filter(name, repeat=None):
         return True
 
     return _matches
-
-
-def _get_defining_expression_op(expr):
-    """Peel off inheritance/merge wrappers (COALESCE, GET_INHERITED_VALUE) to reach
-    the original local/definition expression op for a calculate node.
-    This ensures versions that share the same *formula* (before any inheritance merge)
-    get the same origin signature even after wrappers have been applied.
-    """
-    if not isinstance(expr, TriccOperation):
-        return expr
-    wrappers = {TriccOperator.COALESCE, TriccOperator.GET_INHERITED_VALUE}
-    current = expr
-    guard = 0
-    while (
-        isinstance(current, TriccOperation)
-        and current.operator in wrappers
-        and current.reference
-        and guard < 8
-    ):
-        guard += 1
-        first = current.reference[0] if isinstance(current.reference, (list, tuple)) else None
-        if isinstance(first, TriccOperation):
-            current = first
-        else:
-            break
-    return current
 
 
 def _expression_origin_signature(expr, fallback):
@@ -915,7 +887,6 @@ def generate_calculates(node, calculates, used_calculates, processed_nodes, proc
                 name=calculate_name,
                 id=calc_id,
                 group=node.group,
-                # version=get_next_version(calculate_name, processed_nodes, node.version+2),
                 activity=node.activity,
                 label="save: " + node.get_name(),
                 path_len=node.path_len + 1,
@@ -2009,10 +1980,7 @@ def walktrhough_tricc_node_processed_stached(
             else:
                 stash_next_nodes(stashed_nodes, node.next_nodes)
         if not recursive:
-            #global _last_reordered_group
-            #if _last_reordered_group != node.group:
-                reorder_node_list(stashed_nodes, node.group, processed_nodes, priority_map)
-            #    _last_reordered_group = n  ode.group
+            reorder_node_list(stashed_nodes, node.group, processed_nodes, priority_map)
 
     else:
         if prev_process and process and prev_process != process[0]:
@@ -2102,20 +2070,6 @@ def walkthrough_tricc_option(
                                     process=process,
                                     **kwargs,
                                 )
-
-
-def get_next_version(name, processed_nodes, version=0, min=100, repeat=None):
-    return (
-        max(
-            version,
-            min,
-            *[
-                (getattr(n, "version", None) or getattr(n, "instance", None) or 0)
-                for n in get_versions(name, processed_nodes, repeat)
-            ],
-        )
-        + 1
-    )
 
 
 def get_data_for_log(node):
@@ -3438,22 +3392,6 @@ def inject_activity_as_snippet(goto, parent_page, clone):
     return entry
 
 
-def replace_prev_node(prev_node, next_node, old_node, force=False):
-    # create a copy pf the list
-    list_nodes = list(next_node.prev_nodes)
-    # replace in case old node is found
-    for p_n_node in list_nodes:
-        if p_n_node == old_node or force:
-            set_prev_next_node(prev_node, next_node, old_node)
-
-
-def replace_next_node(prev_node, next_node, old_node):
-    list_nodes = list(prev_node.next_nodes)
-    for n_p_node in list_nodes:
-        if n_p_node == old_node:
-            set_prev_next_node(prev_node, next_node, old_node)
-
-
 # Priority constants
 POPULATE_PRIORITY = 1000
 SAME_GROUP_PRIORITY = 70
@@ -3537,26 +3475,6 @@ def reorder_node_list(node_list, group, processed_nodes, priority_map = None):
     node_list.sort(key=get_priority, reverse=True)
     # logger.debug(f"Post reorder: {[n.get_name() for n in node_list]}")
     #print(dict(zip([n.get_name() for n in node_list], list(map(get_priority, node_list)))))
-
-
-def loop_info(loop, **kwargs):
-    logger.critical("dependency details")
-    for n in loop:
-        i = 0
-        logger.critical(f"{i}: {n.__class__}::{n.get_name()}")
-        i += 1
-
-
-def get_extended_next_nodes(node):
-
-    nodes = OrderedSet(getattr(node, "next_nodes", ()))
-    if issubclass(node.__class__, TriccNodeSelect):
-        for o in node.options.values():
-            if o.next_nodes:
-                nodes |= o.next_nodes
-    if isinstance(node, (TriccNodeActivity)):
-        nodes |= node.root.next_nodes
-    return nodes
 
 
 # Expression generation recurses through prev nodes / calculation terms; a dependency

@@ -770,9 +770,6 @@ class XLSFormStrategy(BaseOutPutStrategy):
             result = f"coalesce({self.clean_coalesce(expr)}, {result})"
         return result
 
-    def tricc_operation_module(self, ref_expressions, original_references=None):
-        return f"{ref_expressions[0]} mod {ref_expressions[1]}"
-
     @implements(TriccOperator.MINUS)
     def tricc_operation_minus(self, ref_expressions, original_references=None):
         parts = bracket_arithmetic(ref_expressions, original_references)

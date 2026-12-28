@@ -55,7 +55,6 @@ from tricc_oo.models.tricc import (
     TriccNodeSelectYesNo,
     TriccNodeNote,
     TriccNodeLinkOut,
-    TriccNodeDisplayModel,
     TRICC_TRUE_VALUE,
     TRICC_FALSE_VALUE,
 )

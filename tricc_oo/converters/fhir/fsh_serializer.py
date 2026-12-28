@@ -41,11 +41,6 @@ def resource_to_fsh(resource: dict) -> str:
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _fsh_header(keyword: str, name: str, resource_type: str) -> str:
-    """Return the FSH keyword + name header line."""
-    return f"{keyword}: {name}"
-
-
 def _meta_lines(resource: dict) -> list[str]:
     """Return common FSH metadata lines (Id, Title, Description, etc.)."""
     lines: list[str] = []
