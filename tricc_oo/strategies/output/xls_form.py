@@ -8,6 +8,7 @@ import logging
 import os
 import re
 from contextlib import contextmanager
+from typing import Tuple
 import pandas as pd
 from pyxform import create_survey_from_xls
 
@@ -56,7 +57,7 @@ from tricc_oo.serializers.xls_form import (
     get_export_group_required,
     start_group,
 )
-from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic
+from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, bracket_arithmetic, scaled_round
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.strategies.output.capabilities import Capabilities
 from tricc_oo.strategies.output.registry import implements
@@ -205,11 +206,20 @@ class XLSFormStrategy(BaseOutPutStrategy):
             **kwargs,
         )
 
+    #: retrieval functions this output asks as questions at the start of the form, having no
+    #: record to read them from (feature/20261227-odk-facility-questions.md)
+    ASKED_RETRIEVAL_FUNCTIONS: Tuple[str, ...] = ("FacilityValue",)
+
+    def asks_retrieval(self, retrieval) -> bool:
+        """Whether ``retrieval`` is a question at the start of the form, not a calculation."""
+        return retrieval.effective_function in self.ASKED_RETRIEVAL_FUNCTIONS
+
     def retrieval_expression(self, retrieval) -> str:
         """XLSForm calculation of a project retrieval (feature/20261109-project-retrievals.md).
 
         Plain XLSForm has no record to read from: only ``custom`` retrievals, with their
         ``text/x-xlsform`` expression, are exported; strategies with a data source override it.
+        A facility value is asked instead (``asks_retrieval``): no calculation.
 
         Raises:
             TriccRetrievalError: A function without mapping, or no ``text/x-xlsform`` expression.
@@ -218,29 +228,92 @@ class XLSFormStrategy(BaseOutPutStrategy):
 
         if retrieval.effective_function is None:
             return custom_expression(retrieval, XLSFORM_LANGUAGE, type(self).__name__)
+        if self.asks_retrieval(retrieval):
+            return ""
         raise unsupported(retrieval, type(self).__name__)
 
     def get_retrieval_lines(self) -> list:
-        """One hidden ``calculate`` row ``r_<name>`` per used retrieval."""
+        """One hidden ``calculate`` row ``r_<name>`` per used retrieval (not the asked ones)."""
         from tricc_oo.serializers.xls_form import get_input_calc_line
 
         calculation = list(SURVEY_MAP).index("calculation")
         rows = []
         for node in getattr(self.project, "retrieval_nodes", None) or []:
+            if self.asks_retrieval(node.retrieval):
+                continue
             row = get_input_calc_line(node)
             row[calculation] = self.retrieval_expression(node.retrieval)
             rows.append(row)
         return rows
 
+    def _asked_retrieval_label(self, node) -> str:
+        """The display of the concept a retrieval reads, else its own label."""
+        from tricc_oo.converters.datadictionnary import find_concept
+
+        code_systems = getattr(self.project, "code_systems", None)
+        code = getattr(node.retrieval, "reads_code", None)
+        concept = find_concept(code_systems, code, None) if code_systems and code else None
+        return getattr(concept, "display", None) or node.label or code or node.name
+
+    def get_asked_retrieval_lines(self) -> tuple:
+        """``(rows, choices)``: one question per asked retrieval, in a first page "Facility".
+
+        Named ``r_<name>`` like the calculation it replaces, so references read the answer. A select
+        of the project asking the read concept (the facility intervention) gives its answers;
+        else the concept's data type (yes / no for a boolean). Not required, no relevance.
+        """
+        from tricc_oo.serializers.xls_form import get_input_calc_line
+
+        nodes = [
+            n for n in getattr(self.project, "retrieval_nodes", None) or [] if self.asks_retrieval(n.retrieval)
+        ]
+        if not nodes:
+            return [], []
+        lookup = getattr(self.project, "retrieval_answers", None)
+        answers = lookup() if callable(lookup) else {}
+        columns = list(SURVEY_MAP)
+        rows, choices = [], []
+        for node in nodes:
+            codes = answers.get(getattr(node.retrieval, "reads_code", None) or "") or {}
+            if codes and not node.option_codes:
+                node.option_codes = dict(codes)
+            elif not codes and (getattr(node.retrieval, "reads_data_type", None) or "").lower() == "coded":
+                logger.warning(
+                    f"retrieval {node.retrieval.code}: no select of the project asks "
+                    f"{node.retrieval.reads_code!r}, the form asks it as text"
+                )
+            row = dict(zip(columns, get_input_calc_line(node)))
+            row["type"], node_choices = self._populate_question_type(node)
+            row["calculation"] = ""
+            label = langs.get_trads(self._asked_retrieval_label(node), force_dict=True)
+            for column, text in zip(langs.get_trads_map("label"), label.values()):
+                row[column] = text
+            rows.append([row[c] for c in columns])
+            choices += node_choices
+        group = dict.fromkeys(columns, "")
+        group.update({"type": "begin_group", "name": "facility_values", "appearance": "field-list"})
+        for column, text in zip(langs.get_trads_map("label"), langs.get_trads("Facility", force_dict=True).values()):
+            group[column] = text
+        end = dict.fromkeys(columns, "")
+        end.update({"type": "end_group", "name": "facility_values_end"})
+        return [[group[c] for c in columns]] + rows + [[end[c] for c in columns]], choices
+
     def inject_retrievals(self) -> None:
-        """Put the retrieval rows at the top of the survey (once)."""
+        """Put the retrieval rows at the top of the survey (once), the asked ones first."""
         if getattr(self, "_retrievals_injected", False):
             return
         self._retrievals_injected = True
-        rows = self.get_retrieval_lines()
+        asked, choices = self.get_asked_retrieval_lines()
+        rows = asked + self.get_retrieval_lines()
         if rows:
             df_rows = pd.DataFrame(rows, columns=SURVEY_MAP.keys())
             self.df_survey = pd.concat([df_rows, self.df_survey], ignore_index=True)
+        for list_name, value, label in choices:
+            choice = dict.fromkeys(CHOICE_MAP, "")
+            choice.update({"list_name": list_name, "value": value})
+            for column, text in zip(langs.get_trads_map("label"), langs.get_trads(label, force_dict=True).values()):
+                choice[column] = text
+            self.df_choice.loc[len(self.df_choice)] = [choice[c] for c in CHOICE_MAP]
 
     def inject_version(self):
         # Add hidden version field using ODK's version()
@@ -1107,7 +1180,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
 
     @implements(TriccOperator.ROUND)
     def tricc_operation_round(self, ref_expressions, original_references=None):
-        return f"round({ref_expressions[0]})"
+        return scaled_round(ref_expressions, original_references, "round({})", " div ", "pow(10, {})")
 
     def get_tricc_operation_operand(self, r, coalesce_fallback="''"):
         # function transform an object to XLSFORM value

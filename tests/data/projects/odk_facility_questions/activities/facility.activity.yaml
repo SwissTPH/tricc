@@ -1,0 +1,17 @@
+# the facility intervention records the malaria risk: its answers are those of the ODK question
+id: facility
+title: Facility
+process: main
+nodes:
+  - {id: f_start, type: start, name: start_facility, label: Facility}
+  - id: f_risk
+    type: select_one
+    name: malaria_risk
+    label: Malaria risk
+    options:
+      - {id: f_risk_high, name: malaria_high, label: High malaria risk}
+      - {id: f_risk_low, name: malaria_low, label: Low malaria risk}
+  - {id: f_end, type: end, name: end_facility, label: End}
+edges:
+  - {id: f1, source: f_start, target: f_risk}
+  - {id: f2, source: f_risk, target: f_end}
