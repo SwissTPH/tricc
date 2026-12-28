@@ -43,6 +43,7 @@ from tricc_oo.converters.project_config import (
 from tricc_oo.models.project_config import TriccInterventionConfig, TriccProjectConfig
 from tricc_oo.strategies.input.base_input_strategy import BaseInputStrategy
 from tricc_oo.strategies.output.base_output_strategy import TriccOutputSettingError
+from tricc_oo.strategies.output.capabilities import Feature, declares_feature
 from tricc_oo.visitors.calls import write_data_needs
 from tricc_oo.strategies.registry import (
     all_input_extensions,
@@ -297,7 +298,9 @@ def resolve_capability_statements(in_filepath: str, project_config: TriccProject
         return []
     project_root = find_project_root(in_filepath)
     if not project_root:
-        raise TriccCapabilityError("E_CAPABILITY_FILE", "tricc.yaml capabilities require a local project folder")
+        from tricc_oo.converters.capabilities import file_error
+
+        raise file_error("tricc.yaml", "its capabilities require a local project folder")
     return load_project_statements(project_root, project_config.capabilities)
 
 
@@ -311,7 +314,7 @@ def load_input_project(
     decision_tables: Sources = (),
     decision_table_calls: bool = False,
     required_concepts: Sequence[str] = (),
-    function_calls: bool = False,
+    function_bodies: bool = False,
     capability_statements: Sequence[ResolvedStatement] = (),
     required_derived: Optional[Dict[str, List[Any]]] = None,
     required_option_codes: Optional[Dict[str, Dict[str, str]]] = None,
@@ -333,8 +336,9 @@ def load_input_project(
     # calculates they compute without persisting (feature/20261204-requires-derived-calculates.md)
     project.required_derived = dict(required_derived or {})
     project.required_option_codes = dict(required_option_codes or {})
-    # the output strategy writes each calculate function once (FHIR Helper library)
-    project.function_calls = function_calls
+    # Feature.FUNCTION_BODIES: the output writes each calculate function once (FHIR Helper library);
+    # otherwise each distinct call is a hidden calculate (feature/20261227-function-bodies.md)
+    project.function_bodies = function_bodies
     BaseInputStrategy.load_terminology(project, terminology)
     BaseInputStrategy.load_libraries(project, libraries)
     BaseInputStrategy.load_decision_tables(project, decision_tables)
@@ -589,9 +593,9 @@ def run_grouped_export(
         terminology=terminology,
         libraries=libraries,
         decision_tables=decision_tables,
-        decision_table_calls=bool(getattr(OutputStrategyCls, "decision_table_calls", False)),
+        decision_table_calls=declares_feature(OutputStrategyCls, Feature.DECISION_TABLE_CALLS),
         required_concepts=required_concepts,
-        function_calls=bool(getattr(OutputStrategyCls, "function_calls", False)),
+        function_bodies=declares_feature(OutputStrategyCls, Feature.FUNCTION_BODIES),
         capability_statements=capability_statements,
         required_derived=required_derived,
         required_option_codes=required_option_codes,
@@ -802,10 +806,10 @@ def interventions_read(project_config: TriccProjectConfig, covered: Optional[Set
 
 def runtime_segment_dispatch(strategy_name: str, static_context: StaticContext) -> bool:
     """Whether the output chooses between segments at run time: the feature ``runtime_segment_dispatch``
-    of its active statement, else of its strategy class (feature/20261224-dmn-dispatch.md §2.2)."""
+    of its active statement, else of its strategy's declaration (feature/20261224-dmn-dispatch.md §2.2)."""
     if static_context.statement is not None:
         return RUNTIME_SEGMENT_DISPATCH in static_context.statement.features
-    return bool(getattr(get_output_strategy(strategy_name), RUNTIME_SEGMENT_DISPATCH, False))
+    return declares_feature(get_output_strategy(strategy_name), RUNTIME_SEGMENT_DISPATCH)
 
 
 def _strategy_for_path(path: str, candidates: Sequence[str]) -> Optional[str]:
@@ -930,10 +934,24 @@ def output_interventions(
 ) -> Optional[Set[str]]:
     """The interventions an output builds: ``outputs.<key>.interventions`` (feature/20261217-output-options.md
     §1.5), the key coming from the strategy's active statement; None (all of them) when it is not
-    set or the strategy has no statement."""
+    set or the strategy has no statement. The block is read through the strategy's options model
+    (feature/20261226-statements-from-code.md §1), the model its statement's schema comes from."""
+    from pydantic import ValidationError
+
+    from tricc_oo.strategies.output.capabilities import options_model
+
     key = output_key(strategy_name, statements)
     block = project_config.outputs.get(key) if key else None
-    chosen = block.get("interventions") if isinstance(block, dict) else None
+    if not isinstance(block, dict):
+        return None
+    try:
+        strategy = get_output_strategy(strategy_name)
+    except ValueError:  # not registered: no model to read through
+        strategy = None
+    try:
+        chosen = options_model(strategy).read(block).interventions if strategy else block.get("interventions")
+    except ValidationError:  # reported by check_output_options; read what is there
+        chosen = block.get("interventions")
     return set(chosen) if isinstance(chosen, list) else None
 
 

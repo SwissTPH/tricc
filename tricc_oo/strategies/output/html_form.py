@@ -1,9 +1,13 @@
 import logging
 import os
 import datetime
+from tricc_oo.visitors.calls import inline_function_call
 from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, InlineDecisionTables
 from tricc_oo.strategies.registry import register_output_strategy
+from tricc_oo.strategies.output.capabilities import Capabilities
+from tricc_oo.strategies.output.registry import implements
 from tricc_oo.models.base import (
+    TriccOperator,
     TriccOperation,
     TriccNull, TriccStatic, TriccReference
 )
@@ -19,7 +23,14 @@ logger = logging.getLogger("default")
 
 @register_output_strategy("HTMLStrategy")
 class HTMLStrategy(InlineDecisionTables, BaseOutPutStrategy):
-    output_key = "html"
+    capabilities = Capabilities(
+        key="html",
+        description="Static HTML form preview.",
+        retrieval_contexts=(),
+        populate_contexts=(),
+        data_types=("note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date"),
+        features=(),
+    )
     processes = ["main"]
     project = None
     output_path = None
@@ -34,6 +45,9 @@ class HTMLStrategy(InlineDecisionTables, BaseOutPutStrategy):
         original_references = []
         if not hasattr(operation, "reference"):
             return self.get_tricc_operation_operand(operation)
+        if operation.operator == TriccOperator.FUNCTION_CALL:
+            # a calculate function's hidden calculate: its body (feature/20261227-function-bodies.md)
+            return inline_function_call(operation, self.get_tricc_operation_expression, type(self).__name__)
         for r in operation.reference:
             original_references.append(r)
             if isinstance(r, list):
@@ -54,9 +68,9 @@ class HTMLStrategy(InlineDecisionTables, BaseOutPutStrategy):
             ref_expressions.append(r_expr)
 
         # build lower level
-        if hasattr(self, f"tricc_operation_{operation.operator}"):
-            callable = getattr(self, f"tricc_operation_{operation.operator}")
-            return callable(ref_expressions, original_references)
+        writer = self.operator_method(operation.operator)  # @implements (feature/20261226-function-registry.md)
+        if writer is not None:
+            return writer(ref_expressions, original_references)
         else:
             raise NotImplementedError(
                 f"This type of operation '{operation.operator}' is not supported in this strategy"
@@ -183,9 +197,11 @@ window.onload = updateForm;
             return self.get_tricc_operation_operand(expression)
 
     # Implement operation methods as needed, similar to XLSForm but for JS
+    @implements(TriccOperator.EQUAL)
     def tricc_operation_equal(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} === {ref_expressions[1]}"
 
+    @implements(TriccOperator.NOTEQUAL)
     def tricc_operation_not_equal(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} !== {ref_expressions[1]}"
 
@@ -197,6 +213,7 @@ window.onload = updateForm;
     def number_truth(self, value: bool) -> str:
         return ">= 1" if value else "=== 0"
 
+    @implements(TriccOperator.AND)
     def tricc_operation_and(self, ref_expressions, original_references=None):
         if len(ref_expressions) == 1:
             return ref_expressions[0]
@@ -205,6 +222,7 @@ window.onload = updateForm;
         else:
             return "true"
 
+    @implements(TriccOperator.OR)
     def tricc_operation_or(self, ref_expressions, original_references=None):
         if len(ref_expressions) == 1:
             return ref_expressions[0]
@@ -213,27 +231,34 @@ window.onload = updateForm;
         else:
             return "true"
 
+    @implements(TriccOperator.NOT)
     def tricc_operation_not(self, ref_expressions, original_references=None):
         return f"!({ref_expressions[0]})"
 
+    @implements(TriccOperator.PLUS)
     def tricc_operation_plus(self, ref_expressions, original_references=None):
         return " + ".join(ref_expressions)
 
+    @implements(TriccOperator.MINUS)
     def tricc_operation_minus(self, ref_expressions, original_references=None):
         if len(ref_expressions) > 1:
             return " - ".join(map(str, ref_expressions))
         elif len(ref_expressions) == 1:
             return f"-{ref_expressions[0]}"
 
+    @implements(TriccOperator.MORE)
     def tricc_operation_more(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} > {ref_expressions[1]}"
 
+    @implements(TriccOperator.LESS)
     def tricc_operation_less(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} < {ref_expressions[1]}"
 
+    @implements(TriccOperator.MORE_OR_EQUAL)
     def tricc_operation_more_or_equal(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} >= {ref_expressions[1]}"
 
+    @implements(TriccOperator.LESS_OR_EQUAL)
     def tricc_operation_less_or_equal(self, ref_expressions, original_references=None):
         return f"{ref_expressions[0]} <= {ref_expressions[1]}"
 

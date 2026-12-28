@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://tricc.org/schemas/capability-statement.schema.json",
   "title": "TRICC output capability statement",
-  "description": "What one output strategy can write (feature/20261125-output-capabilities.md). A root statement lists everything; a child (extends) lists only what it adds and removes.",
+  "description": "What one output strategy can write (feature/20261125-output-capabilities.md). A statement lists everything (the built-in ones are generated flattened from the strategy classes, feature/20261226-statements-from-code.md); its extends then only says where it comes from. A statement a project writes itself may instead list only what it adds to and removes from its parent (add / remove).",
   "type": "object",
   "required": ["id", "version", "strategy", "lang"],
   "additionalProperties": false,
@@ -12,6 +12,7 @@
     "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$" },
     "strategy": { "type": "string", "minLength": 1, "description": "The output strategy class it describes, e.g. FHIRStrategy." },
     "description": { "type": "string" },
+    "description_key": { "type": "string", "pattern": "^output\\.[a-z0-9_]+\\.description$", "description": "The translation key of description (output.<options.key>.description; English text in @tricc/lang texts/en.json). The names in retrieval_contexts, populate_contexts and features are keys too: capability.context.<name>, capability.feature.<name>." },
     "extends": {
       "type": "object",
       "required": ["package", "version"],
@@ -25,6 +26,7 @@
     "contexts": { "$ref": "#/$defs/names", "description": "The expression contexts of this output (form; or inline (FHIRPath) and library (CQL))." },
     "operators": { "$ref": "#/$defs/operators" },
     "functions": { "$ref": "#/$defs/names" },
+    "function_docs": { "$ref": "#/$defs/function_docs" },
     "retrieval_contexts": { "$ref": "#/$defs/contexts" },
     "populate_contexts": { "$ref": "#/$defs/contexts" },
     "data_types": { "$ref": "#/$defs/names" },
@@ -36,16 +38,36 @@
   },
   "allOf": [
     {
-      "if": { "required": ["extends"] },
-      "then": { "not": { "anyOf": [
+      "if": { "anyOf": [{ "required": ["add"] }, { "required": ["remove"] }] },
+      "then": { "required": ["extends"], "not": { "anyOf": [
         { "required": ["operators"] }, { "required": ["functions"] }, { "required": ["retrieval_contexts"] },
         { "required": ["populate_contexts"] }, { "required": ["data_types"] }, { "required": ["features"] }
-      ] } },
-      "else": { "required": ["contexts", "operators", "functions"], "not": { "anyOf": [{ "required": ["add"] }, { "required": ["remove"] }] } }
+      ] } }
+    },
+    {
+      "if": { "anyOf": [
+        { "not": { "required": ["extends"] } },
+        { "required": ["operators"] }, { "required": ["functions"] }, { "required": ["retrieval_contexts"] },
+        { "required": ["populate_contexts"] }, { "required": ["data_types"] }, { "required": ["features"] }
+      ] },
+      "then": { "required": ["contexts", "operators", "functions"] }
     }
   ],
   "$defs": {
     "names": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+    "function_docs": {
+      "type": "array",
+      "description": "This output's own texts about the functions it writes (feature/20261226-function-registry.md §4), in full even in a child statement: a translation key (cql_function.<name>.docs.<output key>, the English text in @tricc/lang texts/en.json) and the functions it is about. Outputs with the same text share one key. The common text of a function is the doc key of functions.json.",
+      "items": {
+        "type": "object",
+        "required": ["key", "functions"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "pattern": "^cql_function\\.[A-Za-z][A-Za-z0-9_]*\\.docs\\.[a-z0-9_]+$" },
+          "functions": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true, "minItems": 1 }
+        }
+      }
+    },
     "contexts": {
       "type": "array",
       "uniqueItems": true,
@@ -71,13 +93,13 @@
     },
     "options": {
       "type": "object",
-      "description": "The settings of the output (feature/20261217-output-options.md): the tricc.yaml outputs.<key> block it reads. Through extends, a child's options replace its parent's as a whole; a child without options has its parent's.",
+      "description": "The settings of the output (feature/20261217-output-options.md): the tricc.yaml outputs.<key> block it reads. In a statement written with add / remove, a child's options replace its parent's as a whole; a child without options has its parent's.",
       "required": ["key"],
       "additionalProperties": false,
       "properties": {
         "key": { "type": "string", "pattern": "^[a-z0-9_]+$", "description": "The tricc.yaml outputs block the strategy reads, e.g. opensrp." },
         "description": { "type": "string" },
-        "schema": { "type": "object", "description": "A JSON Schema (draft 2020-12) of the outputs.<key> block, with description and default on each property. It does not set additionalProperties; $defs.output_options is merged into it." }
+        "schema": { "type": "object", "description": "A JSON Schema (draft 2020-12) of the outputs.<key> block, with description and default on each property (and description_key, its translation key output.<options.key>.option.<property path>). It does not set additionalProperties; $defs.output_options is merged into it." }
       }
     },
     "output_options": {

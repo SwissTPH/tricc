@@ -50,6 +50,8 @@ def test_lang_package_version_is_the_folder_version():
 
 
 def test_lang_package_ships_every_data_file():
+    """Every data file; the Python modules of the folder (the function registry and its generator,
+    feature/20261226-function-registry.md) are code of tricc_oo, not package data."""
     shipped = {
         os.path.relpath(p, LANG_DIR).replace(os.sep, "/")
         for entry in _package(LANG_DIR)["files"]
@@ -59,7 +61,7 @@ def test_lang_package_ships_every_data_file():
         os.path.relpath(os.path.join(dp, f), LANG_DIR).replace(os.sep, "/")
         for dp, _, fs in os.walk(LANG_DIR)
         for f in fs
-        if "__pycache__" not in dp
+        if "__pycache__" not in dp and not f.endswith(".py")
     }
     assert on_disk - shipped == {"package.json"}
 

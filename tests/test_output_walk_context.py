@@ -135,9 +135,16 @@ class TestOperatorDispatchAcceptsOriginalReferences(unittest.TestCase):
         result = strategy.get_tricc_operation_expression(op)
         self.assertEqual(result, "true && true")
 
-    def test_base_operation_stubs_accept_original_references(self):
-        params = inspect.signature(BaseOutPutStrategy.tricc_operation_and).parameters
-        self.assertIn("original_references", params)
+    def test_registered_writers_accept_original_references(self):
+        # the dispatch calls writer(ref_expressions, original_references) (feature/20261226-function-registry.md §2)
+        import tricc_oo.strategies  # noqa: F401
+        from tricc_oo.strategies.output.registry import implementations
+        from tricc_oo.strategies.registry import OUTPUT_STRATEGIES
+
+        for cls in OUTPUT_STRATEGIES.values():
+            for found in implementations(cls).values():
+                params = inspect.signature(getattr(cls, found.method)).parameters
+                self.assertIn("original_references", params, f"{cls.__name__}.{found.method}")
 
 
 class _CountingStrategy(InlineDecisionTables, BaseOutPutStrategy):

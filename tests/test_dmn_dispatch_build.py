@@ -18,11 +18,38 @@ import pandas as pd
 import pytest
 import yaml
 
+from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
+from tricc_oo.converters.segments.pages import RELEVANCE_KEY, decode_operation
+from tricc_oo.models.base import TriccOperation, TriccOperator
 from tricc_oo.runner import run_project_build
 
 DATA = os.path.join(os.path.dirname(__file__), "data", "projects")
 PROJECT = os.path.join(DATA, "segments_dispatch")
 QUESTION_TYPES = ("text", "integer", "decimal", "select_one", "note")
+
+
+def _canonical(expr):
+    """``expr`` without parentheses, the operands of ``and`` / ``or`` in one order (the CQL parser orders
+    them), so that two equivalent conditions compare equal."""
+    if isinstance(expr, TriccOperation):
+        if expr.operator == TriccOperator.PARENTHESIS:
+            return _canonical(expr.reference[0])
+        operands = [_canonical(r) for r in expr.reference]
+        if expr.operator in (TriccOperator.AND, TriccOperator.OR):
+            operands.sort(key=repr)
+        return TriccOperation(expr.operator, operands)
+    return expr
+
+
+def cql(text):
+    """A CQL condition as the operation a segment start's relevance holds (:func:`_canonical`)."""
+    return _canonical(transform_cql_to_operation(text))
+
+
+def relevance(node):
+    """The relevance of a segment page's start node (an operation, written as data, not CQL text)."""
+    data = node.get(RELEVANCE_KEY)
+    return None if data is None else _canonical(decode_operation(data))
 
 
 def build(project, out, strategy):
@@ -99,13 +126,13 @@ def test_on_off_dispatch_starts_the_segment_in_every_output(built):
     for strategy in ("XLSFormStrategy", "XLSFormCHTStrategy", "FHIRStrategy", "OpenSRPStrategy"):
         pages = list(yaml.safe_load_all(open(os.path.join(str(built), ".tricc-segments", strategy,
                                                           "child.segments.yaml"))))
-        assert pages[-1]["nodes"][0]["relevance"] == '(("danger_sign") = true)', strategy
+        assert relevance(pages[-1]["nodes"][0]) == cql('(("danger_sign") = true)'), strategy
 
 
 def test_runtime_dispatch_in_fhir_is_started_by_its_row_condition(built):
     pages = list(yaml.safe_load_all(open(os.path.join(str(built), ".tricc-segments", "FHIRStrategy",
                                                       "child.segments.yaml"))))
-    assert pages[-1]["nodes"][0]["relevance"] == '(("danger_sign") = true)'
+    assert relevance(pages[-1]["nodes"][0]) == cql('(("danger_sign") = true)')
     (path,) = glob.glob(os.path.join(str(built), "FHIRStrategy", "child", "**",
                                      "Questionnaire-questionnaire-history-and-physical.json"), recursive=True)
     items = {item["linkId"]: item for item in json.load(open(path))["item"]}
@@ -364,7 +391,7 @@ def test_first_table_with_several_conditional_rows_on_fhir(tmp_path):
                                                       "visit.segments.yaml"))))
     assert [p["id"] for p in pages][-2:] == ["visit__401_history-and-physical__symptoms-child",
                                              "visit__401_history-and-physical__advice"]
-    assert pages[-1]["nodes"][0]["relevance"] == (
+    assert relevance(pages[-1]["nodes"][0]) == cql(
         '(("weight_kg" > 20) = true) and not Coalesce((("danger_sign") = true), false)')
     history = _items(_questionnaires(out)["history-and-physical"])
     assert "danger_sign" in json.dumps(history["symptoms_child"])
@@ -374,8 +401,8 @@ def test_first_table_with_several_conditional_rows_on_fhir(tmp_path):
     assert build(str(project), tmp_path / "cht", "XLSFormCHTStrategy") == 0
     cht = list(yaml.safe_load_all(open(os.path.join(str(tmp_path / "cht"), ".tricc-segments", "XLSFormCHTStrategy",
                                                     "visit.segments.yaml"))))
-    assert [(p["id"], p["nodes"][0].get("relevance")) for p in cht][-2:] == [
-        (p["id"], p["nodes"][0].get("relevance")) for p in pages[-2:]]
+    assert [(p["id"], relevance(p["nodes"][0])) for p in cht][-2:] == [
+        (p["id"], relevance(p["nodes"][0])) for p in pages[-2:]]
     names = set(survey(tmp_path / "cht", "XLSFormCHTStrategy", "visit")["name"])
     assert {"cough_days", "temperature", "advice_given"} <= names
 
@@ -570,13 +597,13 @@ def _pages(out, strategy):
     return list(yaml.safe_load_all(open(os.path.join(str(out), ".tricc-segments", strategy, "visit.segments.yaml"))))
 
 
-FIRST_ROW = '(("has_record" is true) = true)'
-NOT_FIRST_ROW = 'not Coalesce((("has_record" is true) = true), false)'
+FIRST_ROW = cql('(("has_record" is true) = true)')
+NOT_FIRST_ROW = cql('not Coalesce((("has_record" is true) = true), false)')
 
 
 def test_inline_dispatch_builds_every_target_with_its_exclusive_relevance(runtime_question):
     pages = _pages(runtime_question, "XLSFormStrategy")
-    assert [(p["id"], p["nodes"][1]["link"], p["nodes"][0].get("relevance")) for p in pages][-2:] == [
+    assert [(p["id"], p["nodes"][1]["link"], relevance(p["nodes"][0])) for p in pages][-2:] == [
         ("visit__400_history-and-physical__follow-up", "follow-up", FIRST_ROW),
         ("visit__400_history-and-physical__new-visit", "new-visit", NOT_FIRST_ROW),
     ]
@@ -615,7 +642,7 @@ def test_inline_dispatch_builds_every_target_with_its_exclusive_relevance(runtim
 
 def test_switch_unchanged_on_fhir(runtime_question):
     pages = _pages(runtime_question, "FHIRStrategy")
-    assert [(p["nodes"][1]["link"], p["nodes"][0].get("relevance")) for p in pages][-2:] == [
+    assert [(p["nodes"][1]["link"], relevance(p["nodes"][0])) for p in pages][-2:] == [
         ("follow-up", FIRST_ROW), ("new-visit", NOT_FIRST_ROW)]
     history = _items(_questionnaires(runtime_question)["history-and-physical"])
     assert "has_record" in json.dumps(history["follow_up"]) and "has_record" in json.dumps(history["new_visit"])

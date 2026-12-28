@@ -94,15 +94,15 @@ class StaticContext:
     def for_output(
         cls, strategy: str, statements: Sequence[Any] = (), outputs: Optional[Dict[str, Any]] = None
     ) -> "StaticContext":
-        """The context of ``strategy``: its first active statement of the project, else the statement TRICC
-        ships for it (C14: ``HasCapability()`` is never unresolved for a known output); its key is the
-        statement's ``options.key``, else the ``output_key`` the strategy declares, else its name
-        (:func:`~tricc_oo.converters.capabilities.strategy_output_key`)."""
-        from tricc_oo.converters.capabilities import builtin_statement, strategy_output_key
+        """The context of ``strategy``: its first active statement of the project, else the statement the
+        strategy declares in code (C14: ``HasCapability()`` is never unresolved for an output with
+        ``capabilities``); its key is the statement's ``options.key``, else the key of the ``capabilities`` the
+        strategy declares, else its name (:func:`~tricc_oo.converters.capabilities.strategy_output_key`)."""
+        from tricc_oo.converters.capabilities import declared_statement, strategy_output_key
 
         statement = next((s for s in statements or () if s.strategy == strategy), None)
         if statement is None:
-            statement = builtin_statement(strategy)
+            statement = declared_statement(strategy)
         key = strategy_output_key(strategy, statement)
         block = (outputs or {}).get(key) or {}
         defaults: Dict[str, Any] = {}
@@ -122,13 +122,13 @@ class StaticContext:
 
         Raises:
             TriccStaticError: ``E_STATIC_UNRESOLVED`` when no capability statement is known for this output
-                (a plugin strategy the project loads no statement for): what it supports is not known.
+                (a strategy that declares no ``capabilities`` and the project loads no statement for).
         """
         if self.statement is None:
             raise TriccStaticError(
                 E_STATIC_UNRESOLVED,
                 f"HasCapability('{name}'): no capability statement is known for {self.strategy} (the project loads "
-                "none and TRICC ships none), so what it supports is not known",
+                "none and the strategy declares no capabilities), so what it supports is not known",
             )
         statement = self.statement
         return name in statement.features or name in statement.retrieval_contexts or name in statement.populate_contexts

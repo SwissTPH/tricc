@@ -406,6 +406,9 @@ def may_be_empty(expr) -> bool:
         return True
     if isinstance(expr, TriccStatic):
         return expr.value is None or expr.value == ""
+    inner = getattr(expr, "expression", None)
+    if isinstance(inner, TriccOperation) and inner.operator == TriccOperator.FUNCTION_CALL:
+        return True  # the hidden calculate of a function call (feature/20261227-function-bodies.md)
     if not isinstance(expr, TriccOperation):
         return False
     if expr.operator in EMPTY_RESULT_CALLS:

@@ -32,9 +32,18 @@ else ``float``, the way ``render_value`` writes numbers.
 
 from __future__ import annotations
 
-from decimal import ROUND_FLOOR, Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Dict, List, Optional, Set
 
+from tricc_oo.lang.evaluation import (  # noqa: F401 (the outcomes are re-exported: callers import them from here)
+    TriccEvalDeferred,
+    TriccEvalUnsupported,
+    TriccNotConstant,
+    nullable as _nullable,
+    numbers as _numbers,
+    same_kind as _same_kind,
+)
+from tricc_oo.lang.functions import evaluators as _function_evaluators
 from tricc_oo.models.base import TriccNull, TriccOperation, TriccOperator, TriccReference, TriccStatic
 
 #: ``resolve(name)``: the expression of the calculate called ``name`` (CQL text or parsed), or
@@ -43,27 +52,6 @@ Resolver = Callable[[str], Any]
 #: ``functions(name)``: the project's declaration of a function (a ``FunctionSignature``, with
 #: its ``retrieve`` flag), or None when it declares none
 Functions = Callable[[str], Any]
-
-
-class TriccNotConstant(Exception):
-    """The expression reads collected data: keep it dynamic."""
-
-
-class TriccEvalUnsupported(Exception):
-    """A constant expression uses an operator the build cannot evaluate.
-
-    Attributes:
-        operator: The operator (a ``TriccOperator`` value) or function name, for the message.
-    """
-
-    def __init__(self, operator: Any, detail: str = ""):
-        self.operator = str(operator)
-        super().__init__(f"{self.operator}{': ' + detail if detail else ''}")
-
-
-class TriccEvalDeferred(TriccEvalUnsupported):
-    """A static expression calls a function declared ``@retrieve: false`` that the build cannot
-    run: the form computes it."""
 
 
 #: operators whose value depends on the moment
@@ -235,34 +223,6 @@ def _out(value: Any) -> Any:
 # ---------------------------------------------------------------------------
 
 
-def _kind(value: Any) -> str:
-    if isinstance(value, bool):
-        return "boolean"
-    if isinstance(value, Decimal):
-        return "number"
-    return type(value).__name__
-
-
-def _same_kind(operator, *values) -> None:
-    kinds = {_kind(v) for v in values}
-    if len(kinds) > 1:
-        raise TriccEvalUnsupported(operator, f"compares {' and '.join(sorted(kinds))}")
-
-
-def _numbers(operator, *values) -> None:
-    if any(_kind(v) != "number" for v in values):
-        raise TriccEvalUnsupported(operator, f"needs numbers, got {values!r}")
-
-
-def _nullable(function):
-    """Null when any operand is null."""
-
-    def wrapped(*args):
-        return None if any(a is None for a in args) else function(*args)
-
-    return wrapped
-
-
 def _compare(operator, test):
     def compare(left, right):
         _same_kind(operator, left, right)
@@ -302,32 +262,6 @@ def _modulo(left, right):
     return None if right == 0 else left % right
 
 
-def _round(value, precision=Decimal(0)):
-    """CQL ``Round``: halves go toward positive infinity (``Round(-1.5)`` is ``-1``)."""
-    _numbers(TriccOperator.ROUND, value, precision)
-    step = Decimal(1).scaleb(-int(precision))
-    return ((value / step) + Decimal("0.5")).quantize(Decimal(1), rounding=ROUND_FLOOR) * step
-
-
-def _abs(value):
-    _numbers(TriccOperator.ABS, value)
-    return abs(value)
-
-
-def _extreme(operator, pick):
-    def extreme(*args):
-        _same_kind(operator, *args)
-        return pick(args)
-
-    return _nullable(extreme)
-
-
-def _concatenate(*args):
-    if any(not isinstance(a, str) for a in args):
-        raise TriccEvalUnsupported(TriccOperator.CONCATENATE, f"needs texts, got {args!r}")
-    return "".join(args)
-
-
 def _boolean(operator, value):
     if value is not None and not isinstance(value, bool):
         raise TriccEvalUnsupported(operator, f"needs a boolean, got {value!r}")
@@ -361,14 +295,6 @@ def _if(self: _Evaluator, refs) -> Any:
     return self.eval(refs[2]) if len(refs) > 2 else None
 
 
-def _coalesce(self: _Evaluator, refs) -> Any:
-    for ref in refs:
-        value = self.eval(ref)
-        if value is not None:
-            return value
-    return None
-
-
 def _not(value):
     return None if value is None else not _boolean(TriccOperator.NOT, value)
 
@@ -378,7 +304,6 @@ _LAZY: Dict[TriccOperator, Callable[[_Evaluator, list], Any]] = {
     TriccOperator.AND: _and,
     TriccOperator.OR: _or,
     TriccOperator.IF: _if,
-    TriccOperator.COALESCE: _coalesce,
 }
 
 #: operators over evaluated operands
@@ -396,11 +321,6 @@ _TABLE: Dict[TriccOperator, Callable[..., Any]] = {
     TriccOperator.MULTIPLIED: _nullable(_multiplied),
     TriccOperator.DIVIDED: _nullable(_divided),
     TriccOperator.MODULO: _nullable(_modulo),
-    TriccOperator.ROUND: _nullable(_round),
-    TriccOperator.ABS: _nullable(_abs),
-    TriccOperator.MIN: _extreme(TriccOperator.MIN, min),
-    TriccOperator.MAX: _extreme(TriccOperator.MAX, max),
-    TriccOperator.CONCATENATE: _nullable(_concatenate),
     TriccOperator.ISTRUE: lambda value: value is True,
     TriccOperator.ISFALSE: lambda value: value is False,
     TriccOperator.ISNOTTRUE: lambda value: value is not True,
@@ -410,5 +330,17 @@ _TABLE: Dict[TriccOperator, Callable[..., Any]] = {
     TriccOperator.ISNULL: lambda value: value is None,
     TriccOperator.ISNOTNULL: lambda value: value is not None,
 }
+
+
+def _lazy_function(evaluator):
+    """A registry lazy evaluator, ``(evaluate, operands)``, as an entry of ``_LAZY``."""
+    return lambda self, refs: evaluator(self.eval, refs)
+
+
+# the foldable functions of the registry (tricc_oo/lang/functions.py): Coalesce, Concatenate, Round,
+# Abs, Min, Max (feature/20261226-function-registry.md §1)
+_plain_functions, _lazy_functions = _function_evaluators()
+_TABLE.update(_plain_functions)
+_LAZY.update({operator: _lazy_function(evaluator) for operator, evaluator in _lazy_functions.items()})
 
 SUPPORTED_OPERATORS = frozenset(_TABLE) | frozenset(_LAZY)

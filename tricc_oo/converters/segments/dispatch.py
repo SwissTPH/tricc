@@ -1,14 +1,19 @@
 """Dispatch entries: the reference algorithm (:func:`resolve_entry`), tested by
-``tests/data/dispatch_vectors.json``. No file is read here."""
+``tests/data/dispatch_vectors.json``. No file is read here.
+
+A dispatch table is a regular decision table with an ``activity`` output: its inputs are bound by
+``bind_arguments`` and its rows evaluated by ``possible_rows``, as a ``DMN(…)`` call's. Only reading the
+``activity`` / ``args.<param>`` cells and grouping the rows into targets is dispatch's own."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from tricc_oo.converters.call_binding import E_CALL_ARG_UNKNOWN, MISSING, NULL, bind_arguments
+from tricc_oo.converters.decision_table import possible_rows
 from tricc_oo.converters.segments.errors import TriccSegmentError
-from tricc_oo.models.base import TriccNull, TriccStatic
+from tricc_oo.models.base import TriccNull, TriccOperation, TriccOperator, TriccStatic
 from tricc_oo.models.decision_table import EMPTY_CELLS
 
 
@@ -28,158 +33,110 @@ def _arg_cell(value: Any) -> Optional[Any]:
 
 @dataclass
 class DispatchRow:
-    """A row left after folding: its target (None: nothing is called), the CQL condition on the inputs
-    that did not fold (None: it always holds) and its ``args.<param>`` values."""
+    """A row left after folding: its target (None: nothing is called), its condition on the inputs that did
+    not fold (an operation; None: it always holds) and its ``args.<param>`` values."""
 
     row: int
     target: Optional[str]
-    condition: Optional[str] = None
+    condition: Optional[TriccOperation] = None
     args: Dict[str, Any] = field(default_factory=dict)
-
-
-def _cql_literal(value: Any) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, float):
-        # never an exponent, which CQL does not read: 1e-07 is 0.0000001
-        return str(int(value)) if value.is_integer() else format(Decimal(repr(value)), "f")
-    if isinstance(value, int):
-        return str(value)
-    return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
-
-
-def _cql_test(test: Any, value: str) -> Optional[str]:
-    """CQL for a cell test on the input expression ``value``; None for ``-``."""
-    if test.kind == "any":
-        return None
-    if test.kind == "null":
-        return f"{value} is not null" if test.negated else f"{value} is null"
-    if test.kind == "list":
-        parts = [_cql_test(t, value) for t in test.items]
-        return "(" + " or ".join(p for p in parts if p) + ")"
-    if test.kind == "range":
-        low = ">=" if test.low_in else ">"
-        high = "<=" if test.high_in else "<"
-        return f"({value} {low} {_cql_literal(test.low)} and {value} {high} {_cql_literal(test.high)})"
-    return f"{value} {test.op} {_cql_literal(test.value)}"
 
 
 def bind_dispatch_inputs(table: Any, inputs: Dict[str, Any], where: str) -> List[Optional[str]]:
     """The CQL text bound to each input of the table, in input order, by name
-    (``DMN(…, Tuple{…})`` rules, feature/20261123-dmn-named-overrides.md): a bound input takes its
-    expression (an explicit ``null`` is a bound null), an unbound one its column concept. Names match
-    exactly, case included (C11).
+    (``DMN(…, Tuple{…})`` rules, feature/20261123-dmn-named-overrides.md, through ``bind_arguments``): a
+    bound input takes its expression (an explicit ``null`` is a bound null), an unbound one its column
+    concept. Names match exactly, case included (C11).
 
     Raises:
         TriccSegmentError: ``E_CALL_ARG_UNKNOWN`` for a name that is no input of the table;
             ``E_DISPATCH_INPUT_UNBOUND`` for an unbound input with no concept (C7).
     """
-    names = [c.name for c in table.inputs]
-    bound: List[Optional[str]] = [None] * len(names)
-    given = [False] * len(names)
-    for key, value in (inputs or {}).items():
-        at = next((i for i, n in enumerate(names) if n == key), None)
-        if at is None:
-            raise TriccSegmentError(
-                "E_CALL_ARG_UNKNOWN",
-                f"{where}: table {table.id!r} has no input {key!r} (inputs: {', '.join(names) or 'none'}).",
-            )
-        given[at] = True
-        if value is None:
-            bound[at] = "null"
+    values = bind_arguments(
+        where, [c.name for c in table.inputs], [],
+        [(E_CALL_ARG_UNKNOWN, key, value) for key, value in (inputs or {}).items()],
+        error=TriccSegmentError, owner=f"table {table.id!r}", exact=True,
+    )
+    bound: List[Optional[str]] = []
+    for column, value in zip(table.inputs, values):
+        if value is MISSING:
+            # the one difference with a table call: no walk binds it later, its concept is read now
+            if not column.concept:
+                raise TriccSegmentError.of("E_DISPATCH_INPUT_UNBOUND", where=where, table=table.id, input=column.name)
+            bound.append('"' + column.concept.replace('"', '\\"') + '"')
+        elif value is NULL:
+            bound.append("null")
         elif isinstance(value, bool):
-            bound[at] = "true" if value else "false"
+            bound.append("true" if value else "false")
         else:
-            bound[at] = str(value)
-    for i, column in enumerate(table.inputs):
-        if given[i]:
-            continue
-        if column.concept:
-            bound[i] = '"' + column.concept.replace('"', '\\"') + '"'
-        else:
-            raise TriccSegmentError.of("E_DISPATCH_INPUT_UNBOUND", where=where, table=table.id, input=column.name)
+            bound.append(str(value))
     return bound
 
 
 def resolve_dispatch(table: Any, bound: Sequence[Optional[str]], ctx: Any, where: str) -> List[DispatchRow]:
     """The rows of a dispatch table left for one output, in row order.
 
-    Each input that folds (static functions, literals) is tested at export; the others give the row
-    a condition. With hit policy ``first`` the rows after the first one that always holds are dropped.
+    Each input is folded for the output (static functions, literals): a constant is tested at export, any
+    other input is tested by the row's condition, both by the regular decision-table code
+    (:func:`~tricc_oo.converters.decision_table.possible_rows`). With hit policy ``first`` the rows after
+    the first one that always holds are dropped.
 
     Raises:
         TriccSegmentError: ``E_STATIC_UNRESOLVED`` (a static function that cannot be folded).
     """
     from tricc_oo.converters.static_functions import TriccStaticError, fold_text
-    from tricc_oo.models.decision_table import cell_matches, compile_table, normalize_input
 
-    statics: List[Tuple[bool, Any]] = []
+    values: List[Any] = []
     for column, text in zip(table.inputs, bound):
         try:
             value = fold_text(text, ctx, f"{where} input {column.name!r}") if text is not None else TriccNull()
         except TriccStaticError as exc:
             raise TriccSegmentError(exc.code, exc.message) from None  # already rendered
-        if isinstance(value, TriccNull) or value is None:
-            statics.append((True, None))
-        elif isinstance(value, TriccStatic) and isinstance(value.value, (str, int, float, bool)):
-            statics.append((True, normalize_input(value.value, column)))
-        else:
-            statics.append((False, None))
-    compiled = compile_table(table)
+        values.append(NULL if value is None or isinstance(value, TriccNull) else value)
     at = table.target_index()
     args_at = table.args_columns()
-    rows: List[DispatchRow] = []
-    for r, row in enumerate(compiled.rows):
-        if not row.valid:
-            continue
-        conditions: List[str] = []
-        possible = True
-        for i, test in enumerate(row.tests):
-            static, value = statics[i]
-            if static:
-                if not cell_matches(test, value):
-                    possible = False
-                    break
-                continue
-            text = _cql_test(test, f"({bound[i]})")
-            if text:
-                conditions.append(text)
-        if not possible:
-            continue
-        rows.append(
-            DispatchRow(
-                row=r,
-                target=_target_text(row.outputs[at]),
-                condition=" and ".join(conditions) if conditions else None,
-                args={param: row.outputs[j] for param, j in args_at.items() if _arg_cell(row.outputs[j]) is not None},
-            )
+    return [
+        DispatchRow(
+            row=row.index,
+            target=_target_text(row.outputs[at]),
+            condition=row.condition,
+            args={param: row.outputs[j] for param, j in args_at.items() if _arg_cell(row.outputs[j]) is not None},
         )
-        if not conditions and table.hit_policy == "first":
-            break
-    return rows
+        for row in possible_rows(table, values, stop_at_always=table.hit_policy == "first")
+    ]
 
 
-def exclusive_conditions(rows: Sequence[DispatchRow], policy: str) -> List[Optional[str]]:
+def _not_met(condition: TriccOperation) -> TriccOperation:
+    """``not Coalesce(condition, false)``: an unknown condition counts as not met."""
+    return TriccOperation(
+        TriccOperator.NOT, [TriccOperation(TriccOperator.COALESCE, [condition, TriccStatic(value=False)])]
+    )
+
+
+def exclusive_conditions(rows: Sequence[DispatchRow], policy: str) -> List[Optional[TriccOperation]]:
     """The condition each row is chosen under at run time: with ``first``, its own and none of the earlier
     ones (an unknown earlier condition counts as not met); with ``unique`` the rows cannot overlap."""
-    out: List[Optional[str]] = []
-    earlier: List[str] = []
+    out: List[Optional[TriccOperation]] = []
+    earlier: List[TriccOperation] = []
     for row in rows:
-        parts = [f"({row.condition})"] if row.condition else []
+        parts = [row.condition] if row.condition is not None else []
         if policy == "first":
-            parts += [f"not Coalesce(({c}), false)" for c in earlier]
-        out.append(" and ".join(parts) if parts else None)
-        if row.condition:
+            parts += [_not_met(c) for c in earlier]
+        out.append(None if not parts else parts[0] if len(parts) == 1 else TriccOperation(TriccOperator.AND, parts))
+        if row.condition is not None:
             earlier.append(row.condition)
     return out
 
 
-def _or(conditions: Sequence[Optional[str]]) -> Optional[str]:
+def _or(conditions: Sequence[Optional[TriccOperation]]) -> Optional[TriccOperation]:
     """The disjunction of row conditions; None (always) when one of them always holds."""
     if any(c is None for c in conditions):
         return None
-    unique = list(dict.fromkeys(conditions))
-    return unique[0] if len(unique) == 1 else " or ".join(f"({c})" for c in unique)
+    unique: List[TriccOperation] = []
+    for condition in conditions:
+        if condition not in unique:
+            unique.append(condition)
+    return unique[0] if len(unique) == 1 else TriccOperation(TriccOperator.OR, unique)
 
 
 def _args_key(args: Dict[str, Any]) -> Tuple[Tuple[str, Any], ...]:
@@ -196,7 +153,8 @@ PER_TARGET = (SWITCH, INLINE)
 
 @dataclass
 class DispatchTarget:
-    """A target the output builds: its activity, the condition it runs under (None: always) and its row's
+    """A target the output builds: its activity, the condition it runs under (an operation; None: always) and
+    its row's
     ``args.<param>`` values.
 
     ``row`` (1-based, the first row of its arguments) is set only when rows left call the same activity
@@ -204,7 +162,7 @@ class DispatchTarget:
     their page ids apart."""
 
     target: str
-    condition: Optional[str] = None
+    condition: Optional[TriccOperation] = None
     args: Dict[str, Any] = field(default_factory=dict)
     row: Optional[int] = None
 

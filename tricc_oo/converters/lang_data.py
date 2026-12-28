@@ -42,8 +42,12 @@ def load_lang_json(name: str) -> Dict[str, Any]:
 
 @functools.lru_cache(maxsize=1)
 def catalogue() -> Dict[str, Dict[str, Any]]:
-    """The function catalogue by name."""
-    return {entry["name"]: entry for entry in load_lang_json("functions.json")["functions"]}
+    """The function catalogue by name: the ``functions.json`` entries, read from the function registry
+    (``tricc_oo/lang/functions.py``), the source the file is generated from
+    (feature/20261226-function-registry.md §1)."""
+    from tricc_oo.lang.functions import catalogue_json  # imported here: it loads the models
+
+    return {entry["name"]: entry for entry in catalogue_json()["functions"]}
 
 
 def table_param(name: str) -> Optional[Tuple[int, str]]:
