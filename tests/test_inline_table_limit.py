@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 import tricc_oo.converters.decision_table as decision_table
-from tricc_oo.converters.capabilities import _check_expression, builtin_statement
+from tricc_oo.converters.capabilities import _check_expression, declared_statement
 from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
 from tricc_oo.models.decision_table import read_table
 
@@ -23,7 +23,7 @@ def _project(max_inline_rows=10):
 
 
 def _fhir(limit):
-    statement = builtin_statement("FHIRStrategy")
+    statement = declared_statement("FHIRStrategy")
     assert "decision_table_calls" in statement.features
     return dataclasses.replace(statement, limits={"inline_decision_table_rows": limit})
 
@@ -56,19 +56,19 @@ def test_a_list_call_is_written_inline():
 
 
 def test_the_built_in_limit_is_the_declared_one():
-    statement = builtin_statement("FHIRStrategy")
+    statement = declared_statement("FHIRStrategy")
     assert statement.limits["inline_decision_table_rows"] == 50
     assert _warnings(statement, _project()) == []
 
 
 def test_an_output_without_a_declared_limit_has_none():
-    statement = builtin_statement("DHIS2Strategy")
+    statement = declared_statement("DHIS2Strategy")
     assert "decision_table_calls" not in statement.features and not statement.limits
     assert _warnings(statement, _project()) == []
 
 
 def test_an_inline_output_is_checked_against_its_declared_limit():
-    statement = dataclasses.replace(builtin_statement("DHIS2Strategy"), limits={"inline_decision_table_rows": 5})
+    statement = dataclasses.replace(declared_statement("DHIS2Strategy"), limits={"inline_decision_table_rows": 5})
     assert len(_warnings(statement, _project(max_inline_rows=0))) == 1
 
 

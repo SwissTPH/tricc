@@ -1,6 +1,6 @@
 {
   "name": "@tricc/capabilities-xlsform-cdss",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "TRICC capability statement: XLSForm CDSS forms (ages, diagnoses).",
   "license": "MPL-2.0",
   "repository": {

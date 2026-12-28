@@ -107,7 +107,7 @@ class XLSFormStrategy(BaseOutPutStrategy):
     capabilities = Capabilities(
         key="xlsform",
         description="XLSForm (ODK) forms.",
-        retrieval_contexts=("custom",),
+        retrieval_contexts=("custom", "facility"),
         populate_contexts=(),
         data_types=("note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date"),
         features=("decision_table_calls",),

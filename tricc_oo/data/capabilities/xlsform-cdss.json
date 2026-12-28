@@ -1,7 +1,7 @@
 {
   "$schema": "../statement.schema.json",
   "id": "@tricc/capabilities-xlsform-cdss",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "strategy": "XLSFormCDSSStrategy",
   "description": "XLSForm CDSS forms (ages, diagnoses).",
   "description_key": "output.cdss.description",
@@ -76,7 +76,7 @@
   "function_docs": [
     { "key": "cql_function.AgeInDays.docs.cdss", "functions": ["AgeInDays", "AgeInMonths", "AgeInYears"] }
   ],
-  "retrieval_contexts": ["custom"],
+  "retrieval_contexts": ["facility", "custom"],
   "populate_contexts": [],
   "data_types": ["note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date"],
   "features": ["decision_table_calls"],
