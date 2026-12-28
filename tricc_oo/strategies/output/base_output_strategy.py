@@ -46,6 +46,46 @@ def bracket_arithmetic(ref_expressions, original_references=None):
     return out
 
 
+def bracket_precedence(operator, ref_expressions, original_references=None):
+    """The operands of ``operator``, bracketed only where the usual precedence needs it.
+
+    For outputs whose operators follow C precedence (``* / %`` before ``+ -``, left to right),
+    such as DHIS2 rules and JavaScript (fix/20261228-modulo.md). An arithmetic operand is
+    bracketed when it binds less tightly than ``operator``, when it is a right operand of the
+    same precedence (``a - (b - c)``, ``a * (b % c)``; not ``a + (b + c)`` nor ``a * (b * c)``), and
+    under a unary minus. Text that is already one bracketed group is left as it is.
+
+    Args:
+        operator: The ``TriccOperator`` the operands are joined with.
+        ref_expressions: The written operands.
+        original_references: The operands before writing.
+
+    Returns:
+        The operand texts, as a list.
+    """
+    from tricc_oo.models.base import TriccOperation, TriccOperator
+
+    level = {
+        TriccOperator.PLUS: 1, TriccOperator.MINUS: 1,
+        TriccOperator.MULTIPLIED: 2, TriccOperator.DIVIDED: 2, TriccOperator.MODULO: 2,
+    }
+    associative = (TriccOperator.PLUS, TriccOperator.MULTIPLIED)
+    refs = list(original_references or [])
+    unary = operator == TriccOperator.MINUS and len(ref_expressions) == 1
+    out = []
+    for i, expr in enumerate(ref_expressions):
+        ref = refs[i] if i < len(refs) else None
+        text = str(expr)
+        inner = ref.operator if isinstance(ref, TriccOperation) else None
+        if inner in level and not _wrapped(text):
+            if unary or level[inner] < level[operator] or (
+                i > 0 and level[inner] == level[operator] and not (inner == operator and operator in associative)
+            ):
+                text = f"({text})"
+        out.append(text)
+    return out
+
+
 def round_precision(original_references):
     """The literal precision of ``Round(x, precision)`` as an ``int``, ``None`` when it is not a literal.
 

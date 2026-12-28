@@ -258,6 +258,8 @@ def _divided(left, right):
 
 
 def _modulo(left, right):
+    # ``Decimal`` ``%`` truncates (``-7 % 3`` is ``-1``), as CQL, XPath, FHIRPath, JavaScript and
+    # DHIS2 do; ``int`` ``%`` would floor (fix/20261228-modulo.md)
     _numbers(TriccOperator.MODULO, left, right)
     return None if right == 0 else left % right
 

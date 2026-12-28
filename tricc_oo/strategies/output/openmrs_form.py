@@ -14,7 +14,12 @@ from tricc_oo.visitors.tricc import (
 )
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
 import datetime
-from tricc_oo.strategies.output.base_output_strategy import BaseOutPutStrategy, InlineDecisionTables, scaled_round
+from tricc_oo.strategies.output.base_output_strategy import (
+    BaseOutPutStrategy,
+    InlineDecisionTables,
+    bracket_precedence,
+    scaled_round,
+)
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.strategies.output.capabilities import Capabilities
 from tricc_oo.strategies.output.registry import implements
@@ -662,10 +667,11 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
 
     @implements(TriccOperator.MINUS)
     def tricc_operation_minus(self, ref_expressions, original_references=None):
-        if len(ref_expressions) > 1:
-            return " - ".join(map(str, ref_expressions))
-        elif len(ref_expressions) == 1:
-            return f"-{ref_expressions[0]}"
+        parts = bracket_precedence(TriccOperator.MINUS, ref_expressions, original_references)
+        if len(parts) > 1:
+            return " - ".join(parts)
+        elif len(parts) == 1:
+            return f"-{parts[0]}"
 
     @implements(TriccOperator.MORE)
     def tricc_operation_more(self, ref_expressions, original_references=None):
@@ -706,15 +712,18 @@ class OpenMRSStrategy(InlineDecisionTables, BaseOutPutStrategy):
 
     @implements(TriccOperator.MULTIPLIED)
     def tricc_operation_multiplied(self, ref_expressions, original_references=None):
-        return "*".join(ref_expressions)
+        return "*".join(bracket_precedence(TriccOperator.MULTIPLIED, ref_expressions, original_references))
 
     @implements(TriccOperator.DIVIDED)
     def tricc_operation_divided(self, ref_expressions, original_references=None):
-        return f"{ref_expressions[0]} / {ref_expressions[1]}"
+        a, b = bracket_precedence(TriccOperator.DIVIDED, ref_expressions, original_references)[:2]
+        return f"{a} / {b}"
 
     @implements(TriccOperator.MODULO)
     def tricc_operation_modulo(self, ref_expressions, original_references=None):
-        return f"{ref_expressions[0]} % {ref_expressions[1]}"
+        # truncated, as folded: the sign of the dividend (fix/20261228-modulo.md)
+        a, b = bracket_precedence(TriccOperator.MODULO, ref_expressions, original_references)[:2]
+        return f"({a} % {b})"
 
     @implements(TriccOperator.COALESCE)
     def tricc_operation_coalesce(self, ref_expressions, original_references=None):
