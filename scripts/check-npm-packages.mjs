@@ -7,6 +7,10 @@
 //   node scripts/check-npm-packages.mjs --base origin/develop
 //                                                          and: a package whose packed files changed since
 //                                                          the merge base with <base> has a higher version
+//   node scripts/check-npm-packages.mjs --base origin/develop --worktree
+//                                                          the same on the working tree instead of HEAD: run
+//                                                          after scripts/gen-capabilities.py and gen-lang.py, so
+//                                                          a generated change counts before it is committed
 //
 // The packed files are what `npm pack --dry-run --json` lists, so the `files` list of each
 // package.json decides what counts. No dependencies; needs git and npm.
@@ -49,6 +53,7 @@ function greater(a, b) {
 const argv = process.argv.slice(2)
 const baseIndex = argv.indexOf('--base')
 const base = baseIndex >= 0 ? argv[baseIndex + 1] : undefined
+const worktree = argv.includes('--worktree')
 
 const tracked = new Set(git('ls-files', '-z').split('\0'))
 let changed = new Set()
@@ -56,8 +61,9 @@ let deleted = []
 let baseRef
 if (base) {
   baseRef = git('merge-base', base, 'HEAD').trim()
-  changed = new Set(git('diff', '--name-only', '-z', baseRef, 'HEAD').split('\0').filter(Boolean))
-  deleted = git('diff', '--name-only', '-z', '--diff-filter=D', baseRef, 'HEAD').split('\0').filter(Boolean)
+  const against = worktree ? [baseRef] : [baseRef, 'HEAD']
+  changed = new Set(git('diff', '--name-only', '-z', ...against).split('\0').filter(Boolean))
+  deleted = git('diff', '--name-only', '-z', '--diff-filter=D', ...against).split('\0').filter(Boolean)
 }
 
 const errors = []

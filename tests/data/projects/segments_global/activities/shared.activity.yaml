@@ -1,0 +1,10 @@
+id: shared
+name: shared
+title: Shared questions
+nodes:
+  - {id: sh_start, type: activity_start}
+  - {id: sh_q, type: text, name: shared_note, label: Caregiver}
+  - {id: sh_end, type: activity_end}
+edges:
+  - {id: sh_e1, source: sh_start, target: sh_q}
+  - {id: sh_e2, source: sh_q, target: sh_end}

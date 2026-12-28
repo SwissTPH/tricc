@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 import tricc_oo.strategies  # noqa: F401  — register built-in strategies
 from tricc_oo.converters.capabilities import (
@@ -43,6 +43,7 @@ from tricc_oo.converters.project_config import (
 from tricc_oo.models.project_config import TriccInterventionConfig, TriccProjectConfig
 from tricc_oo.strategies.input.base_input_strategy import BaseInputStrategy
 from tricc_oo.strategies.output.base_output_strategy import TriccOutputSettingError
+from tricc_oo.strategies.output.capabilities import Feature, declares_feature
 from tricc_oo.visitors.calls import write_data_needs
 from tricc_oo.strategies.registry import (
     all_input_extensions,
@@ -51,6 +52,15 @@ from tricc_oo.strategies.registry import (
     get_test_strategy,
 )
 from tricc_oo.visitors.expression_checks import check_unknown_functions
+from tricc_oo.converters.segments import (
+    RUNTIME_SEGMENT_DISPATCH,
+    DuplicateActivity,
+    TriccSegmentError,
+    merge_activities,
+    plan_segments,
+    scan_activity_files,
+)
+from tricc_oo.converters.static_functions import StaticContext, TriccStaticError, fold_project
 
 logger = logging.getLogger("default")
 
@@ -139,13 +149,14 @@ def build_grouped_jobs(
         for intervention in project_config.interventions:
             groups: List[InputGroup] = []
             for strategy_name, globs in intervention.activity_groups(input_strategy):
+                # with segments: the activity list may be empty (the segments' activities are found by id)
                 files = resolve_segment_globs(
                     project_root,
                     globs,
                     valid_exts_for_strategy(strategy_name),
                     dest_dir=dest_dir,
                     input_strategy=strategy_name,
-                )
+                ) if globs else []
                 groups.append((strategy_name, files))
             _add_block_files(project_root, project_config, groups, dest_dir)
             logger.info(
@@ -287,7 +298,9 @@ def resolve_capability_statements(in_filepath: str, project_config: TriccProject
         return []
     project_root = find_project_root(in_filepath)
     if not project_root:
-        raise TriccCapabilityError("E_CAPABILITY_FILE", "tricc.yaml capabilities require a local project folder")
+        from tricc_oo.converters.capabilities import file_error
+
+        raise file_error("tricc.yaml", "its capabilities require a local project folder")
     return load_project_statements(project_root, project_config.capabilities)
 
 
@@ -301,10 +314,11 @@ def load_input_project(
     decision_tables: Sources = (),
     decision_table_calls: bool = False,
     required_concepts: Sequence[str] = (),
-    function_calls: bool = False,
+    function_bodies: bool = False,
     capability_statements: Sequence[ResolvedStatement] = (),
     required_derived: Optional[Dict[str, List[Any]]] = None,
     required_option_codes: Optional[Dict[str, Dict[str, str]]] = None,
+    static_context: Optional[StaticContext] = None,
 ):
     """Build the TriccIntervention from ``(strategy name, files, contents)`` groups.
 
@@ -322,14 +336,17 @@ def load_input_project(
     # calculates they compute without persisting (feature/20261204-requires-derived-calculates.md)
     project.required_derived = dict(required_derived or {})
     project.required_option_codes = dict(required_option_codes or {})
-    # the output strategy writes each calculate function once (FHIR Helper library)
-    project.function_calls = function_calls
+    # Feature.FUNCTION_BODIES: the output writes each calculate function once (FHIR Helper library);
+    # otherwise each distinct call is a hidden calculate (feature/20261227-function-bodies.md)
+    project.function_bodies = function_bodies
     BaseInputStrategy.load_terminology(project, terminology)
     BaseInputStrategy.load_libraries(project, libraries)
     BaseInputStrategy.load_decision_tables(project, decision_tables)
     for strategy, contents in strategies:
         logger.info("build the graph from strategy %s", type(strategy).__name__)
         strategy.load(list(contents), media_path, project)
+    # OutputStrategy(), HasCapability(), OutputOption(): one value per output (feature/20261224-dmn-dispatch.md §1.3)
+    fold_project(project, static_context)
     # every expression is checked before the walk (and the decision-table expansion)
     check_unknown_functions(project)
     # against the project's active output capability statements (raises on E_OUTPUT_UNSUPPORTED)
@@ -415,6 +432,49 @@ def required_intervention_concepts(
                     {name: [node] for name, node in rebuild_flow_calculates(walked, flow).items()}
                 )
         found |= cache[required]
+    return found
+
+
+def project_option_codes(
+    project_config: TriccProjectConfig,
+    jobs: Sequence[GroupedJob],
+    terminology: Sources = (),
+    libraries: Sources = (),
+    option_codes: Optional[Dict[str, Dict[str, Dict[str, str]]]] = None,
+) -> Dict[str, Dict[str, str]]:
+    """Option label -> code of the selects every intervention of the project asks, by name.
+
+    Each intervention's activities are loaded (not linked) once; ``option_codes`` (by intervention id,
+    as ``required_intervention_concepts`` fills it) is reused and filled. An ODK form asks a facility
+    retrieval with the answers of the select that records it, e.g. in the facility intervention
+    (feature/20261227-odk-facility-questions.md).
+    """
+    from tricc_oo.converters.requires import select_option_codes
+
+    option_codes = {} if option_codes is None else option_codes
+    found: Dict[str, Dict[str, str]] = {}
+    for config, groups in jobs:
+        if config is None:
+            continue
+        if config.id not in option_codes:
+            project = BaseInputStrategy.new_project(project_config, config)
+            BaseInputStrategy.load_terminology(project, terminology)
+            BaseInputStrategy.load_libraries(project, libraries)
+            try:
+                with tempfile.TemporaryDirectory() as media_path:
+                    for name, files in groups:
+                        get_input_strategy(name)(list(files)).load(
+                            read_input_file_contents(files), media_path, project
+                        )
+            except Exception as exc:  # an intervention that does not load gives no answers
+                logger.warning(f"intervention {config.id}: not read for its select answers ({exc})")
+                option_codes[config.id] = {}
+                continue
+            option_codes[config.id] = select_option_codes(project)
+        for name, codes in option_codes[config.id].items():
+            merged = found.setdefault(name, {})
+            for label, code in codes.items():
+                merged.setdefault(label, code)
     return found
 
 
@@ -519,6 +579,8 @@ def run_grouped_export(
     capability_statements: Sequence[ResolvedStatement] = (),
     required_derived: Optional[Dict[str, List[Any]]] = None,
     required_option_codes: Optional[Dict[str, Dict[str, str]]] = None,
+    static_context: Optional[StaticContext] = None,
+    retrieval_answers: Optional[Callable[[], Dict[str, Dict[str, str]]]] = None,
 ):
     os.makedirs(out_dir, exist_ok=True)
     media_path = os.path.join(out_dir, "media-tmp")
@@ -531,13 +593,16 @@ def run_grouped_export(
         terminology=terminology,
         libraries=libraries,
         decision_tables=decision_tables,
-        decision_table_calls=bool(getattr(OutputStrategyCls, "decision_table_calls", False)),
+        decision_table_calls=declares_feature(OutputStrategyCls, Feature.DECISION_TABLE_CALLS),
         required_concepts=required_concepts,
-        function_calls=bool(getattr(OutputStrategyCls, "function_calls", False)),
+        function_bodies=declares_feature(OutputStrategyCls, Feature.FUNCTION_BODIES),
         capability_statements=capability_statements,
         required_derived=required_derived,
         required_option_codes=required_option_codes,
+        static_context=static_context,
     )
+    # the select answers of the whole project, read on first use (feature/20261227-odk-facility-questions.md)
+    project.retrieval_answers = retrieval_answers
     output_strategy = OutputStrategyCls(project, out_dir)
     logger.info("Using strategy %s", OutputStrategyCls.__name__)
     output_strategy.check_retrievals()
@@ -627,12 +692,40 @@ def run_project_build(
     provided: Dict[str, Set[str]] = {}
     derived: Dict[str, Dict[str, List[Any]]] = {}
     option_codes: Dict[str, Dict[str, Dict[str, str]]] = {}
+    answers: Dict[str, Dict[str, Dict[str, str]]] = {}
     checked: Set[Optional[str]] = set()
+    pool: Optional[List[InputGroup]] = None
     for strategy_name in output_strategies:
         built = {}
         covered = output_interventions(project_config, strategy_name, statements)
         skipped: Set[str] = set()
-        for intervention, job_groups in jobs:
+        static_context = StaticContext.for_output(strategy_name, statements, project_config.outputs)
+        # the segments are planned only for the interventions this output builds, and those they require
+        # (read for their concepts): outputs.<key>.interventions leaves the others out
+        planned = interventions_read(project_config, covered)
+        try:
+            if pool is None and any(i is not None and i.has_segments() and i.id in planned for i, _ in jobs):
+                pool = project_activity_pool(
+                    in_filepath, project_config, input_strategy, dest_dir=os.path.join(out_path, ".tricc-drive-cache")
+                )
+            output_jobs = [
+                (
+                    intervention,
+                    segment_job_groups(
+                        intervention, job_groups, pool or [], decision_tables, static_context,
+                        runtime_segment_dispatch(strategy_name, static_context),
+                        os.path.join(out_path, ".tricc-segments", strategy_name), strategy_name,
+                        custom=project_config.process_numbers(),
+                    )
+                    if intervention is not None and intervention.has_segments() and intervention.id in planned
+                    else job_groups,
+                )
+                for intervention, job_groups in jobs
+            ]
+        except (TriccSegmentError, TriccStaticError, ValueError) as exc:
+            logger.critical("%s", exc)
+            return 1
+        for intervention, job_groups in output_jobs:
             if covered is not None and intervention is not None and intervention.id not in covered:
                 logger.info(
                     "%s: skips %s (outputs.%s.interventions)",
@@ -665,16 +758,20 @@ def run_project_build(
                     libraries=libraries,
                     decision_tables=decision_tables,
                     required_concepts=required_intervention_concepts(
-                        project_config, jobs, intervention, terminology, libraries, provided, derived,
+                        project_config, output_jobs, intervention, terminology, libraries, provided, derived,
                         decision_tables, option_codes,
                     ),
                     required_derived=required_intervention_derived(intervention, derived),
                     required_option_codes=required_intervention_option_codes(intervention, option_codes),
+                    retrieval_answers=lambda: answers.setdefault(
+                        "all", project_option_codes(project_config, jobs, terminology, libraries, option_codes)
+                    ),
                     # the project is the same for every output: check it once per intervention,
                     # with the first output that builds it
                     capability_statements=statements if intervention_id not in checked else (),
+                    static_context=static_context,
                 )
-            except (TriccCapabilityError, TriccOutputSettingError) as exc:
+            except (TriccCapabilityError, TriccOutputSettingError, TriccStaticError) as exc:
                 logger.critical("%s", exc)
                 return 1
             checked.add(intervention_id)
@@ -692,15 +789,169 @@ def run_project_build(
     return 0
 
 
+def interventions_read(project_config: TriccProjectConfig, covered: Optional[Set[str]]) -> Set[str]:
+    """The ids of the interventions an output reads: those it builds (``covered``; None: all of them) and,
+    transitively, the interventions they require (read for their concepts)."""
+    by_id = {i.id: i for i in project_config.interventions}
+    todo = list(by_id) if covered is None else [i for i in covered if i in by_id]
+    seen: Set[str] = set()
+    while todo:
+        current = todo.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        todo.extend(r for r in by_id[current].requires or [] if r in by_id)
+    return seen
+
+
+def runtime_segment_dispatch(strategy_name: str, static_context: StaticContext) -> bool:
+    """Whether the output chooses between segments at run time: the feature ``runtime_segment_dispatch``
+    of its active statement, else of its strategy's declaration (feature/20261224-dmn-dispatch.md §2.2)."""
+    if static_context.statement is not None:
+        return RUNTIME_SEGMENT_DISPATCH in static_context.statement.features
+    return declares_feature(get_output_strategy(strategy_name), RUNTIME_SEGMENT_DISPATCH)
+
+
+def _strategy_for_path(path: str, candidates: Sequence[str]) -> Optional[str]:
+    for name in candidates:
+        exts = tuple(e.lower() for e in valid_exts_for_strategy(name))
+        if exts and path.lower().endswith(exts):
+            return name
+    return None
+
+
+def project_activity_pool(
+    in_filepath: str, project_config: TriccProjectConfig, input_strategy: str, dest_dir: Optional[str] = None
+) -> List[InputGroup]:
+    """Every activity file of the project, where a segment's activity is looked up by id: the ``activity:``
+    lists of all interventions, then the files of the ``activities/`` folder (the editor's layout).
+
+    Returns:
+        ``[(input strategy name, files)]``.
+    """
+    project_root = find_project_root(in_filepath)
+    groups: Dict[str, List[str]] = {}
+    seen: Set[str] = set()
+
+    def add(strategy_name: str, files: Sequence[str]) -> None:
+        for path in files:
+            if os.path.abspath(path) not in seen:
+                seen.add(os.path.abspath(path))
+                groups.setdefault(strategy_name, []).append(path)
+
+    for intervention in project_config.interventions:
+        for strategy_name, globs in intervention.activity_groups(input_strategy):
+            if not globs:
+                continue
+            try:
+                add(strategy_name, resolve_segment_globs(
+                    project_root, globs, valid_exts_for_strategy(strategy_name),
+                    dest_dir=dest_dir, input_strategy=strategy_name,
+                ))
+            except ValueError:  # reported by the intervention that lists it
+                continue
+    folder = os.path.join(project_root or ".", "activities")
+    candidates = list(dict.fromkeys([input_strategy, "YamlStrategy", "DrawioStrategy"]))
+    if os.path.isdir(folder):
+        for name in sorted(os.listdir(folder)):
+            path = os.path.join(folder, name)
+            strategy_name = _strategy_for_path(path, candidates) if os.path.isfile(path) else None
+            if strategy_name:
+                add(strategy_name, [path])
+    return list(groups.items())
+
+
+def segment_job_groups(
+    intervention: TriccInterventionConfig,
+    job_groups: Sequence[InputGroup],
+    pool: Sequence[InputGroup],
+    decision_tables: Sources,
+    static_context: StaticContext,
+    runtime_dispatch: bool,
+    segments_dir: str,
+    output: str = "",
+    custom: Optional[Dict[str, int]] = None,
+) -> List[InputGroup]:
+    """The files one output reads for an intervention with ``segments:`` (feature/20261224-dmn-dispatch.md §2.1).
+
+    The segment pages are planned for the output (dispatch entries resolved), written to
+    ``segments_dir/<intervention>.segments.yaml`` and read first with ``YamlStrategy``; then come the
+    intervention's own files (its ``activity:`` list and the blocks) and the files of the activities the
+    segments reach.
+
+    Raises:
+        TriccSegmentError: ``E_SEGMENT_*``, ``E_DISPATCH_*``, ``E_CALL_ARG_UNKNOWN``, ``E_STATIC_UNRESOLVED``.
+    """
+    from tricc_oo.models.decision_table import read_table
+
+    tables = {}
+    for path, text in decision_tables:
+        table = read_table(text, path)
+        tables[table.id] = table
+    duplicates: List[DuplicateActivity] = []
+    explicit = scan_activity_files(job_groups, duplicates)
+    activities = merge_activities(explicit, scan_activity_files(pool, duplicates), duplicates)
+    for duplicate in duplicates:
+        logger.warning("W_ACTIVITY_ID_DUPLICATE: %s", duplicate.message())
+    explicit_ids = [a.id for a in explicit.values() if a.root_type != "block_start"]
+    plan = plan_segments(
+        intervention, activities, tables, static_context, runtime_dispatch, explicit=explicit_ids, output=output,
+        custom=custom,
+    )
+    groups: List[InputGroup] = [(name, list(files)) for name, files in job_groups]
+    present = {os.path.abspath(f) for _, files in groups for f in files}
+    for activity_id in plan.activities:
+        activity = activities[activity_id]
+        if os.path.abspath(activity.path) in present:
+            continue
+        present.add(os.path.abspath(activity.path))
+        at = next((i for i, (name, _) in enumerate(groups) if name == activity.strategy), None)
+        if at is None:
+            groups.append((activity.strategy, [activity.path]))
+        else:
+            groups[at][1].append(activity.path)
+    text = plan.yaml_text()
+    if text:
+        os.makedirs(segments_dir, exist_ok=True)
+        path = os.path.join(segments_dir, f"{intervention.id}.segments.yaml")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        at = next((i for i, (name, _) in enumerate(groups) if name == "YamlStrategy"), None)
+        if at is None:
+            groups.append(("YamlStrategy", [path]))
+        else:
+            groups[at][1].insert(0, path)
+    groups = [(name, files) for name, files in groups if files]
+    logger.info(
+        "Intervention %s (%s): %s segment page(s); reads %s",
+        intervention.id, output, len(plan.pages), ", ".join(f"{len(files)} {name} file(s)" for name, files in groups),
+    )
+    return groups
+
+
 def output_interventions(
     project_config: TriccProjectConfig, strategy_name: str, statements: Sequence[ResolvedStatement]
 ) -> Optional[Set[str]]:
     """The interventions an output builds: ``outputs.<key>.interventions`` (feature/20261217-output-options.md
     §1.5), the key coming from the strategy's active statement; None (all of them) when it is not
-    set or the strategy has no statement."""
+    set or the strategy has no statement. The block is read through the strategy's options model
+    (feature/20261226-statements-from-code.md §1), the model its statement's schema comes from."""
+    from pydantic import ValidationError
+
+    from tricc_oo.strategies.output.capabilities import options_model
+
     key = output_key(strategy_name, statements)
     block = project_config.outputs.get(key) if key else None
-    chosen = block.get("interventions") if isinstance(block, dict) else None
+    if not isinstance(block, dict):
+        return None
+    try:
+        strategy = get_output_strategy(strategy_name)
+    except ValueError:  # not registered: no model to read through
+        strategy = None
+    try:
+        chosen = options_model(strategy).read(block).interventions if strategy else block.get("interventions")
+    except ValidationError:  # reported by check_output_options; read what is there
+        chosen = block.get("interventions")
     return set(chosen) if isinstance(chosen, list) else None
 
 

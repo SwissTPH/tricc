@@ -1,0 +1,10 @@
+id: when_danger
+title: Symptoms only with a danger sign
+hit_policy: first
+on_no_match: skip
+inputs:
+  - { name: danger, type: boolean }
+outputs:
+  - { name: target, type: activity }
+rules:
+  - [true, symptoms-child]

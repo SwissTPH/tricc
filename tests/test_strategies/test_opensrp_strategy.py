@@ -7,7 +7,12 @@ Run with:
 
 import json
 import unittest
-from unittest.mock import MagicMock, patch, PropertyMock
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 
 # ---------------------------------------------------------------------------
@@ -205,13 +210,6 @@ class TestFshSerializer(unittest.TestCase):
 # These tests deliberately use the build harness (like launch.json) for realism.
 # ---------------------------------------------------------------------------
 
-import os
-import subprocess
-import sys
-import tempfile
-import unittest
-from pathlib import Path
-
 
 class TestFHIRPipelineSmoke(unittest.TestCase):
     """Smoke tests that the (currently partial) FHIR pipeline runs end-to-end
@@ -241,12 +239,13 @@ class TestFHIRPipelineSmoke(unittest.TestCase):
             )
 
             # The build should succeed (exit 0) even if the strategy is partial
-            self.assertEqual(result.returncode, 0, f"build.py failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}")
+            self.assertEqual(
+                result.returncode, 0, f"build.py failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+            )
 
             # Look for the output directory created by the strategy (form_id based)
             out_path = Path(tmpdir)
             json_files = list(out_path.rglob("*.json"))
-            map_files = list(out_path.rglob("*.map"))
 
             self.assertTrue(any("main.json" in str(p) or "questionnaire" in str(p).lower() for p in json_files),
                             "Expected at least one Questionnaire JSON to be written")
@@ -448,6 +447,8 @@ class TestOpenSRPStrategyInit(unittest.TestCase):
         self.assertTrue(any(u.endswith("tricc-process-order") for u in extensions))
         order_ext = next(e for u, e in extensions.items() if u.endswith("tricc-process-order"))
         self.assertEqual(order_ext["valueInteger"], PROCESS_ORDER["registration"])
+        # in hundreds since feature/20261224-dmn-dispatch.md (C2)
+        self.assertEqual(order_ext["valueInteger"], 300)
         process_ext = next(e for u, e in extensions.items() if u.endswith("tricc-process"))
         self.assertEqual(process_ext["valueString"], "registration")
         # openSRP Start care: definitionCanonical → Questionnaire (direct launch)
@@ -694,6 +695,7 @@ class TestOpenSRPStrategyInit(unittest.TestCase):
         self.assertEqual(orders["registration"], PROCESS_ORDER["registration"])
         # unrecognized process name gets the next free slot after the highest known order
         self.assertEqual(orders["custom-process"], max(PROCESS_ORDER.values()) + 10)
+        self.assertEqual(orders["custom-process"], 1510)
 
     def test_prune_empty_questionnaires(self):
         from tricc_oo.strategies.output.opensrp import OpenSRPStrategy

@@ -1,0 +1,255 @@
+"""Dispatch entries: the reference algorithm (:func:`resolve_entry`), tested by
+``tests/data/dispatch_vectors.json``. No file is read here.
+
+A dispatch table is a regular decision table with an ``activity`` output: its inputs are bound by
+``bind_arguments`` and its rows evaluated by ``possible_rows``, as a ``DMN(…)`` call's. Only reading the
+``activity`` / ``args.<param>`` cells and grouping the rows into targets is dispatch's own."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+from tricc_oo.converters.call_binding import E_CALL_ARG_UNKNOWN, MISSING, NULL, bind_arguments
+from tricc_oo.converters.decision_table import possible_rows
+from tricc_oo.converters.segments.errors import TriccSegmentError
+from tricc_oo.models.base import TriccNull, TriccOperation, TriccOperator, TriccStatic
+from tricc_oo.models.decision_table import EMPTY_CELLS
+
+
+def _target_text(cell: Any) -> Optional[str]:
+    """A cell of the ``activity`` column: an id, or None for an empty cell, ``null`` or ``-`` (C9)."""
+    if cell is None:
+        return None
+    text = str(cell).strip()
+    return None if text in EMPTY_CELLS else text
+
+
+def _arg_cell(value: Any) -> Optional[Any]:
+    """The value of an ``args.<param>`` cell, as written; None (no argument) for an empty cell, ``null``
+    or ``-``, as for a target."""
+    return None if value is None or (isinstance(value, str) and value.strip() in EMPTY_CELLS) else value
+
+
+@dataclass
+class DispatchRow:
+    """A row left after folding: its target (None: nothing is called), its condition on the inputs that did
+    not fold (an operation; None: it always holds) and its ``args.<param>`` values."""
+
+    row: int
+    target: Optional[str]
+    condition: Optional[TriccOperation] = None
+    args: Dict[str, Any] = field(default_factory=dict)
+
+
+def bind_dispatch_inputs(table: Any, inputs: Dict[str, Any], where: str) -> List[Optional[str]]:
+    """The CQL text bound to each input of the table, in input order, by name
+    (``DMN(…, Tuple{…})`` rules, feature/20261123-dmn-named-overrides.md, through ``bind_arguments``): a
+    bound input takes its expression (an explicit ``null`` is a bound null), an unbound one its column
+    concept. Names match exactly, case included (C11).
+
+    Raises:
+        TriccSegmentError: ``E_CALL_ARG_UNKNOWN`` for a name that is no input of the table;
+            ``E_DISPATCH_INPUT_UNBOUND`` for an unbound input with no concept (C7).
+    """
+    values = bind_arguments(
+        where, [c.name for c in table.inputs], [],
+        [(E_CALL_ARG_UNKNOWN, key, value) for key, value in (inputs or {}).items()],
+        error=TriccSegmentError, owner=f"table {table.id!r}", exact=True,
+    )
+    bound: List[Optional[str]] = []
+    for column, value in zip(table.inputs, values):
+        if value is MISSING:
+            # the one difference with a table call: no walk binds it later, its concept is read now
+            if not column.concept:
+                raise TriccSegmentError.of("E_DISPATCH_INPUT_UNBOUND", where=where, table=table.id, input=column.name)
+            bound.append('"' + column.concept.replace('"', '\\"') + '"')
+        elif value is NULL:
+            bound.append("null")
+        elif isinstance(value, bool):
+            bound.append("true" if value else "false")
+        else:
+            bound.append(str(value))
+    return bound
+
+
+def resolve_dispatch(table: Any, bound: Sequence[Optional[str]], ctx: Any, where: str) -> List[DispatchRow]:
+    """The rows of a dispatch table left for one output, in row order.
+
+    Each input is folded for the output (static functions, literals): a constant is tested at export, any
+    other input is tested by the row's condition, both by the regular decision-table code
+    (:func:`~tricc_oo.converters.decision_table.possible_rows`). With hit policy ``first`` the rows after
+    the first one that always holds are dropped.
+
+    Raises:
+        TriccSegmentError: ``E_STATIC_UNRESOLVED`` (a static function that cannot be folded).
+    """
+    from tricc_oo.converters.static_functions import TriccStaticError, fold_text
+
+    values: List[Any] = []
+    for column, text in zip(table.inputs, bound):
+        try:
+            value = fold_text(text, ctx, f"{where} input {column.name!r}") if text is not None else TriccNull()
+        except TriccStaticError as exc:
+            raise TriccSegmentError(exc.code, exc.message) from None  # already rendered
+        values.append(NULL if value is None or isinstance(value, TriccNull) else value)
+    at = table.target_index()
+    args_at = table.args_columns()
+    return [
+        DispatchRow(
+            row=row.index,
+            target=_target_text(row.outputs[at]),
+            condition=row.condition,
+            args={param: row.outputs[j] for param, j in args_at.items() if _arg_cell(row.outputs[j]) is not None},
+        )
+        for row in possible_rows(table, values, stop_at_always=table.hit_policy == "first")
+    ]
+
+
+def _not_met(condition: TriccOperation) -> TriccOperation:
+    """``not Coalesce(condition, false)``: an unknown condition counts as not met."""
+    return TriccOperation(
+        TriccOperator.NOT, [TriccOperation(TriccOperator.COALESCE, [condition, TriccStatic(value=False)])]
+    )
+
+
+def exclusive_conditions(rows: Sequence[DispatchRow], policy: str) -> List[Optional[TriccOperation]]:
+    """The condition each row is chosen under at run time: with ``first``, its own and none of the earlier
+    ones (an unknown earlier condition counts as not met); with ``unique`` the rows cannot overlap."""
+    out: List[Optional[TriccOperation]] = []
+    earlier: List[TriccOperation] = []
+    for row in rows:
+        parts = [row.condition] if row.condition is not None else []
+        if policy == "first":
+            parts += [_not_met(c) for c in earlier]
+        out.append(None if not parts else parts[0] if len(parts) == 1 else TriccOperation(TriccOperator.AND, parts))
+        if row.condition is not None:
+            earlier.append(row.condition)
+    return out
+
+
+def _or(conditions: Sequence[Optional[TriccOperation]]) -> Optional[TriccOperation]:
+    """The disjunction of row conditions; None (always) when one of them always holds."""
+    if any(c is None for c in conditions):
+        return None
+    unique: List[TriccOperation] = []
+    for condition in conditions:
+        if condition not in unique:
+            unique.append(condition)
+    return unique[0] if len(unique) == 1 else TriccOperation(TriccOperator.OR, unique)
+
+
+def _args_key(args: Dict[str, Any]) -> Tuple[Tuple[str, Any], ...]:
+    """The ``args.<param>`` values of a row, comparable: two rows that call one target with the same
+    arguments are one page (a copied row), with different ones two pages."""
+    return tuple(sorted(args.items()))
+
+
+#: the kinds of :class:`DispatchResolution` (feature/20261224-dmn-dispatch.md §2.2, contract C1, C8)
+STATIC, ONOFF, SWITCH, INLINE = "static", "onoff", "switch", "inline"
+#: the kinds that build a page per target, each started by its exclusive row condition
+PER_TARGET = (SWITCH, INLINE)
+
+
+@dataclass
+class DispatchTarget:
+    """A target the output builds: its activity, the condition it runs under (an operation; None: always) and
+    its row's
+    ``args.<param>`` values.
+
+    ``row`` (1-based, the first row of its arguments) is set only when rows left call the same activity
+    with different arguments: each set of arguments is its own segment page, and the row number tells
+    their page ids apart."""
+
+    target: str
+    condition: Optional[TriccOperation] = None
+    args: Dict[str, Any] = field(default_factory=dict)
+    row: Optional[int] = None
+
+
+@dataclass
+class DispatchResolution:
+    """What a dispatch entry gives one output.
+
+    Attributes:
+        kind: ``static`` (one target or nothing, known at export), ``onoff`` (one target or nothing, chosen by
+            patient data: the target's row condition starts its segment), ``switch`` (2+ targets chosen by
+            patient data, the output has ``runtime_segment_dispatch`` and writes the choice) or ``inline``
+            (the same without the feature: every target is its own segment page, started by its exclusive
+            row condition, as an on / off is).
+        targets: The targets built, in row order (none: nothing is called).
+        rows: The rows left after folding.
+    """
+
+    kind: str
+    targets: List[DispatchTarget] = field(default_factory=list)
+    rows: List[DispatchRow] = field(default_factory=list)
+
+    def expected(self) -> Dict[str, Any]:
+        """The ``expected`` value of a case of ``tests/data/dispatch_vectors.json``."""
+        if self.kind in PER_TARGET:
+            out = {"kind": self.kind, "targets": [t.target for t in self.targets]}
+            if any(t.row is not None for t in self.targets):
+                out["rows"] = [t.row for t in self.targets]
+            return out
+        return {"kind": self.kind, "target": self.targets[0].target if self.targets else None}
+
+
+def resolve_entry(
+    table: Any,
+    entry_inputs: Dict[str, Any],
+    ctx: Any,
+    runtime_dispatch: bool,
+    where: str = "dispatch",
+    unavailable: Iterable[str] = (),
+) -> DispatchResolution:
+    """Resolve a dispatch entry for one output: the reference algorithm (contract C1, C8; shared with the
+    editor through ``tests/data/dispatch_vectors.json``).
+
+    1. The inputs are bound by name (C7, C11) and folded for the output; the rows left are kept in order
+       (under ``first``, up to the first one that always holds).
+    2. A target in ``unavailable`` (its applicability folds to false for the output) counts as ``null``.
+    3. No row left: ``on_no_match: error`` is ``E_DISPATCH_NO_MATCH``, ``skip`` calls nothing (``static``).
+    4. Each row's run-time condition is made exclusive under ``first`` (not any earlier row).
+    5. No real target: ``static`` null. One: ``static`` when it always runs, else ``onoff`` with the
+       disjunction of its rows' conditions (the alternative is nothing: a ``null`` row, or no row matching;
+       a run-time no match cannot raise ``E_DISPATCH_NO_MATCH``, so it skips too). Two or more:
+       ``switch`` with ``runtime_dispatch``, else ``inline``; both build every target, each under the
+       disjunction of its rows' exclusive conditions.
+    6. A target is an activity with one set of ``args.<param>`` values: rows that call the same activity
+       with the same arguments are one target (a copied row), with different arguments two targets, each
+       its own segment page (``row`` set, for its page id).
+
+    Raises:
+        TriccSegmentError: ``E_CALL_ARG_UNKNOWN``, ``E_DISPATCH_INPUT_UNBOUND``, ``E_STATIC_UNRESOLVED``,
+            ``E_DISPATCH_NO_MATCH``.
+    """
+    unavailable = set(unavailable)
+    bound = bind_dispatch_inputs(table, entry_inputs, where)
+    rows = resolve_dispatch(table, bound, ctx, where)
+    for row in rows:
+        if row.target in unavailable:
+            row.target = None
+    if not rows:
+        if table.on_no_match == "error":
+            raise TriccSegmentError.of(
+                "E_DISPATCH_NO_MATCH", where=where, table=table.id, output=getattr(ctx, "key", None) or "this output"
+            )
+        return DispatchResolution(STATIC, [], rows)
+    conditions = exclusive_conditions(rows, table.hit_policy)
+    targets = list(dict.fromkeys((r.target, _args_key(r.args)) for r in rows if r.target))
+    if not targets:
+        return DispatchResolution(STATIC, [], rows)
+    split = {t for t, _ in targets if sum(1 for o, _ in targets if o == t) > 1}
+
+    def built(key: Tuple[str, Tuple[Tuple[str, Any], ...]]) -> DispatchTarget:
+        mine = [(r, c) for r, c in zip(rows, conditions) if (r.target, _args_key(r.args)) == key]
+        first = mine[0][0]
+        return DispatchTarget(
+            first.target, _or([c for _, c in mine]), dict(first.args), first.row + 1 if first.target in split else None
+        )
+
+    if len(targets) == 1:
+        one = built(targets[0])
+        return DispatchResolution(STATIC if one.condition is None else ONOFF, [one], rows)
+    return DispatchResolution(SWITCH if runtime_dispatch else INLINE, [built(t) for t in targets], rows)

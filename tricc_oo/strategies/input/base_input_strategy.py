@@ -21,6 +21,45 @@ import logging
 logger = logging.getLogger("default")
 
 
+def check_page_roots(project) -> None:
+    """Every page with an end has a way in: an edge from its root, or a calculate with no incoming edge.
+
+    A root (``start``, ``activity_start``, ``block_start``) with no outgoing edge, on a page with no such
+    calculate (a diagnosis, a populate, a decision: the bridge injected as its path), leaves the page's end
+    out of reach: the walk never enters the page, and whatever waits for it (the next segment of the process
+    chain, the node after a Go to) never resolves ("Stashed node list was unchanged").
+
+    Raises:
+        ValueError: ``E_PAGE_ROOT_UNCONNECTED``, naming every such page and its root.
+    """
+    from tricc_oo.models.calculate import TriccNodeActivityEnd, TriccNodeEnd
+
+    findings = []
+    for page in project.pages.values():
+        root = getattr(page, "root", None)
+        # a page whose flow starts from calculates with no incoming edge (diagnoses, populates, decisions
+        # through the bridge injected as their path) is entered through them (the activity's dangling
+        # calculates), not through its root, as the editor reads it (packages/core/src/model/dangling.ts)
+        if root is None or getattr(page, "calculates", None):
+            continue
+        # the edges, not next_nodes: a draw.io page is wired to its next nodes during the walk
+        if getattr(root, "next_nodes", None) or any(
+            getattr(e, "source", None) in (root.id, root) for e in getattr(page, "edges", None) or []
+        ):
+            continue
+        nodes = (getattr(page, "nodes", None) or {}).values()
+        if any(isinstance(n, (TriccNodeActivityEnd, TriccNodeEnd)) for n in nodes):
+            findings.append(
+                f"page {page.id!r} ({page.label or page.name}): its root {root.id!r} has no outgoing edge"
+            )
+    if findings:
+        raise ValueError(
+            "E_PAGE_ROOT_UNCONNECTED: " + "; ".join(findings)
+            + ". Nothing on the page can be reached, so it never ends: draw an edge from the start node to the "
+            "page's first node."
+        )
+
+
 class BaseInputStrategy:
     input_path = None
     project = None
@@ -40,8 +79,20 @@ class BaseInputStrategy:
 
         return default_accepts(paths, kind, cls.file_extensions)
 
+    def chain_processes(self, project) -> list:
+        """The processes of the chain in run order: this strategy's, with the custom processes of tricc.yaml
+        ``processes:`` placed by their number (feature/20261224-dmn-dispatch.md §2.1)."""
+        custom = dict(getattr(project, "process_numbers", None) or {})
+        if not custom:
+            return list(self.processes)
+        from tricc_oo.visitors.utils import ordered_processes
+
+        known = [p for p in self.processes if p != "main"]
+        return [p for p in ordered_processes(custom) if p in known or p in custom]
+
     def execute_linked_process(self, project):
         # create an overall activity only if not specified
+        processes = self.chain_processes(project)
         if "main" not in project.start_pages:
             page_processes = [
                 (
@@ -56,19 +107,19 @@ class BaseInputStrategy:
             proposed_diags = []
             for a in project.pages.values():
                 proposed_diags += export_proposed_diags(a, [])
-                diags +=  export_diags(a, [])
+                diags += export_diags(a, [])
             seen_diags = set()
             unique_diags = []
             for diag in proposed_diags:
                 if diag.name not in seen_diags:
                     unique_diags.append(diag)
                     seen_diags.add(diag.name)
-            # get the highest priority 
+            # get the highest priority
             for udiag in unique_diags:
                 diag_map = [d.priority or 0 for d in diags if udiag.name == d.name[7:]]
                 if diag_map:
                     udiag.priority = max((udiag.priority or 0), *diag_map)
-            
+
             severity_order = {"severe": 3, "moderate": 2, "mild": 1, "light": 0}
             unique_diags = sorted(
                 unique_diags,
@@ -77,7 +128,7 @@ class BaseInputStrategy:
                     x.label,
                 ),
             )
-            for process in self.processes:
+            for process in processes:
                 if process in [p[0] for p in page_processes]:
                     sorted_pages[process] = [p[1] for p in page_processes if p[0] == process]
                 # only when the form proposes a classification: its manual classifications list
@@ -113,7 +164,7 @@ class BaseInputStrategy:
             # nodes in (fix/20261214-segment-end-gating.md).
             prev_bridge = root
             prev_page = None
-            for process in self.processes:
+            for process in processes:
                 for page in sorted_pages.get(process, []):
                     if prev_page is not None:
                         prev_bridge = get_activity_wait(prev_bridge, [prev_page], [page], activity=app)
@@ -162,6 +213,7 @@ class BaseInputStrategy:
             project.simplify_expressions = project_config.simplify_expressions
             project.parameters = dict(project_config.parameters or {})
             project.outputs = {key: dict(block) for key, block in project_config.outputs.items()}
+            project.process_numbers = project_config.process_numbers()
         project.config = intervention
         return project
 
@@ -326,6 +378,7 @@ class BaseInputStrategy:
         check_boolean_tests(project)  # warnings first: shown even when an error follows
         check_constant_calculates(project)
         check_branch_types(project)
+        check_page_roots(project)
         project.call_state = CallState(project)
         app = self.execute_linked_process(project)
         if app:

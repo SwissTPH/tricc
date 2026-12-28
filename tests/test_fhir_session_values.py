@@ -110,7 +110,7 @@ def test_a_calculate_read_by_a_later_form_is_not_recorded(built):
 
 @pytest.mark.parametrize(
     "process, link_id, order",
-    [("registration", "end_refer", 1000), ("history-and-physical", "end_test", 70)],
+    [("registration", "end_refer", 10000), ("history-and-physical", "end_test", 700)],
 )
 def test_an_end_holds_the_order_of_its_target_process(built, process, link_id, order):
     # in its activity: absent (not reached) when the activity is not shown; when reached, the
@@ -133,10 +133,10 @@ def test_an_end_hides_the_rest_of_the_intervention(built):
     testing = _by_link_id(_questionnaire(built, "diagnostic-testing"))
     # the End without process (registration) hides every later form: its value is above them
     for item in (history["cough_days"], history["meals"]):
-        assert _gate("enc_end_refer", 40) in _expression(item, "enableWhenExpression")
-    assert _gate("enc_end_refer", 70) in _expression(testing["rdt_done"], "enableWhenExpression")
+        assert _gate("enc_end_refer", 400) in _expression(item, "enableWhenExpression")
+    assert _gate("enc_end_refer", 700) in _expression(testing["rdt_done"], "enableWhenExpression")
     # the End to testing hides the activity after it in history, not its own one nor testing
-    assert _gate("end_test", 40, carried=False) in _expression(history["meals"], "enableWhenExpression")
+    assert _gate("end_test", 400, carried=False) in _expression(history["meals"], "enableWhenExpression")
     assert "end_test" not in _expression(history["cough_days"], "enableWhenExpression")
     assert "end_test" not in _expression(testing["rdt_done"], "enableWhenExpression")
 
@@ -182,7 +182,7 @@ def test_the_plan_definition_does_not_propose_a_skipped_form(built):
     # registration: no End of an earlier form can skip it
     assert "condition" not in actions["registration"]
     helper = _text(built, "visit-Helper.cql")
-    for process, order in (("history-and-physical", 40), ("diagnostic-testing", 70)):
+    for process, order in (("history-and-physical", 400), ("diagnostic-testing", 700)):
         define = f"not-skipped-{process}"
         assert actions[process]["condition"] == [
             {"kind": "applicability", "expression": {"language": "text/cql-identifier", "expression": define}}

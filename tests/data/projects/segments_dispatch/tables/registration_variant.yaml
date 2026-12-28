@@ -1,0 +1,12 @@
+id: registration_variant
+title: Registration by output
+hit_policy: first
+runtime_abstract: null
+on_no_match: error
+inputs:
+  - { name: outputStrategy, type: string }
+outputs:
+  - { name: target, type: activity }
+rules:
+  - ["'cht', 'cht_hf'", registration]
+  - ["-",               registration-fhir]

@@ -1201,11 +1201,27 @@ def add_tricc_base_node(
         nodes[id] = node
 
 
+def self_reference_as_this(expression, name):
+    """``expression`` with every reference to ``name`` replaced by ``$this``.
+
+    A constraint is checked on the value of its own question: naming the question there means its
+    value, as ``$this`` does. Left as a reference, the question would wait for itself in the walk
+    ("Stashed node list was unchanged").
+    """
+    if not name:
+        return expression
+    if isinstance(expression, TriccReference) and expression.value == name:
+        return "$this"
+    if isinstance(expression, TriccOperation):
+        expression.reference = [self_reference_as_this(r, name) for r in expression.reference]
+    return expression
+
+
 def load_expressions(node):
     # Keep the attributes parsed here aligned with param_build.EXPRESSION_ATTRS, which renames
     # and checks the references in them after a page is built.
     if getattr(node, "constraint", None):
-        node.constraint = parse_expression("", node.constraint)
+        node.constraint = self_reference_as_this(parse_expression("", node.constraint), getattr(node, "name", None))
     if getattr(node, "expression", None):
         node.expression = parse_expression("", node.expression)
     if getattr(node, "relevance", None):

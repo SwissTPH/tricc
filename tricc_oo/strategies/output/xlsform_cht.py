@@ -5,7 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from typing import Optional
+from typing import Optional, Tuple
 import pandas as pd
 
 from pyxform.xls2xform import convert
@@ -13,7 +13,7 @@ from pyxform.xls2xform import convert
 from tricc_oo.models.lang import SingletonLangClass
 from tricc_oo.converters.fhir.populate_helper import ENCOUNTER_CONTEXT, populate_uses_inputs_group
 from tricc_oo.models.calculate import TriccNodeEnd, TriccNodePopulate
-from tricc_oo.models.base import TriccOperation, TriccReference
+from tricc_oo.models.base import TriccOperation, TriccOperator, TriccReference
 from tricc_oo.models.tricc import TriccNodeDisplayModel, TriccNodeInputModel
 from tricc_oo.serializers.xls_form import (
     SURVEY_MAP,
@@ -24,6 +24,8 @@ from tricc_oo.serializers.xls_form import (
 from tricc_oo.strategies.output.xlsform_cdss import XLSFormCDSSStrategy
 from tricc_oo.strategies.registry import register_output_strategy
 from tricc_oo.strategies.output.xls_form import XLSFormStrategy
+from tricc_oo.strategies.output.capabilities import Capabilities, CapabilityPart
+from tricc_oo.strategies.output.registry import implements
 from tricc_oo.converters.cql_to_operation import transform_cql_to_operation
 from tricc_oo.converters.duration import to_days
 from tricc_oo.converters.tricc_to_xls_form import get_export_name
@@ -49,11 +51,28 @@ def _cht_condition_reference_names(node):
     return names
 
 
+#: how the age functions read the date of birth here (feature/20261226-function-registry.md §4)
+AGE_DOC = (
+    "From the patient's date of birth that the CHT app hands to the form (inputs/contact/date_of_birth, as "
+    "patient_dob), or the field given as argument, to today(): whole days; months are days / 30.25 and years "
+    "days / 365.25, rounded down."
+)
+
+
 @register_output_strategy("XLSFormCHTStrategy")
 class XLSFormCHTStrategy(XLSFormCDSSStrategy):
-    # decision table calls stay calls: cht:extension-lib('dmn-<project>.js', …), the library
-    # written next to the forms (feature/20261123-decision-tables.md)
-    decision_table_calls = True
+    capabilities = Capabilities(
+        key="cht",
+        package="xlsform-cht",
+        description="CHT app forms.",
+        add=CapabilityPart(
+            retrieval_contexts=("patient", "facility", "practitioner", "location", "encounter", "history"),
+            populate_contexts=("patient", "facility", "practitioner", "location", "encounter", "history"),
+        ),
+    )
+    # decision table calls (the inherited Feature.DECISION_TABLE_CALLS) stay calls:
+    # cht:extension-lib('dmn-<project>.js', …), the library written next to the forms
+    # (feature/20261123-decision-tables.md)
     # text colours stay in labels and help as inline <span style="color: …">: CHT renders HTML
     # there, ODK does not (feature/20261218-cht-label-colour.md)
     display_text_colour = True
@@ -70,6 +89,19 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
         """``AgeIn*()`` with no field: the patient's date of birth handed over in ``inputs/contact``."""
         self._age_from_contact = True
         return f"${{{self.PATIENT_DOB}}}"
+
+    # the age functions read the contact's date of birth (default_dob_expression): CHT's own text
+    @implements(TriccOperator.AGE_DAY, doc=AGE_DOC)
+    def tricc_operation_age_day(self, ref_expressions, original_references=None):
+        return super().tricc_operation_age_day(ref_expressions, original_references)
+
+    @implements(TriccOperator.AGE_MONTH, doc=AGE_DOC)
+    def tricc_operation_age_month(self, ref_expressions, original_references=None):
+        return super().tricc_operation_age_month(ref_expressions, original_references)
+
+    @implements(TriccOperator.AGE_YEAR, doc=AGE_DOC)
+    def tricc_operation_age_year(self, ref_expressions, original_references=None):
+        return super().tricc_operation_age_year(ref_expressions, original_references)
 
     def _drawn(self, name) -> bool:
         """A field of that name is in the drawing: it is kept, nothing is injected over it."""
@@ -95,6 +127,9 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
 
     def get_empty_label(self):
         return "NO_LABEL"
+
+    #: CHT reads every retrieval from the contact summary: none is asked
+    ASKED_RETRIEVAL_FUNCTIONS: Tuple[str, ...] = ()
 
     def retrieval_expression(self, retrieval) -> str:
         """CHT calculation of a project retrieval.
@@ -1188,7 +1223,6 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
 
             try:
                 # Convert XLS to XForm using pyxform (without validation)
-                xform_path = xls_file.replace('.xlsx', '.xml')
                 convert_result = convert(
                     xlsform=xls_file,
                     validate=False,  # Don't validate during conversion
@@ -1229,8 +1263,7 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
                 logger.error(f"CHT XLSForm validation error for {os.path.basename(xls_file)}: {str(e)}")
                 all_valid = False
 
-            logger.info(f"Extracted ODK Validate JAR to {jar_path}")
-            return jar_path
+        return all_valid
 
     def _ensure_odk_validate_jar(self):
         """Ensure ODK Validate JAR is available by downloading from GitHub releases."""
@@ -1251,6 +1284,7 @@ class XLSFormCHTStrategy(XLSFormCDSSStrategy):
             logger.error(f"Failed to download ODK Validate JAR: {str(e)}")
             return None
 
+    @implements(TriccOperator.GET_INHERITED_VALUE)
     def tricc_operation_get_inherited_value(self, ref_expressions, original_references=None):
         """The value inherited from earlier versions.
 

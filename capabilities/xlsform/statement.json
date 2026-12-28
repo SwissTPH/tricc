@@ -1,9 +1,10 @@
 {
   "$schema": "../statement.schema.json",
   "id": "@tricc/capabilities-xlsform",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "strategy": "XLSFormStrategy",
   "description": "XLSForm (ODK) forms.",
+  "description_key": "output.xlsform.description",
   "lang": "^1.0.0",
   "contexts": ["form"],
   "operators": {
@@ -65,7 +66,7 @@
     "TODAY": ["form"]
   },
   "functions": ["Abs", "Coalesce", "Concatenate", "Count", "CountSelected", "DateTimeToDecimal", "DiagnosisList", "FormatDate", "GetContentVersion", "GetRepeatedValue", "Integer", "Length", "Matches", "Max", "Min", "NormalizeSpace", "Now", "Round", "Sum", "ToDate", "ToDecimal", "ToInteger", "Today"],
-  "retrieval_contexts": ["custom"],
+  "retrieval_contexts": ["custom", "facility"],
   "populate_contexts": [],
   "data_types": ["note", "select_one", "select_multiple", "select_yesno", "integer", "decimal", "text", "date"],
   "features": ["decision_table_calls"],

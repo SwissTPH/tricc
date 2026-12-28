@@ -1,0 +1,18 @@
+id: reg-record
+name: reg_record
+title: Registration (patient record)
+labels: [registration]
+nodes:
+  - {id: rr_start, type: activity_start}
+  - {id: rr_q, type: integer, name: age_days, label: Age in days}
+  - id: rr_infant
+    type: calculate
+    name: is_infant
+    label: is_infant
+    calculate:
+      intent: "Young infant: under 60 days."
+      expression: '"age_days" < 60'
+  - {id: rr_end, type: activity_end}
+edges:
+  - {id: rr_e1, source: rr_start, target: rr_q}
+  - {id: rr_e2, source: rr_q, target: rr_end}

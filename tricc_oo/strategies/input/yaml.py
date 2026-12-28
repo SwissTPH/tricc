@@ -223,6 +223,9 @@ class YamlNode(YamlModel):
     intervention: Optional[str] = None
     condition: Optional[str] = None
     delay: Optional[str] = None
+    # a segment page's start (written by converters/segments, never by authors): its dispatch condition, an
+    # operation tree read as it is, not parsed (feature/20261224-dmn-dispatch.md §2.2)
+    relevance_operation: Optional[Any] = Field(default=None, alias="x-tricc-relevance")
 
 
 ROOT_TYPES = ("start", "activity_start", "block_start")
@@ -272,6 +275,8 @@ class YamlActivity(YamlModel):
     # defaults to the id
     title: Optional[str] = None
     process: str = "main"
+    # free tags; a CPG process name among them is a process label (feature/20261224-dmn-dispatch.md §2.1)
+    labels: List[str] = Field(default_factory=list)
     nodes: List[YamlNode]
     edges: List[YamlEdge] = Field(default_factory=list)
     groups: List[YamlGroup] = Field(default_factory=list)
@@ -292,6 +297,9 @@ class YamlActivity(YamlModel):
     # (feature/20261125-requires-and-implied-retrievals.md §1); extension contract (§9): read, not used yet
     requires: List[Any] = Field(default_factory=list)
     extension: Optional[Dict[str, Any]] = None
+    # a segment page of an inline dispatch target (written by converters/segments, never by authors): the
+    # instance its call and the activities it reaches take (feature/20261224-dmn-dispatch.md §2.2)
+    instance_scope: Optional[int] = Field(default=None, alias="x-tricc-instance-scope")
 
     # whether ``title`` was written (it defaults to the id)
     _title_given: bool = PrivateAttr(default=False)
@@ -527,11 +535,110 @@ TEXT_FIELDS = {"name", "label", "hint", "help", "constraint_message", "save"}
 RAW_FIELDS = {"id", "type", "process", "instance", "link", "args", "options", "ui", "group"}
 
 
+#: Fields the editor writes as an authored expression, a CQL string or ``{intent, expression}``
+#: (tricc-frontend ``expressionSchema``, feature/20260825-guided-authoring.md §4): on a node, on an option
+#: (``relevance``) and on the activity (``applicability``).
+AUTHORED_EXPRESSION_FIELDS = ("relevance", "calculate", "expression", "constraint")
+
+
+def expression_text(value: Any, where: str = "") -> Any:
+    """The CQL of an authored expression: ``{intent, expression}`` reads as its ``expression``.
+
+    The intent is plain language and never affects conversion. An intent with no expression reads as no
+    expression, with a warning naming ``where``. Any other value is returned unchanged (a string, or what
+    the validation then rejects).
+    """
+    if not isinstance(value, dict) or not value or not set(value) <= {"intent", "expression"}:
+        return value
+    expression = value.get("expression")
+    if isinstance(expression, str) and expression.strip():
+        return expression
+    if expression is None or (isinstance(expression, str) and not expression.strip()):
+        logger.warning(f"{where}: the expression has an intent but no CQL; it is read as no expression")
+        return None
+    return value
+
+
+def _normalize_expressions(act_dict: Dict[str, Any]) -> None:
+    """Authored expressions written as ``{intent, expression}`` read as their CQL (see :func:`expression_text`)."""
+    activity = act_dict.get("id")
+    if "applicability" in act_dict:
+        act_dict["applicability"] = expression_text(act_dict["applicability"], f"activity {activity!r} applicability")
+    for node in act_dict.get("nodes") or []:
+        if not isinstance(node, dict):
+            continue
+        where = f"activity {activity!r}, node {node.get('id')!r}"
+        for key in AUTHORED_EXPRESSION_FIELDS:
+            if key in node:
+                node[key] = expression_text(node[key], f"{where} {key}")
+        for option in node.get("options") or []:
+            if isinstance(option, dict) and "relevance" in option:
+                option["relevance"] = expression_text(
+                    option["relevance"], f"{where}, option {option.get('id')!r} relevance"
+                )
+
+
 def _normalize_types(act_dict: Dict[str, Any]) -> None:
-    """``snippet_start`` / ``snippet`` (the first names) read as ``block_start`` / ``block``."""
+    """``snippet_start`` / ``snippet`` (the first names) read as ``block_start`` / ``block``.
+
+    Raises:
+        ValueError: ``E_DISPATCH_NODE_UNSUPPORTED`` for a ``dispatch`` node.
+    """
     for node in act_dict.get("nodes") or []:
         if isinstance(node, dict) and node.get("type") in TYPE_ALIASES:
             node["type"] = TYPE_ALIASES[node["type"]]
+        if isinstance(node, dict) and node.get("type") == "dispatch":
+            from tricc_oo.converters.lang_data import render_message
+
+            raise ValueError("E_DISPATCH_NODE_UNSUPPORTED: " + render_message(
+                "E_DISPATCH_NODE_UNSUPPORTED", "export",
+                where=f"activity {act_dict.get('id')!r}, node {node.get('id')!r}",
+            ))
+
+
+def _read_labels(act_dict: Dict[str, Any], segments: bool, custom: Optional[Dict[str, int]] = None) -> None:
+    """Labels and process of an activity (feature/20261224-dmn-dispatch.md §2.1).
+
+    An old ``process`` is read as a label. In an intervention with ``segments:`` no activity is a
+    segment by itself: its process goes to its labels and a ``start`` root is read as
+    ``activity_start`` (the segment pages, built by tricc_oo, keep theirs; a listed ``start`` page that no
+    entry runs is ``E_SEGMENT_MIXED`` before this). Without ``segments:`` a page rooted by ``start`` keeps
+    its ``process:`` as written, whatever its value and its labels (C3); one with no ``process`` takes its
+    one process label (``custom``: the processes of tricc.yaml ``processes:`` count as process labels).
+
+    Raises:
+        ValueError: ``E_SEGMENT_PROCESS``, a ``start`` page with no ``process`` and several process labels.
+    """
+    from tricc_oo.converters.segments import SEGMENT_MARK, activity_labels, process_labels
+
+    if act_dict.get(SEGMENT_MARK):
+        return
+    nodes = [n for n in act_dict.get("nodes") or [] if isinstance(n, dict)]
+    if segments:
+        act_dict["labels"] = activity_labels(act_dict)
+        act_dict.pop("process", None)
+        for node in nodes:
+            if node.get("type") == "start":
+                node["type"] = "activity_start"
+                for key in ("process", "form_id", "formId"):
+                    node.pop(key, None)
+        return
+    labels = process_labels(act_dict.get("labels") or [], custom)
+    has_start = any(n.get("type") == "start" for n in nodes)
+    declared = act_dict.get("process") or next((n.get("process") for n in nodes if n.get("type") == "start"), None)
+    if declared or not labels or not has_start:
+        # a label never makes a page a segment by itself: only a start root does
+        return
+    if len(labels) > 1 and has_start:
+        from tricc_oo.converters.lang_data import render_message
+
+        raise ValueError("E_SEGMENT_PROCESS: " + render_message(
+            "E_SEGMENT_PROCESS", "export", where=f"activity {act_dict.get('id')!r}",
+            reason=f"it is rooted by start and has the process labels {', '.join(labels)}; a segment page runs in "
+            "one process",
+        ))
+    if len(labels) == 1:
+        act_dict["process"] = labels[0]
 
 
 def _walk_strings(value):
@@ -705,7 +812,11 @@ def _yaml_render(template: Template, env, new_id: str):
             **edge,
             "source": f"{edge['source']}{suffix}",
             "target": f"{edge['target']}{suffix}",
-            **({"value": substitute(edge["value"], env, EXPRESSION, f"{template.id} edge")} if edge.get("value") else {}),
+            **(
+                {"value": substitute(edge["value"], env, EXPRESSION, f"{template.id} edge")}
+                if edge.get("value")
+                else {}
+            ),
         }
         for edge in raw.get("edges") or []
     ]
@@ -753,6 +864,8 @@ class YamlStrategy(BaseInputStrategy):
     def load(self, file_content: List[str], media_path: str, project: TriccIntervention) -> None:
         loaded: List[tuple] = []  # (raw dict, YamlActivity), in file order
         ids = set()
+        config = getattr(project, "config", None)
+        segments = bool(config is not None and getattr(config, "segments", None) is not None)
         for raw_content in file_content:
             if not raw_content or not raw_content.strip():
                 continue
@@ -773,10 +886,14 @@ class YamlStrategy(BaseInputStrategy):
                     if not act_dict:
                         continue
                     _normalize_types(act_dict)
+                    _normalize_expressions(act_dict)
+                    _read_labels(act_dict, segments, getattr(project, "process_numbers", None))
                     try:
                         yaml_activity = YamlActivity(**act_dict)
                     except ValidationError as exc:
-                        logger.error(f"Invalid YAML activity definition: {exc}")
+                        logger.error(
+                            f"Invalid YAML activity definition {act_dict.get('id')!r} (not loaded): {exc}"
+                        )
                         continue
                     if yaml_activity.id in project.pages or yaml_activity.id in ids:
                         # Same rule as DrawioStrategy; matters when a project mixes
@@ -934,6 +1051,7 @@ class YamlStrategy(BaseInputStrategy):
         # The model copied both collections on construction; hand it the complete ones.
         activity.nodes = nodes
         activity.edges = edges
+        activity.instance_scope = yaml_act.instance_scope
         nodes = activity.nodes
 
         # Wire root to activity
@@ -960,6 +1078,11 @@ class YamlStrategy(BaseInputStrategy):
         # 4. Post-process expressions (relevance, calculate, etc.)
         for node in nodes.values():
             self._apply_expressions(node)
+        for ynode in yaml_act.nodes:
+            if ynode.relevance_operation is not None and ynode.id in nodes:
+                from tricc_oo.converters.segments.pages import decode_operation
+
+                nodes[ynode.id].relevance = decode_operation(ynode.relevance_operation)
 
         # 5. Link prev/next using the same helper as drawio path
         self._wire_prev_next(nodes, edges)

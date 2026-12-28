@@ -1,0 +1,13 @@
+id: reg-plain
+name: reg_plain
+title: Registration
+labels: [registration]
+nodes:
+  - {id: rp_start, type: activity_start}
+  - {id: rp_q, type: integer, name: age_days, label: Age in days}
+  - {id: rp_q2, type: text, name: plain_name, label: Name}
+  - {id: rp_end, type: activity_end}
+edges:
+  - {id: rp_e1, source: rp_start, target: rp_q}
+  - {id: rp_e2, source: rp_q, target: rp_q2}
+  - {id: rp_e3, source: rp_q2, target: rp_end}

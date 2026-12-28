@@ -1,0 +1,95 @@
+{
+  "resourceType": "CodeSystem",
+  "id": "demo",
+  "name": "demo",
+  "title": "Demo",
+  "url": "http://example.org/fhir/CodeSystem/demo",
+  "status": "draft",
+  "content": "complete",
+  "concept": [
+    {
+      "code": "fever",
+      "display": "Fever",
+      "property": [
+        {
+          "code": "dataType",
+          "valueCode": "boolean"
+        },
+        {
+          "code": "conceptType",
+          "valueCode": "Observation"
+        }
+      ]
+    },
+    {
+      "code": "malaria_risk",
+      "display": "Malaria risk",
+      "property": [
+        {
+          "code": "dataType",
+          "valueCode": "coded"
+        },
+        {
+          "code": "conceptType",
+          "valueCode": "Observation"
+        }
+      ]
+    },
+    {
+      "code": "malaria_high",
+      "display": "High malaria risk",
+      "property": [
+        {
+          "code": "dataType",
+          "valueCode": "coded"
+        },
+        {
+          "code": "conceptType",
+          "valueCode": "Value"
+        }
+      ]
+    },
+    {
+      "code": "malaria_low",
+      "display": "Low malaria risk",
+      "property": [
+        {
+          "code": "dataType",
+          "valueCode": "coded"
+        },
+        {
+          "code": "conceptType",
+          "valueCode": "Value"
+        }
+      ]
+    },
+    {
+      "code": "oximeter",
+      "display": "A pulse oximeter is available",
+      "property": [
+        {
+          "code": "dataType",
+          "valueCode": "boolean"
+        },
+        {
+          "code": "conceptType",
+          "valueCode": "Observation"
+        }
+      ]
+    },
+    {
+      "code": "district",
+      "display": "District",
+      "property": [
+        {
+          "code": "dataType",
+          "valueCode": "string"
+        },
+        {
+          "code": "conceptType",
+          "valueCode": "Observation"
+        }
+      ]
+    }
+  ]
+}

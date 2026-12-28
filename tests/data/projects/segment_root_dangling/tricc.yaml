@@ -1,0 +1,15 @@
+# A segment page whose start node has no edge but whose flow starts from a decision with no incoming edge (the
+# Global "General feeding recommendations" page): the decision is a dangling calculate, worked out whatever the
+# path, so the page is entered through it and builds (packages/core/src/model/dangling.ts in the editor).
+title: Segment entered through a dangling decision
+input_strategy: YamlStrategy
+output_strategies:
+  - XLSFormStrategy
+interventions:
+  - id: child
+    name: child
+    title: Child
+    segments:
+      - { process: registration, activity: reg }
+      - { process: alerts-reminders-education, activity: feed }
+      - { process: record-and-report, activity: evaluation }
