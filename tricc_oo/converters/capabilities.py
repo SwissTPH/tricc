@@ -422,16 +422,35 @@ def _unsupported(statement: ResolvedStatement, node: str, construct: str, what: 
     )
 
 
-def _table_rows(project: Any, op: Any) -> Tuple[Optional[str], int]:
+def _table_call(project: Any, op: Any) -> Tuple[Optional[str], Any, str]:
+    """The table id, the table (None when unknown) and the hit policy of a ``DMN`` call."""
     from tricc_oo.models.base import TriccStatic
 
     refs = list(op.reference or [])
-    args = refs[1:] if refs and isinstance(refs[0], TriccStatic) and refs[0].value in ("DMN", "DMNFirst", "DMNList") \
-        else refs
+    function = refs[0].value if refs and isinstance(refs[0], TriccStatic) else None
+    args = refs[1:] if function in ("DMN", "DMNFirst", "DMNList") else refs
     head = args[0] if args else None
     table_id = head.value if isinstance(head, TriccStatic) else None
     table = (getattr(project, "decision_tables", None) or {}).get(table_id) if table_id else None
-    return table_id, len(getattr(table, "rules", None) or [])
+    policy = {"DMNFirst": "first", "DMNList": "rule_order"}.get(function, getattr(table, "hit_policy", "first"))
+    return table_id, table, policy
+
+
+def _written_inline(
+    statement: ResolvedStatement, project: Any, table: Any, policy: str, context: Optional[str]
+) -> bool:
+    """Whether the output writes a call to ``table`` inline (its expansion in the expression).
+
+    An output without ``decision_table_calls`` writes every call inline. One that keeps the calls
+    (FHIR) writes them inline in CQL (the ``library`` context), for a ``rule_order`` call, and for a
+    table of at most ``decision_table_max_inline_rows`` rows; otherwise FHIRPath reads the table
+    from the contained ``Parameters`` (``FHIRStrategy.table_call_expression``).
+    """
+    from tricc_oo.serializers.dmn_instance import valid_row_count
+
+    if "decision_table_calls" not in statement.features or context == "library" or policy == "rule_order":
+        return True
+    return valid_row_count(table) <= getattr(project, "decision_table_max_inline_rows", 10)
 
 
 def _check_expression(statement: ResolvedStatement, project: Any, node_label: str, attribute: str,
@@ -445,11 +464,12 @@ def _check_expression(statement: ResolvedStatement, project: Any, node_label: st
     for op in iter_operations(expr):
         name = op.operator.name
         if name in TABLE_OPERATORS:
-            if "decision_table_calls" in statement.features or op.operator != TriccOperator.DMN:
-                continue
             limit = statement.limits.get("inline_decision_table_rows")
-            table_id, rows = _table_rows(project, op)
-            if limit is not None and rows > limit:
+            if op.operator != TriccOperator.DMN or limit is None:
+                continue
+            table_id, table, policy = _table_call(project, op)
+            rows = len(getattr(table, "rules", None) or [])
+            if rows > limit and _written_inline(statement, project, table, policy, context):
                 issues.append(CapabilityIssue(
                     "W_OUTPUT_LIMIT", statement.label, statement.strategy, node_label, f"DMN({table_id})",
                     capability_message("W_OUTPUT_LIMIT", node=node_label, table=table_id, rows=rows,

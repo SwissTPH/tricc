@@ -74,9 +74,6 @@ EXPRESSION_ATTRIBUTES = (
 
 _NULL = NULL  # an argument bound to null
 
-#: a table this large written inline (strategies that do not keep the calls, e.g. FHIR) is logged
-INLINE_WARNING_ROWS = 50
-
 _ZSCORE_OPERATORS = (TriccOperator.ZSCORE, TriccOperator.IZSCORE)
 
 
@@ -532,11 +529,6 @@ def expand_bound_call(call: TableCall, keep_calls: bool = False, units: Optional
     where = f"{call.name}('{table.id}', …)"
     values = [_in_column_unit(v, c, units or {}, where) for v, c in zip(values, table.inputs)]
     expansion = _expansion(table, values, call.out_at, call.policy)
-    if not keep_calls and len(table.rules) > INLINE_WARNING_ROWS:
-        logger.warning(
-            f"decision table {table.id!r} ({len(table.rules)} rows) is written inline: the expression is "
-            "long (feature/20261123-dmn-instance-lookup.md)"
-        )
     if not keep_calls or isinstance(expansion, TriccStatic):
         return expansion
     call_args = [_call_arg(v, c) for v, c in zip(values, table.inputs)]
