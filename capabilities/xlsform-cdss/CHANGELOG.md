@@ -1,5 +1,9 @@
 # @tricc/capabilities-xlsform-cdss changelog
 
+## 1.4.0 (2026-12-28)
+
+- `retrieval_contexts` adds `facility`, inherited from `XLSFormStrategy` (feature/20261227-odk-facility-questions.md): the CDSS form asks each facility retrieval as a question at the start, as XLSForm does.
+
 ## 1.3.0 (2026-12-26)
 
 - Generated from `XLSFormCDSSStrategy`'s `capabilities` declaration (feature/20261226-statements-from-code.md, SwissTPH/tricc#210) by `scripts/gen-capabilities.py`, with its `package.json`; CI fails when it is not up to date.

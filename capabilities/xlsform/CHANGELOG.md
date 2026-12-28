@@ -1,5 +1,9 @@
 # @tricc/capabilities-xlsform changelog
 
+## 1.2.1 (2026-12-28)
+
+- Generated again from `XLSFormStrategy`'s `capabilities` declaration, which now lists `facility` (1.2.0 was written by hand when #213 merged after the statements moved to code): same lists, `retrieval_contexts` in the generator's order.
+
 ## 1.2.0 (2026-12-27)
 
 - `retrieval_contexts` adds `facility` (feature/20261227-odk-facility-questions.md): XLSFormStrategy asks each facility retrieval as a question at the start of the form, with the answers of the select that records the concept in the project.
