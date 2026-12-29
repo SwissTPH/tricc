@@ -79,9 +79,12 @@ The predicate is the same for every item, built per input from the kinds the col
 
 ```
 (i0_k='a' or (i0_k='n' and R='') or (i0_k='v' and R!='') or (i0_k='e' and R=i0_eq)
- or (i0_k='r' and R!='' and (i0_lo_k='n' or (i0_lo_k='i' and N>=i0_lo) or (i0_lo_k='x' and N>i0_lo))
-                       and (i0_hi_k='n' or (i0_hi_k='i' and N<=i0_hi) or (i0_hi_k='x' and N<i0_hi))))
+ or (i0_k='r' and R!='' and (i0_lo_k='n' or (i0_lo_k='i' and (N>=i0_lo)) or (i0_lo_k='x' and (N>i0_lo)))
+                       and (i0_hi_k='n' or (i0_hi_k='i' and (N<=i0_hi)) or (i0_hi_k='x' and (N<i0_hi)))))
 ```
+
+Each bound comparison is bracketed: Enketo reads `N>=i0_lo and (…)` as `N >= (i0_lo and (…))`
+(`fix/20261229-dmn-range-precedence.md`).
 
 `t` / `f` use the inline equality test on `true` / `false`. Result:
 

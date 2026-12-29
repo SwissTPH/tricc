@@ -144,13 +144,17 @@ def item_columns(table: DecisionTable) -> List[str]:
 def _bound(
     items: Sequence[Dict[str, str]], column: str, number: str, ops: Tuple[str, str], syntax
 ) -> Optional[str]:
-    """The test on one bound, from the bound kinds the items use (``None``: always holds)."""
+    """The test on one bound, from the bound kinds the items use (``None``: always holds).
+
+    Each comparison is bracketed: Enketo reads ``number(x)>=i0_lo and …`` as
+    ``number(x) >= (i0_lo and …)`` (fix/20261229-dmn-range-precedence.md).
+    """
     kinds: Set[str] = {i[column + "_k"] for i in items if column + "_k" in i}
     kind_column = syntax.table_item_column(column + "_k")
     parts = []
     for kind, op in ((INCLUSIVE, ops[0]), (EXCLUSIVE, ops[1])):
         if kind in kinds:
-            test = f"{number}{op}{syntax.table_item_column(column)}"
+            test = f"({number}{op}{syntax.table_item_column(column)})"
             parts.append(test if len(kinds) == 1 else f"({kind_column}='{kind}' and {test})")
     if not parts:
         return None
