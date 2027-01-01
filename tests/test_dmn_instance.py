@@ -187,8 +187,41 @@ def test_the_predicate_only_tests_what_the_column_uses():
     )
     expression = _xls().table_lookup_expression(only_weight, "first", "dose", arguments)
     assert expression == (
-        "instance('dmn_w')/root/item[(${w}!='' and number(${w})>=i0_lo and number(${w})<i0_hi)][1]/o0"
+        "instance('dmn_w')/root/item[(${w}!='' and (number(${w})>=i0_lo) and (number(${w})<i0_hi))][1]/o0"
     )
+
+
+#: a bound test on an item column, with what stands right before and after it
+_BOUND_TEST = re.compile(r"(.)((?:number|int)\([^()]*\)(?:>=|>|<=|<)i\d+_(?:lo|hi))(.)")
+
+
+def test_each_bound_test_is_bracketed():
+    """fix/20261229-dmn-range-precedence.md: Enketo (openrosa-xpath-evaluator 2.0.13, CHT 5.2)
+    reads ``number(x)>=i0_lo and (…)`` as ``number(x) >= (i0_lo and (…))``: it fails to evaluate
+    when ``(`` follows the ``and``, and picks the wrong row otherwise. Every bound test is
+    bracketed on its own, for each bound kind (inclusive, exclusive, none) and both input types.
+    """
+    table = DecisionTable(
+        id="paracetamol",
+        inputs=[TableColumn(name="w", type="decimal"), TableColumn(name="a", type="integer")],
+        outputs=[TableColumn(name="dose")],
+        rules=[
+            ["[3..4)", "-", "1.5"],
+            ["[4..6]", "-", "2.5"],
+            ["(6..10)", "-", "4"],
+            [">=20", "-", "12"],
+            ["-", "[1..2)", "--"],
+            ["-", ">=36", "8"],
+        ],
+    )
+    arguments = [("${w}", "number(${w})", None), ("${a}", "int(${a})", None)]
+    expression = _xls().table_lookup_expression(table, "first", "dose", arguments)
+    found = _BOUND_TEST.findall(expression)
+    assert len(found) == 6, expression  # w: >=, >, <=, < ; a: >=, <
+    for before, test, after in found:
+        assert (before, after) == ("(", ")"), f"{test} is not bracketed in {expression}"
+    for inputs in ([3, None], [4, None], [6, None], [8, None], [25, None], [None, 1], [None, 40], [None, None]):
+        assert lookup(table, inputs) == _expected(table, inputs), inputs
 
 
 # ---------------------------------------------------------------- zscore

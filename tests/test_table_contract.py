@@ -69,7 +69,7 @@ def test_each_strategy_writes_the_same_tests_in_its_language():
     arguments = [("A", "N", None)]
     xpath = table_tests(WEIGHT, "first", arguments, XLSFormStrategy.__new__(XLSFormStrategy))
     fhirpath = table_tests(WEIGHT, "first", arguments, FHIRStrategy.__new__(FHIRStrategy))
-    assert xpath == ["(A!='' and N>=i0_lo and N<i0_hi)"]
+    assert xpath == ["(A!='' and (N>=i0_lo) and (N<i0_hi))"]
     assert fhirpath == [
-        "((A).exists() and N>=part.where(name='i0_lo').value and N<part.where(name='i0_hi').value)"
+        "((A).exists() and (N>=part.where(name='i0_lo').value) and (N<part.where(name='i0_hi').value))"
     ]
