@@ -23,7 +23,8 @@ import yaml
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, model_validator
 
 from tricc_oo.strategies.input.base_input_strategy import BaseInputStrategy
-from tricc_oo.strategies.input.param_build import ParamBuild
+from tricc_oo.strategies.input.param_build import ParamBuild, calculate_code_system_key
+from tricc_oo.models.ocl import get_data_type
 from tricc_oo.models.params import (
     E_ABSTRACT_SELECTED,
     E_PARAM_CONFLICT,
@@ -43,9 +44,10 @@ from tricc_oo.models.params import (
     substitute,
 )
 from tricc_oo.converters.utils import generate_id
-from tricc_oo.converters.datadictionnary import concept_display_text, find_concept, is_template_concept
+from tricc_oo.converters.datadictionnary import add_concept, concept_display_text, find_concept, is_template_concept
 from tricc_oo.converters.xml_to_tricc import (
     _get_name,
+    get_concept_type,
     assign_rhombus_path,
     parse_expression,
     load_expressions,
@@ -1092,6 +1094,7 @@ class YamlStrategy(BaseInputStrategy):
 
         # 6. Handle dangling calculates (important for many test cases)
         self._collect_dangling_calculates(activity)
+        self._register_save_concepts(activity, project)
 
         propagate_activity_repeat(activity)
 
@@ -1437,6 +1440,35 @@ class YamlStrategy(BaseInputStrategy):
                 dangling.append(node)
         if dangling:
             activity.calculates.extend(dangling)
+
+    @staticmethod
+    def _register_save_concepts(activity: TriccNodeActivity, project: TriccIntervention) -> None:
+        """Add each ``save`` target the project CodeSystems lack to the calculate dictionary.
+
+        A ``save`` makes a calculate of that name when the question is walked. A reference to
+        a name that is not walked yet waits only if a CodeSystem lists it; otherwise it is "not
+        found" and the build stops (``process_reference``), so a calculate walked before the
+        question failed. Draw.io lists every ``save`` target (``get_activity_details``); a
+        project's own terminology lists its node names, not these generated ones. Only done
+        when the project has CodeSystems: without any, an unknown name already waits.
+        """
+        if not project.code_systems:
+            return
+        for node in activity.nodes.values():
+            save = getattr(node, "save", None)
+            if not save or not isinstance(save, str) or find_concept(project.code_systems, save) is not None:
+                continue
+            system = calculate_code_system_key(project.code_systems, getattr(project, "calculate_code_system", None))
+            label = getattr(node, "label", None)
+            add_concept(
+                project.code_systems,
+                system,
+                save,
+                label if isinstance(label, str) and label else save,
+                {"dataType": get_data_type(node.tricc_type), "conceptType": get_concept_type(node)},
+                project.terminology_concepts,
+            )
+            logger.debug(f"save concept {save} (node {node.id}) added to {system}")
 
     def _assign_start_page(self, activity: TriccNodeActivity, project: TriccIntervention) -> None:
         """Replicate the start page assignment logic from xml_to_tricc."""

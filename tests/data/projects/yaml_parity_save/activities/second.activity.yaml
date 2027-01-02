@@ -1,0 +1,24 @@
+id: second
+title: Second
+name: second
+
+nodes:
+  - id: second_start
+    type: activity_start
+    label: Second
+
+  - id: q_flag
+    type: select_yesno
+    name: q_flag
+    save: saved_flag
+    required: true
+
+  - id: second_end
+    type: activity_end
+
+edges:
+  - source: second_start
+    target: q_flag
+  - source: q_flag
+    target: second_end
+    value: follow

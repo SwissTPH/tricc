@@ -1,0 +1,31 @@
+id: main
+title: Main
+name: main
+process: main
+
+nodes:
+  - id: start
+    type: start
+    label: Start
+
+  - id: goto_first
+    type: goto
+    name: goto_first
+    link: first
+
+  - id: goto_second
+    type: goto
+    name: goto_second
+    link: second
+
+  - id: end
+    type: end
+    label: End
+
+edges:
+  - source: start
+    target: goto_first
+  - source: goto_first
+    target: goto_second
+  - source: goto_second
+    target: end
